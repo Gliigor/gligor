@@ -1,5 +1,5 @@
 /** Mails rond de kennismaking (pure functies, zonder database). */
-import { BEDANKMAIL, VERPLAATSMAIL, VOORBEREIDINGSVRAGEN, WAAR } from "../content/kennismaking";
+import { BEDANKMAIL, BEHEER, CAL_BOOKER_URL, VERPLAATSMAIL, VOORBEREIDINGSVRAGEN, WAAR } from "../content/kennismaking";
 import { splitName } from "./leads";
 
 const TZ = "Europe/Amsterdam";
@@ -23,6 +23,18 @@ export function meetingPlace(location: string | null | undefined, meetingUrl: st
   return WAAR.onbekend;
 }
 
+/**
+ * Links van Cal.com om een boeking te verplaatsen of te annuleren, zoals
+ * Cal.com ze zelf maakt (packages/lib/LinkBuilder.ts):
+ *   {bookerUrl}/reschedule/{uid}
+ *   {bookerUrl}/booking/{uid}?cancel=true
+ */
+export function manageLinks(uid: string, bookerUrl?: string | null): { reschedule: string; cancel: string } {
+  const base = (bookerUrl || CAL_BOOKER_URL).replace(/\/+$/, "");
+  const id = encodeURIComponent(uid);
+  return { reschedule: `${base}/reschedule/${id}`, cancel: `${base}/booking/${id}?cancel=true` };
+}
+
 export interface MailContent {
   subject: string;
   /** Platte tekst (voor het logboek en mailprogramma's zonder opmaak). */
@@ -32,11 +44,15 @@ export interface MailContent {
   questions: string[];
   closing: string;
   signature: string;
+  /** Verplaatsen of annuleren, als de uid van de boeking bekend is. */
+  manage?: { text: string; reschedule: { label: string; url: string }; cancel: { label: string; url: string } };
 }
 
 export interface MeetingInfo {
   name: string;
   startAt: string;
+  uid?: string;
+  bookerUrl?: string | null;
   location?: string | null;
   meetingUrl?: string | null;
 }
@@ -49,7 +65,20 @@ function toText(c: Omit<MailContent, "text">): string {
   const parts = [c.greeting, ...c.paragraphs];
   if (c.questions.length) parts.push(c.questions.map((q, i) => `${i + 1}. ${q}`).join("\n"));
   parts.push(`${c.closing}\n${c.signature}`);
+  if (c.manage) {
+    parts.push(`${c.manage.text}\n${c.manage.reschedule.label}: ${c.manage.reschedule.url}\n${c.manage.cancel.label}: ${c.manage.cancel.url}`);
+  }
   return parts.join("\n\n");
+}
+
+function manage(m: MeetingInfo): MailContent["manage"] {
+  if (!m.uid) return undefined;
+  const links = manageLinks(m.uid, m.bookerUrl);
+  return {
+    text: BEHEER.tekst,
+    reschedule: { label: BEHEER.verplaatsen, url: links.reschedule },
+    cancel: { label: BEHEER.annuleren, url: links.cancel },
+  };
 }
 
 function vars(m: MeetingInfo) {
@@ -71,6 +100,7 @@ export function thanksMail(m: MeetingInfo): MailContent {
     questions: [...VOORBEREIDINGSVRAGEN],
     closing: BEDANKMAIL.afsluiting,
     signature: BEDANKMAIL.ondertekening,
+    manage: manage(m),
   };
   return { ...c, text: toText(c) };
 }
@@ -85,6 +115,7 @@ export function movedMail(m: MeetingInfo): MailContent {
     questions: [],
     closing: VERPLAATSMAIL.afsluiting,
     signature: VERPLAATSMAIL.ondertekening,
+    manage: manage(m),
   };
   return { ...c, text: toText(c) };
 }

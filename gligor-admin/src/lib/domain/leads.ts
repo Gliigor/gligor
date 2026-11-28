@@ -88,6 +88,8 @@ export interface CalBooking {
   meetingUrl: string | null;
   /** Locatie zoals Cal.com hem stuurt: een link, een integratie of een adres. */
   location?: string | null;
+  /** Basisadres van de boekingspagina's (bijv. https://cal.com), voor de links om te verplaatsen of te annuleren. */
+  bookerUrl?: string | null;
   /** De payload zoals Cal.com hem stuurde (wordt bewaard bij de afspraak). */
   raw?: unknown;
 }
@@ -108,6 +110,7 @@ const calSchema = z.object({
     location: z.string().nullish(),
     metadata: z.record(z.string(), z.unknown()).nullish(),
     videoCallData: z.object({ url: z.string().nullish() }).passthrough().nullish(),
+    bookerUrl: z.string().nullish(),
   }),
 });
 
@@ -162,6 +165,7 @@ export function parseCalEvent(json: unknown): CalBooking | null {
     notes: (p.additionalNotes ?? responseValue("notes") ?? p.description ?? "").trim(),
     meetingUrl: meetingLink(p.metadata?.videoCallUrl, p.videoCallData?.url, p.location),
     location: p.location ?? null,
+    bookerUrl: p.bookerUrl && /^https:\/\/[^\s/]+/i.test(p.bookerUrl) ? p.bookerUrl.replace(/\/+$/, "") : null,
     raw: parsed.data.payload,
   };
 }

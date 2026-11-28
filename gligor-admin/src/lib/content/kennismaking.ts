@@ -11,7 +11,7 @@
  */
 
 /** Afzender en antwoordadres van deze mails. */
-export const KENNISMAKING_AFZENDER = { naam: "Gligor", email: "gligor@gligor.ai" };
+export const KENNISMAKING_AFZENDER = { naam: "gligor.ai", email: "gligor@gligor.ai" };
 
 /** De drie vragen in de bedankmail (en bovenaan de gespreksleidraad). */
 export const VOORBEREIDINGSVRAGEN = [
@@ -21,7 +21,7 @@ export const VOORBEREIDINGSVRAGEN = [
 ];
 
 export const BEDANKMAIL = {
-  onderwerp: "Bedankt voor je afspraak, alvast 3 vragen",
+  onderwerp: "Afspraakbevestiging gligor.ai",
   aanhef: "Hoi {voornaam},",
   /** Aanhef zonder voornaam. */
   aanhefZonderNaam: "Hoi,",
@@ -40,6 +40,19 @@ export const VERPLAATSMAIL = {
   afsluiting: "Tot dan!",
   ondertekening: "Gligor",
 };
+
+/**
+ * Links om de afspraak zelf te verplaatsen of te annuleren (pagina's van
+ * Cal.com). Staan onderaan de bedankmail en de verplaatsmail.
+ */
+export const BEHEER = {
+  tekst: "Past het toch niet? Dan kun je de afspraak zelf verplaatsen of annuleren.",
+  verplaatsen: "Afspraak verplaatsen",
+  annuleren: "Afspraak annuleren",
+};
+
+/** Basisadres van de Cal.com-boekingspagina's als de webhook er geen meestuurt. */
+export const CAL_BOOKER_URL = "https://cal.com";
 
 /** Zin over de plek van de afspraak. {adres} is het adres uit de boeking. */
 export const WAAR = {
