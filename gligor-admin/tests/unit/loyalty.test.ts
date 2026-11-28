@@ -174,3 +174,32 @@ describe("intake", () => {
     assert.deepEqual(intakeBirthday({ birthday_day: 31, birthday_month: 4, birthday_consent: true }), { day: null, month: null, consent: false });
   });
 });
+
+describe("Cal.com-afspraken", () => {
+  test("vergaderlink, eindtijd en status", async () => {
+    const { parseCalEvent: parse, meetingLink } = await import("../../src/lib/domain/leads");
+    const { apiBookingStatus, bookingGroup } = await import("../../src/lib/domain/bookings");
+    const b = parse({
+      triggerEvent: "BOOKING_CREATED",
+      payload: {
+        uid: "u",
+        startTime: "2026-12-01T09:00:00Z",
+        endTime: "2026-12-01T09:30:00Z",
+        location: "integrations:daily",
+        videoCallData: { url: "https://app.cal.com/video/u" },
+        attendees: [{ name: "A", email: "a@b.example" }],
+      },
+    });
+    assert.equal(b?.meetingUrl, "https://app.cal.com/video/u");
+    assert.equal(b?.endTime, "2026-12-01T09:30:00.000Z");
+    assert.equal(meetingLink("integrations:daily", "Kantoor, Utrecht"), null);
+    assert.equal(apiBookingStatus("accepted", null), "gepland");
+    assert.equal(apiBookingStatus("cancelled", null), "geannuleerd");
+    assert.equal(apiBookingStatus("cancelled", "nieuw"), "verplaatst");
+    const now = new Date("2026-12-01T10:00:00Z");
+    assert.equal(bookingGroup({ status: "gepland", start_at: "2026-12-01T09:00:00Z", end_at: "2026-12-01T09:30:00Z" }, now), "geweest");
+    assert.equal(bookingGroup({ status: "gepland", start_at: "2026-12-01T09:45:00Z", end_at: "2026-12-01T10:15:00Z" }, now), "komend");
+    assert.equal(bookingGroup({ status: "geannuleerd", start_at: "2026-12-02T09:00:00Z", end_at: null }, now), "geannuleerd");
+    assert.equal(bookingGroup({ status: "verplaatst", start_at: "2026-12-02T09:00:00Z", end_at: null }, now), null);
+  });
+});

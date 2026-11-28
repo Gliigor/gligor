@@ -10,6 +10,7 @@ import { createClient, moveStage, syncPayments } from "./services/clients";
 import { addLogEntry } from "./services/work";
 import { runDaily } from "./services/today";
 import { logGift } from "./services/loyalty";
+import { upsertBooking } from "./services/bookings";
 
 export const DEMO_ADMIN_ID = "00000000-0000-4000-8000-00000000a001";
 
@@ -211,6 +212,43 @@ export async function seedDemo(q: Query, now: Date): Promise<void> {
 
   // Cadeaulog: een kaartje bij de start van klant 1.
   await logGift(q, { client_id: a.id, given_on: d(-80), type: "kaart", description: "Succeskaart bij de starttraining", amount: 4.95 });
+
+  // Cal.com-afspraken: kennismaking vandaag, een eerdere en een geannuleerde.
+  const booking = (uid: string, start: string, minutes: number, extra: Partial<Parameters<typeof upsertBooking>[1]>) => ({
+    uid,
+    title: "Kennismaking",
+    startAt: new Date(start).toISOString(),
+    endAt: new Date(new Date(start).getTime() + minutes * 60_000).toISOString(),
+    name: "",
+    email: "",
+    phone: null,
+    notes: "",
+    meetingUrl: null,
+    status: "gepland" as const,
+    previousUid: null,
+    raw: { demo: true },
+    ...extra,
+  });
+  await upsertBooking(
+    q,
+    booking("demo-c1", `${today}T16:00:00Z`, 30, {
+      name: "Sanne Bakker",
+      email: "sanne@kapsalon-testlaan.example",
+      notes: "Veel WhatsApp-vragen over openingstijden. Wil weten wat AI daarmee kan.",
+      meetingUrl: "https://app.cal.com/video/demo-c1",
+    }),
+    c.id,
+  );
+  await upsertBooking(
+    q,
+    booking("demo-a1", ts(-96, 14), 30, { name: "Henk", email: "henk@installatie-demo.example", notes: "Kennismaking, kwam via een bekende." }),
+    a.id,
+  );
+  await upsertBooking(
+    q,
+    booking("demo-b1", ts(-42, 11), 30, { name: "Marieke", email: "marieke@bakkerij-voorbeeld.example", notes: "Eerste afspraak, verzet naar later.", status: "geannuleerd" }),
+    b.id,
+  );
 
   // Zoals de dagelijkse job van vanochtend: geplande e-mails van vandaag klaarzetten.
   // (Met het einde van de dag, zodat het niet uitmaakt hoe laat de demo start.)

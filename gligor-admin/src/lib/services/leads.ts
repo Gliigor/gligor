@@ -17,6 +17,8 @@ import {
 } from "../domain/leads";
 import { formatDate, formatDateTime } from "../format";
 import { createClient, moveStage, syncPayments, updateClient } from "./clients";
+import { findBooking, markRescheduled, upsertBooking } from "./bookings";
+import type { BookingInput } from "../domain/bookings";
 import { createTemplateEmail, sendEmail } from "./emails";
 import { runMilestones } from "./loyalty";
 
@@ -95,57 +97,135 @@ export async function createWebsiteLead(q: Query, form: LeadForm, now: Date): Pr
 
 const calKey = (uid: string) => `cal:${uid}`;
 
+/** Webhook-boeking → de vorm waarin we afspraken opslaan. */
+function toBookingInput(b: CalBooking): BookingInput {
+  return {
+    uid: b.uid,
+    title: b.title,
+    startAt: b.startTime,
+    endAt: b.endTime,
+    name: b.name,
+    email: b.email,
+    phone: b.phone,
+    notes: b.notes,
+    meetingUrl: b.meetingUrl,
+    status: b.event === "cancelled" ? "geannuleerd" : "gepland",
+    previousUid: b.previousUid,
+    raw: b.raw ?? {},
+  };
+}
+
 /**
- * Nieuwe of verplaatste boeking: lead aanmaken of bijwerken, fase "Kennismaking",
- * en de afspraak als taak op de dag zelf (zo staat hij in Vandaag). Geannuleerd:
- * taak afsluiten en een notitie in het logboek.
+ * Nieuwe of verplaatste boeking: afspraak opslaan (upsert op uid), lead
+ * aanmaken of bijwerken, fase "Kennismaking", en de afspraak als taak op de dag
+ * zelf (zo staat hij in Vandaag). Geannuleerd: afspraak op geannuleerd, taak
+ * afsluiten en een notitie in het logboek. Dezelfde webhook twee keer geeft
+ * geen dubbele logboekregels.
  */
 export async function handleCalBooking(q: Query, b: CalBooking): Promise<{ clientId: string | null; action: string }> {
+  return applyBooking(q, toBookingInput(b), b.event === "rescheduled" || Boolean(b.previousUid));
+}
+
+async function applyBooking(q: Query, b: BookingInput, rescheduled: boolean): Promise<{ clientId: string | null; action: string }> {
   const today = amsDate(new Date());
-  if (b.event === "cancelled") {
+  const before = await findBooking(q, b.uid);
+
+  if (b.status !== "gepland") {
+    // Geannuleerd of verplaatst: hoort bij de klant van de bestaande afspraak, of bij het e-mailadres.
+    let clientId = before?.client_id ?? null;
+    if (!clientId && b.email) {
+      const [c] = await q<{ id: string }>("select id from clients where lower(email) = $1", [b.email]);
+      clientId = c?.id ?? null;
+    }
+    await upsertBooking(q, b, clientId);
     const [task] = await q<TaskRow>(
-      "update tasks set status = 'klaar', completed_at = now() where automation_key = $1 returning *",
+      "update tasks set status = 'klaar', completed_at = now() where automation_key = $1 and status = 'open' returning *",
       [calKey(b.uid)],
     );
-    if (task?.client_id) {
+    const changed = !before || before.status !== b.status;
+    if (b.status === "geannuleerd" && clientId && changed) {
       await q("insert into log_entries (client_id, type, summary, source) values ($1, 'notitie', $2, 'systeem')", [
-        task.client_id,
-        `Kennismaking geannuleerd via Cal.com (${formatDateTime(b.startTime)}).`,
+        clientId,
+        `Afspraak geannuleerd via Cal.com (${formatDateTime(b.startAt)}).`,
       ]);
     }
-    return { clientId: task?.client_id ?? null, action: "geannuleerd" };
+    return { clientId: clientId ?? task?.client_id ?? null, action: b.status };
   }
 
   const { client, created } = await findOrCreateLead(
     q,
-    { name: b.name || b.email, email: b.email, company: leadCompany({ naam: b.name || b.email, email: b.email }), phone: b.phone, source: "cal" },
+    {
+      name: b.name || b.email,
+      email: b.email,
+      company: leadCompany({ naam: b.name || b.email, email: b.email }),
+      phone: b.phone,
+      source: "cal",
+    },
     today,
   );
   if (!created && b.phone && !client.phone) await q("update clients set phone = $2 where id = $1", [client.id, b.phone]);
   if (client.stage === "lead") await moveStage(q, client.id, "kennismaking", today);
 
+  await upsertBooking(q, b, client.id);
   if (b.previousUid) {
+    await markRescheduled(q, b.previousUid);
     await q("update tasks set status = 'klaar', completed_at = now() where automation_key = $1", [calKey(b.previousUid)]);
   }
-  const meetingDay = amsDate(new Date(b.startTime));
-  const time = new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }).format(new Date(b.startTime));
+  const meetingDay = amsDate(new Date(b.startAt));
+  const time = new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }).format(new Date(b.startAt));
   await q(
-    `insert into tasks (client_id, title, due_date, source, automation_key, details)
-     values ($1, $2, $3, 'lead', $4, $5)
+    `insert into tasks (client_id, title, due_date, source, automation_key, details, href)
+     values ($1, $2, $3, 'lead', $4, $5, '/afspraken')
      on conflict (automation_key) do update set due_date = excluded.due_date, title = excluded.title, details = excluded.details, status = 'open'`,
     [
       client.id,
-      `Kennismaking met ${b.name || client.company} om ${time}`,
+      `${b.title || "Afspraak"} met ${b.name || client.company} om ${time}`,
       meetingDay,
       calKey(b.uid),
       b.notes ? `Opmerking bij de boeking: ${b.notes}` : `Geboekt via Cal.com: ${b.title}`,
     ],
   );
-  await q("insert into log_entries (client_id, type, summary, source) values ($1, 'notitie', $2, 'systeem')", [
-    client.id,
-    `${b.event === "rescheduled" ? "Kennismaking verplaatst" : "Kennismaking geboekt"} via Cal.com: ${formatDateTime(b.startTime)}${b.notes ? `. Opmerking: ${b.notes}` : ""}`,
-  ]);
-  return { clientId: client.id, action: b.event === "rescheduled" ? "verplaatst" : "geboekt" };
+  const changed = !before || before.status !== "gepland" || new Date(before.start_at).getTime() !== new Date(b.startAt).getTime();
+  if (changed) {
+    await q("insert into log_entries (client_id, type, summary, source) values ($1, 'notitie', $2, 'systeem')", [
+      client.id,
+      `${rescheduled ? "Afspraak verplaatst" : "Afspraak geboekt"} via Cal.com: ${formatDateTime(b.startAt)}${b.notes ? `. Opmerking: ${b.notes}` : ""}`,
+    ]);
+  }
+  return { clientId: client.id, action: rescheduled ? "verplaatst" : "geboekt" };
+}
+
+/**
+ * Synchroniseren met Cal.com (knop of dagelijkse job): vangt webhooks op die
+ * zijn gemist. Een onbekende, nog komende boeking wordt verwerkt als een nieuwe
+ * boeking (lead, taak, logboek). Al het andere wordt alleen bijgewerkt en aan
+ * een bestaande klant gekoppeld als het e-mailadres bekend is.
+ */
+export async function syncCalBookings(q: Query, bookings: BookingInput[], now: Date): Promise<{ total: number; added: number; updated: number }> {
+  let added = 0;
+  let updated = 0;
+  for (const b of bookings) {
+    const before = await findBooking(q, b.uid);
+    const upcoming = new Date(b.startAt).getTime() > now.getTime();
+    if ((upcoming && b.status === "gepland") || (before && before.status === "gepland" && b.status !== "gepland")) {
+      await applyBooking(q, b, Boolean(b.previousUid));
+    } else {
+      let clientId = before?.client_id ?? null;
+      if (!clientId && b.email) {
+        const [c] = await q<{ id: string }>("select id from clients where lower(email) = $1", [b.email]);
+        clientId = c?.id ?? null;
+      }
+      await upsertBooking(q, b, clientId);
+    }
+    if (before) updated++;
+    else added++;
+  }
+  await q(
+    `insert into settings (key, value) values ('cal_last_sync', to_jsonb($1::text))
+     on conflict (key) do update set value = excluded.value`,
+    [now.toISOString()],
+  );
+  return { total: bookings.length, added, updated };
 }
 
 // ---------------------------------------------------------------------------

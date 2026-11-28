@@ -10,7 +10,7 @@ gligor-admin/
 ├── src/lib/config.ts        business rules: packages, amounts, payment terms, response times
 ├── src/lib/domain/          pure logic: working days, lifecycle, payments, tickets, Vandaag list
 ├── src/lib/services/        database work (clients, logbook, tickets, e-mail, daily job)
-├── src/app/(app)/           pages: Vandaag, Klanten, Pipeline, Tickets, Betalingen, Templates, Instellingen
+├── src/app/(app)/           pages: Vandaag, Afspraken, Klanten, Pipeline, Tickets, Betalingen, Templates, Instellingen
 ├── src/app/api/             cron, inbound e-mail, attachments, Stripe placeholder
 └── tests/                   unit tests + database tests (PGlite, no Docker needed)
 ```
@@ -32,7 +32,7 @@ Demo mode runs a local Postgres (PGlite, stored in `.demo-data/`) with 3 fiction
 ## Tests
 
 ```bash
-npm test              # 31 tests: lifecycle, payments, ticket matching, working days, RLS, services
+npm test              # lifecycle, payments, ticket matching, working days, Cal.com bookings, RLS, services
 npm run typecheck
 ```
 
@@ -49,6 +49,7 @@ The database tests run every migration on PGlite (real Postgres in WebAssembly).
    - `supabase/migrations/20261123000000_admin_schema.sql`
    - `supabase/migrations/20261123000100_starter_templates.sql`
    - `supabase/migrations/20261123000200_storage_bucket.sql` (creates the private bucket `ticket-bijlagen`)
+   - the later files in `supabase/migrations/` in name order (or paste `supabase/setup.sql` once on an empty project)
 3. **Authentication → Sign In / Providers**
    - Email: on. **"Allow new users to sign up": off.**
    - Multi-factor (TOTP): on (it is on by default).
@@ -114,7 +115,8 @@ Resend shows the exact values for your account after you add the domain. Copy th
 | `EMAIL_FROM` | `Gligor van Gligor.ai <hello@gligor.ai>` | no (this is the default) |
 | `CRON_SECRET` | long random string | yes |
 | `INBOUND_TOKEN` | long random string | only with Postmark |
-| `CAL_WEBHOOK_SECRET` | long random string | for Cal.com bookings (see below) |
+| `CAL_WEBHOOK_SECRET` | long random string | for Cal.com bookings (see below); without it the webhook answers 401 |
+| `CAL_API_KEY` | `cal_live_…` | no: enables "Synchroniseren met Cal.com" and the daily sync |
 | `FORM_SECRET` | long random string | no (salt for hashing IP addresses; falls back to `CRON_SECRET`) |
 | `LEAD_ALLOWED_ORIGINS` | `https://gligor.ai,https://www.gligor.ai` | no (this is the default) |
 
@@ -163,7 +165,12 @@ Overdue payments appear in Vandaag with a ready-made friendly reminder.
 ### 5. Website leads and Cal.com
 
 - **Contact form.** The form on gligor.ai posts to `https://admin.gligor.ai/api/leads` (set in `gligor-ai/src/config.ts`, `LEAD_ENDPOINT`). Each message becomes a Lead (or is added to the existing client with that e-mail address), lands in the logbook, and creates the task "Reageren binnen 1 werkdag" in Vandaag. Spam protection: a hidden honeypot field and at most 5 messages per hour per IP address (only a hash of the IP is stored, for 2 days). Only `LEAD_ALLOWED_ORIGINS` may post from a browser.
-- **Cal.com.** In Cal.com → Settings → Developer → Webhooks → New: subscriber URL `https://admin.gligor.ai/api/webhooks/cal`, events *Booking created*, *Booking rescheduled* and *Booking cancelled*, and a secret (the same value as `CAL_WEBHOOK_SECRET`). A booking creates or updates the Lead, moves it to Kennismaking and puts the meeting in Vandaag on that day. A reschedule moves it, a cancellation closes it.
+- **Cal.com.** In Cal.com → Settings → Developer → Webhooks → New: subscriber URL `https://admin.gligor.ai/api/webhooks/cal`, events *Booking created*, *Booking rescheduled* and *Booking cancelled*, and a secret (the same value as `CAL_WEBHOOK_SECRET`). The webhook checks the `X-Cal-Signature-256` header; without the secret, or with a wrong signature, it answers 401 and stores nothing.
+  - Every booking is stored in `bookings` (one row per Cal.com `uid`, upserted, so a repeated webhook changes nothing). A reschedule creates a new booking in Cal.com: the old one gets status *verplaatst*, the new one points to it with `previous_uid`. A cancellation sets *geannuleerd*.
+  - A booking also creates or updates the Lead, moves it to Kennismaking, puts the meeting in Vandaag as a task, and writes one logbook line.
+  - **Afspraken** (in the menu, `g a`) lists Komend, Geweest and Geannuleerd with date, time (24-hour), name, company, the note from the booking and a **Deelnemen** button when there is a meeting link. Clicking opens the client. Vandaag shows today's meetings at the top; the client page shows that client's meetings.
+  - **Optional sync.** With `CAL_API_KEY` (Cal.com → Settings → Developer → API keys) the dashboard shows **Synchroniseren met Cal.com**, and the daily job also syncs. It calls Cal.com API v2 `GET /v2/bookings` (header `cal-api-version: 2024-08-13`) for the last 60 days, to catch webhooks that were missed. Without the key the button is hidden.
+  - **Instellingen → Cal.com** shows whether `CAL_WEBHOOK_SECRET` and `CAL_API_KEY` are set, and when the last booking came in.
 
 ## Intake, milestones and referrals
 

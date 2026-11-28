@@ -79,11 +79,15 @@ export interface CalBooking {
   /** Uid van de oorspronkelijke boeking bij een verplaatsing. */
   previousUid: string | null;
   startTime: string;
+  endTime: string | null;
   title: string;
   name: string;
   email: string;
   phone: string | null;
   notes: string;
+  meetingUrl: string | null;
+  /** De payload zoals Cal.com hem stuurde (wordt bewaard bij de afspraak). */
+  raw?: unknown;
 }
 
 const calSchema = z.object({
@@ -92,12 +96,16 @@ const calSchema = z.object({
     uid: z.string().min(1),
     title: z.string().optional().default("Kennismaking"),
     startTime: z.string().min(1),
+    endTime: z.string().nullish(),
     rescheduleUid: z.string().nullish(),
     fromReschedule: z.string().nullish(),
     attendees: z.array(z.object({ name: z.string().optional().default(""), email: z.string(), phoneNumber: z.string().nullish() })).min(1),
     responses: z.record(z.string(), z.unknown()).optional(),
     additionalNotes: z.string().nullish(),
     description: z.string().nullish(),
+    location: z.string().nullish(),
+    metadata: z.record(z.string(), z.unknown()).nullish(),
+    videoCallData: z.object({ url: z.string().nullish() }).passthrough().nullish(),
   }),
 });
 
@@ -107,6 +115,22 @@ const CAL_EVENTS: Record<string, CalBooking["event"]> = {
   BOOKING_CANCELLED: "cancelled",
 };
 
+/** Alleen echte web-links (http/https) gebruiken als vergaderlink. */
+export function meetingLink(...candidates: unknown[]): string | null {
+  for (const c of candidates) {
+    if (typeof c !== "string") continue;
+    const v = c.trim();
+    if (/^https?:\/\/\S+$/i.test(v)) return v;
+  }
+  return null;
+}
+
+const isoOrNull = (v: string | null | undefined) => {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+
 /** Haalt de boeking uit een Cal.com-webhook; null voor events die we niet gebruiken. */
 export function parseCalEvent(json: unknown): CalBooking | null {
   const parsed = calSchema.safeParse(json);
@@ -114,6 +138,8 @@ export function parseCalEvent(json: unknown): CalBooking | null {
   const event = CAL_EVENTS[parsed.data.triggerEvent];
   if (!event) return null;
   const p = parsed.data.payload;
+  const startTime = isoOrNull(p.startTime);
+  if (!startTime) return null;
   const attendee = p.attendees[0];
   const responseValue = (key: string) => {
     const v = p.responses?.[key];
@@ -125,12 +151,15 @@ export function parseCalEvent(json: unknown): CalBooking | null {
     event,
     uid: p.uid,
     previousUid: p.rescheduleUid ?? p.fromReschedule ?? null,
-    startTime: new Date(p.startTime).toISOString(),
+    startTime,
+    endTime: isoOrNull(p.endTime),
     title: p.title,
     name: attendee.name.trim() || responseValue("name"),
     email: attendee.email.trim().toLowerCase(),
     phone: attendee.phoneNumber ?? (responseValue("attendeePhoneNumber") || null),
     notes: (p.additionalNotes ?? responseValue("notes") ?? p.description ?? "").trim(),
+    meetingUrl: meetingLink(p.metadata?.videoCallUrl, p.videoCallData?.url, p.location),
+    raw: parsed.data.payload,
   };
 }
 

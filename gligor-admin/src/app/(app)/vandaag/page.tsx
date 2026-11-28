@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Check, Clock, ExternalLink } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
 import { topAmbassadors } from "@/lib/services/loyalty";
+import { bookingsOnDay } from "@/lib/services/bookings";
+import { BookingList } from "@/components/Bookings";
 import { asAdmin } from "@/lib/auth";
 import { loadToday } from "@/lib/services/today";
 import { CATEGORY_LABEL, type TodayCategory, type TodayItem } from "@/lib/domain/today";
@@ -114,16 +116,28 @@ function Actions({ item }: { item: TodayItem }) {
 }
 
 export default async function VandaagPage() {
-  const { items, summary, today, ambassadors } = await asAdmin(async (q) => ({
-    ...(await loadToday(q, new Date())),
-    ambassadors: await topAmbassadors(q, 5),
-  }));
+  const { items, summary, today, ambassadors, meetings } = await asAdmin(async (q) => {
+    const data = await loadToday(q, new Date());
+    return { ...data, ambassadors: await topAmbassadors(q, 5), meetings: await bookingsOnDay(q, data.today) };
+  });
   const groups = new Map<TodayCategory, TodayItem[]>();
   for (const item of items) groups.set(item.category, [...(groups.get(item.category) ?? []), item]);
 
   return (
     <>
       <PageHeader title="Vandaag" subtitle={`${formatDateLong(today)} · ${items.length} ${items.length === 1 ? "punt" : "punten"}, belangrijkste eerst`} />
+
+      {meetings.length > 0 && (
+        <section className="tile mb-6" aria-label="Afspraken vandaag">
+          <h2 className="flex items-center justify-between border-b border-line px-4 py-2.5">
+            <span className="label">Afspraken vandaag</span>
+            <Link href="/afspraken" className="text-xs text-muted hover:text-fg">
+              Alle afspraken
+            </Link>
+          </h2>
+          <BookingList items={meetings} showDate={false} joinPrimary />
+        </section>
+      )}
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiTile label="Actieve klanten" value={String(summary.activeClients)} href="/klanten?filter=actief" />

@@ -18,6 +18,8 @@ import { NoteButton } from "@/components/Shell";
 import { ClientForm } from "@/components/ClientForm";
 import { ActionForm, Submit } from "@/components/forms";
 import { PaymentsTable } from "@/components/PaymentsTable";
+import { BookingStatusPill, JoinButton, bookingDay, bookingTime } from "@/components/Bookings";
+import { bookingsForClient } from "@/lib/services/bookings";
 import {
   actionsToTasksAction,
   addNoteAction,
@@ -49,7 +51,7 @@ export default async function KlantPage({
   const data = await asAdmin(async (q) => {
     const bundle = await clientBundle(q, id);
     if (!bundle) return null;
-    const [templates, settings, paid, referrals, gifts, others, referrer] = await Promise.all([
+    const [templates, settings, paid, referrals, gifts, others, referrer, bookings] = await Promise.all([
       q<TemplateRow>("select * from email_templates order by sort"),
       getMilestoneSettings(q),
       paidMonths(q, id),
@@ -59,11 +61,12 @@ export default async function KlantPage({
       bundle.client.referred_by
         ? q<{ id: string; company: string }>("select id, company from clients where id = $1", [bundle.client.referred_by])
         : Promise.resolve([]),
+      bookingsForClient(q, id),
     ]);
-    return { ...bundle, templates, settings, paid, referrals, gifts, others, referrer: referrer[0] ?? null };
+    return { ...bundle, templates, settings, paid, referrals, gifts, others, referrer: referrer[0] ?? null, bookings };
   });
   if (!data) notFound();
-  const { client: c, log, tasks, tickets, payments, history, emails, templates, settings, paid, referrals, gifts, others, referrer } = data;
+  const { client: c, log, tasks, tickets, payments, history, emails, templates, settings, paid, referrals, gifts, others, referrer, bookings } = data;
   const milestones = upcomingMilestones(c, { today: amsDate(), paidMonths: paid, settings });
   const isLead = c.stage === "lead" || c.stage === "kennismaking";
   const today = amsDate();
@@ -137,6 +140,33 @@ export default async function KlantPage({
                   </Submit>
                   <p className="mt-1.5 text-xs text-muted">De klant vult het formulier zelf in (eenmalige link, 7 dagen geldig). Je kijkt het daarna na.</p>
                 </ActionForm>
+              </Tile>
+            )}
+            {bookings.length > 0 && (
+              <Tile
+                label="Afspraken"
+                action={
+                  <Link href="/afspraken" className="text-xs text-muted hover:text-fg">
+                    Alle afspraken
+                  </Link>
+                }
+              >
+                <ul className="space-y-2.5">
+                  {bookings.slice(0, 6).map((b) => (
+                    <li key={b.id} className="text-[13px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="num whitespace-nowrap">
+                          {bookingDay(b.start_at)} · {bookingTime(b.start_at, b.end_at)}
+                        </span>
+                        <BookingStatusPill status={b.status} />
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-muted">{b.notes || b.title}</span>
+                        {new Date(b.start_at).getTime() > now.getTime() - 60 * 60_000 ? <JoinButton b={b} /> : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               </Tile>
             )}
             <Tile
