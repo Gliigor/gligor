@@ -1,8 +1,8 @@
 ---
 /*
- * "Over mij" als kleine workflow: nodes met dunne lijnen ertussen
- * (desktop horizontaal, mobiel verticaal). Een klein groen figuurtje hupt van
- * node naar node (zie src/scripts/about-flow.ts). Alle tekst staat gewoon in de
+ * "Over mij": foto links (even groot als in de hero), rechts de weetjes als
+ * kleine workflow met dunne lijnen. Een klein groen figuurtje hupt van weetje
+ * naar weetje (zie src/scripts/about-flow.ts). Alle tekst staat gewoon in de
  * HTML; het figuurtje is versiering (aria-hidden).
  */
 import { Picture } from "astro:assets";
@@ -15,51 +15,49 @@ const courses = CERTIFICATES.courses;
 const sep = (i: number) => (i === 0 ? "" : i === courses.length - 1 ? " en " : ", ");
 ---
 <section id="over-mij" class="section bg-mist">
-  <div class="container-page">
-    <h2 class="reveal h2">Over mij</h2>
+  <div class:list={["container-page", aboutPhoto && "grid items-start gap-10 md:grid-cols-[minmax(0,320px)_1fr] md:gap-14 lg:gap-20"]}>
+    {aboutPhoto && (
+      <div class="reveal mx-auto w-full max-w-[260px] md:mx-0 md:max-w-[320px]">
+        <Picture
+          src={aboutPhoto}
+          alt="Gligor op vakantie in de bergen"
+          formats={["avif", "webp"]}
+          widths={[320, 480, 640, 800, 960]}
+          sizes="(min-width: 768px) 320px, 260px"
+          quality={90}
+          class="aspect-[4/5] w-full rounded-2xl border border-line object-cover"
+        />
+      </div>
+    )}
 
-    <div class="reveal relative mt-10 max-w-5xl" style="--delay: 80ms" data-about-flow>
-      <ol class="flow">
-        <li class="flow-node is-active" data-flow-node>
-          <span class="flow-port" aria-hidden="true" data-flow-port></span>
-          <div class="flow-card flex items-center gap-4">
-            {aboutPhoto && (
-              <Picture
-                src={aboutPhoto}
-                alt="Gligor op vakantie in de bergen"
-                formats={["avif", "webp"]}
-                widths={[96, 192]}
-                sizes="96px"
-                class="size-16 shrink-0 rounded-full border border-line object-cover md:size-20"
-              />
-            )}
-            <p class="text-lg font-semibold text-navy">Gligor</p>
-          </div>
-        </li>
-        {ABOUT_FLOW.map((n) => (
-          <li class="flow-node" data-flow-node>
-            <span class="flow-port" aria-hidden="true" data-flow-port></span>
-            <div class="flow-card">
-              <p class="text-xs font-semibold tracking-wide text-muted uppercase">{n.label}</p>
-              <p class="mt-1 font-semibold text-navy">{n.text}</p>
+    <div class="max-w-2xl">
+      <h2 class="reveal h2">Over mij</h2>
+
+      <div class="reveal relative mt-8" style="--delay: 80ms" data-about-flow>
+        <ol class="flow">
+          {ABOUT_FLOW.map((n, i) => (
+            <li class:list={["flow-node", i === 0 && "is-active"]} data-flow-node>
+              <span class="flow-port" aria-hidden="true" data-flow-port></span>
+              <div class="flow-card">
+                <p class="text-xs font-semibold tracking-wide text-muted uppercase">{n.label}</p>
+                <p class="mt-1 font-semibold text-navy">{n.text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <!-- Het figuurtje: alleen versiering. -->
+        <div class="mascot" aria-hidden="true" data-mascot>
+          <div class="m-hop">
+            <div class="m-body">
+              <span class="m-eye"></span>
+              <span class="m-eye"></span>
             </div>
-          </li>
-        ))}
-      </ol>
-
-      <!-- Het figuurtje: alleen versiering. -->
-      <div class="mascot" aria-hidden="true" data-mascot>
-        <div class="m-hop">
-          <div class="m-body">
-            <span class="m-eye"></span>
-            <span class="m-eye"></span>
           </div>
         </div>
       </div>
-    </div>
 
-    <div class="mt-12 max-w-2xl">
-      <p class="reveal text-lg leading-relaxed text-ink" style="--delay: 120ms">
+      <p class="reveal mt-8 text-lg leading-relaxed text-ink" style="--delay: 120ms">
         Ik ben Gligor. Ik heb Finance & Control gestudeerd en praat graag met ondernemers over hoe hun week eruitziet. Met Gligor.ai help ik kleine
         bedrijven om AI zo in te zetten dat ze tijd terugkrijgen, in gewone taal en met één vast aanspreekpunt.
         {ABOUT_PERSONAL_LINE && <> {ABOUT_PERSONAL_LINE}</>}
@@ -84,7 +82,7 @@ const sep = (i: number) => (i === 0 ? "" : i === courses.length - 1 ? " en " : "
   .flow {
     --port: 12px;
     --port-y: 26px; /* hoogte van het aansluitpunt in elke node */
-    --gap: 28px;
+    --gap: 16px;
     position: relative;
     display: grid;
     gap: var(--gap);
@@ -138,29 +136,6 @@ const sep = (i: number) => (i === 0 ? "" : i === courses.length - 1 ? " en " : "
   }
   .flow-node.is-active .flow-card::after { opacity: 1; }
 
-  /* ---------- Desktop: horizontaal ---------- */
-  @media (min-width: 768px) {
-    .flow {
-      --port-y: 6px;
-      --gap: 24px;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-    .flow-node {
-      grid-template-columns: 1fr;
-      row-gap: 22px;
-      justify-items: center;
-    }
-    .flow-port { margin-top: 0; }
-    .flow-node:not(:last-child)::before {
-      left: 50%;
-      top: var(--port-y);
-      width: calc(100% + var(--gap));
-      height: 1px;
-    }
-    .flow-card { width: 100%; }
-    .flow-node:first-child .flow-card { flex-direction: column; text-align: center; gap: 10px; }
-  }
-
   /* ---------- Het figuurtje ---------- */
   .mascot {
     --size: 22px;
@@ -181,9 +156,6 @@ const sep = (i: number) => (i === 0 ? "" : i === courses.length - 1 ? " en " : "
     --hy: 0px;
     width: 100%;
     height: 100%;
-  }
-  @media (min-width: 768px) {
-    .m-hop { --hx: 0px; --hy: -20px; }
   }
   .mascot.is-hopping .m-hop { animation: hop 0.65s cubic-bezier(0.3, 0, 0.3, 1); }
   @keyframes hop {

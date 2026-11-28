@@ -28,7 +28,7 @@ const included = [
         <thead class="border-b border-line text-sm text-muted">
           <tr>
             <th scope="col" class="px-5 py-3 font-medium sm:px-7">Wat</th>
-            <th scope="col" class="px-5 py-3 font-medium sm:px-7">Bedrag</th>
+            <th scope="col" class="px-5 py-3 font-medium sm:px-7">Bedrag (ex btw)</th>
             <th scope="col" class="hidden px-5 py-3 font-medium sm:table-cell sm:px-7">Aan wie</th>
           </tr>
         </thead>
@@ -71,11 +71,11 @@ const included = [
         <dl class="mt-4 space-y-2 text-ink">
           <div class="flex justify-between gap-4 border-b border-line pb-2">
             <dt>Eerste maand</dt>
-            <dd class="font-semibold text-navy">± €{firstMonth}</dd>
+            <dd class="font-semibold text-navy">± €{firstMonth} <span class="text-sm font-normal text-muted">ex btw</span></dd>
           </div>
           <div class="flex justify-between gap-4 border-b border-line pb-2">
             <dt>Daarna per maand</dt>
-            <dd class="font-semibold text-navy">± €{perMonth}</dd>
+            <dd class="font-semibold text-navy">± €{perMonth} <span class="text-sm font-normal text-muted">ex btw</span></dd>
           </div>
         </dl>
         <p class="mt-3 text-sm leading-relaxed text-muted">

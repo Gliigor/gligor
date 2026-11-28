@@ -2,7 +2,7 @@
  * Het groene figuurtje in "Over mij": hupt met een kleine boog langs de lijnen
  * van node naar node, blijft ±1,5 s bij elke node staan en knippert af en toe.
  * Alleen transform en opacity. Speelt alleen als de workflow in beeld is.
- * Bij prefers-reduced-motion blijft het stil bij de foto-node.
+ * Bij prefers-reduced-motion blijft het stil bij de eerste node.
  */
 const HOLD_MS = 1500;
 const HOP_MS = 650;
@@ -71,7 +71,7 @@ export function initAboutFlow() {
     setActive(current);
   }
 
-  // Begin bij de foto-node.
+  // Begin bij de eerste node.
   place(0, true);
   setActive(0);
   if (reduced) return;

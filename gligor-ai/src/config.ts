@@ -46,11 +46,10 @@ export const SHOW_TRUST_SECTION = false;
 /** Op locatie of online: tot ongeveer deze afstand kom ik langs (bij "Zo werkt het" en de FAQ). */
 export const ON_SITE_NOTE = "Is het verder dan ongeveer een uur rijden, dan doen we het online.";
 
-/** De stappen in "Over mij" (na de foto-node met mijn naam). Geen werkervaring. */
+/** De weetjes naast de foto in "Over mij". Geen werkervaring. */
 export const ABOUT_FLOW = [
   { label: "Studie", text: "Bachelor Finance & Control (hbo)" },
   { label: "Hobby's", text: "Golf, schaken, gamen" },
-  { label: "Nu", text: "Gligor.ai: AI-hulp voor kleine ondernemers" },
 ];
 
 /** Persoonlijke zin onderaan "Over mij". Laat leeg om weg te laten. */

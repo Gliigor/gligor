@@ -2,7 +2,7 @@
 import { Picture } from "astro:assets";
 import Icon from "./Icon.astro";
 import { realPhoto } from "../lib/photo";
-import { AI_SUBSCRIPTION_PER_USER, GUARANTEE_HOURS, PRICE_PER_MONTH, START_FEE } from "../config";
+import { GUARANTEE_HOURS, PRICE_PER_MONTH, START_FEE } from "../config";
 ---
 <section id="top" class="relative pt-28 pb-20 sm:pt-36 sm:pb-24 lg:pt-40 lg:pb-28">
   <div class:list={["container-page", realPhoto && "grid items-center gap-12 lg:grid-cols-[1.45fr_0.55fr] lg:gap-14"]}>
@@ -15,10 +15,8 @@ import { AI_SUBSCRIPTION_PER_USER, GUARANTEE_HOURS, PRICE_PER_MONTH, START_FEE }
         tool voor je klaar en leer je ermee werken. En heb je daarna een vraag? Dan app je mij gewoon. Dat allemaal voor maar{" "}
         <strong class="font-semibold whitespace-nowrap text-navy">€{PRICE_PER_MONTH} per maand!*</strong>
       </p>
-      <p class="reveal mt-3 max-w-2xl text-sm leading-relaxed text-muted" style="--delay: 100ms">
-        * Exclusief btw. De eerste maand komt daar eenmalig €{START_FEE} voor de implementatie bij. Je AI-abonnement (ongeveer
-        €{AI_SUBSCRIPTION_PER_USER} per gebruiker) betaal je zelf aan de aanbieder.{" "}
-        <a href="#prijs" class="font-semibold text-navy underline decoration-accent decoration-2 underline-offset-4 hover:no-underline">Bekijk alle kosten</a>
+      <p class="reveal mt-3 text-sm text-muted" style="--delay: 100ms">
+        *ex btw (<a href="#prijs" class="font-semibold text-navy underline decoration-accent decoration-2 underline-offset-4 hover:no-underline">bekijk de kosten</a>)
       </p>
       <div class="reveal mt-8 flex flex-col gap-3 sm:flex-row" style="--delay: 160ms">
         <a href="#kennismaken" class="btn btn-primary px-6 py-3.5 text-[17px]">
@@ -45,8 +43,9 @@ import { AI_SUBSCRIPTION_PER_USER, GUARANTEE_HOURS, PRICE_PER_MONTH, START_FEE }
           src={realPhoto}
           alt="Gligor, oprichter van Gligor.ai"
           formats={["avif", "webp"]}
-          widths={[260, 320, 520, 640]}
+          widths={[320, 480, 640, 800, 960]}
           sizes="(min-width: 1024px) 320px, 260px"
+          quality={90}
           class="aspect-[4/5] w-full rounded-2xl border border-line object-cover"
           fetchpriority="high"
           loading="eager"
