@@ -2,8 +2,11 @@
 import Icon from "./Icon.astro";
 import { AI_SUBSCRIPTION_PER_USER, PRICE_PER_MONTH, START_FEE } from "../config";
 
-const firstMonth = START_FEE + PRICE_PER_MONTH + AI_SUBSCRIPTION_PER_USER;
-const perMonth = PRICE_PER_MONTH + AI_SUBSCRIPTION_PER_USER;
+const rows = [
+  { title: "Implementatie", note: "eenmalig: inrichten en starttraining", amount: `€${START_FEE}`, unit: "" },
+  { title: "Begeleiding", note: "per maand, maandelijks opzegbaar", amount: `€${PRICE_PER_MONTH}`, unit: "/ maand" },
+  { title: "AI-abonnement", note: "per gebruiker, op je eigen account bij de aanbieder", amount: `± €${AI_SUBSCRIPTION_PER_USER}`, unit: "/ gebruiker" },
+];
 
 const included = [
   "Inrichting van je AI-tool en een training met je eigen werk",
@@ -18,97 +21,39 @@ const included = [
   <div class="container-page">
     <div class="mx-auto max-w-2xl text-center">
       <p class="reveal eyebrow">Prijs</p>
-      <h2 class="reveal h2" style="--delay: 60ms">Wat je betaalt, en aan wie</h2>
-      <p class="reveal lead" style="--delay: 100ms">Drie posten. Twee betaal je aan mij, één rechtstreeks aan de aanbieder van de AI.</p>
+      <h2 class="reveal h2" style="--delay: 60ms">Wat je betaalt</h2>
+      <p class="reveal lead" style="--delay: 100ms">Alle bedragen ex btw.</p>
     </div>
 
-    <div class="reveal mx-auto mt-12 max-w-3xl overflow-hidden rounded-2xl border border-line bg-surface" style="--delay: 140ms">
+    <div class="reveal mx-auto mt-12 max-w-2xl overflow-hidden rounded-2xl border border-line bg-surface" style="--delay: 140ms">
       <table class="w-full text-left">
-        <caption class="sr-only">Overzicht van de kosten, exclusief btw</caption>
-        <thead class="border-b border-line text-sm text-muted">
-          <tr>
-            <th scope="col" class="px-5 py-3 font-medium sm:px-7">Wat</th>
-            <th scope="col" class="px-5 py-3 font-medium sm:px-7">Bedrag</th>
-            <th scope="col" class="hidden px-5 py-3 font-medium sm:table-cell sm:px-7">Aan wie</th>
-          </tr>
-        </thead>
+        <caption class="sr-only">Overzicht van de kosten, ex btw</caption>
         <tbody class="divide-y divide-line">
-          <tr>
-            <th scope="row" class="px-5 py-5 align-top font-semibold text-navy sm:px-7">
-              Implementatie
-              <span class="block text-sm font-normal text-muted">eenmalig: inrichten en starttraining</span>
-              <span class="mt-1 block text-sm font-normal text-muted sm:hidden">Aan Gligor</span>
-            </th>
-            <td class="px-5 py-5 align-top text-lg font-semibold whitespace-nowrap text-navy sm:px-7">€{START_FEE}</td>
-            <td class="hidden px-5 py-5 align-top text-ink sm:table-cell sm:px-7">Gligor</td>
-          </tr>
-          <tr>
-            <th scope="row" class="px-5 py-5 align-top font-semibold text-navy sm:px-7">
-              Begeleiding
-              <span class="block text-sm font-normal text-muted">per maand, maandelijks opzegbaar</span>
-              <span class="mt-1 block text-sm font-normal text-muted sm:hidden">Aan Gligor</span>
-            </th>
-            <td class="px-5 py-5 align-top text-lg font-semibold whitespace-nowrap text-navy sm:px-7">€{PRICE_PER_MONTH} <span class="text-sm font-normal text-muted">/ maand</span></td>
-            <td class="hidden px-5 py-5 align-top text-ink sm:table-cell sm:px-7">Gligor</td>
-          </tr>
-          <tr>
-            <th scope="row" class="px-5 py-5 align-top font-semibold text-navy sm:px-7">
-              AI-abonnement
-              <span class="block text-sm font-normal text-muted">per gebruiker per maand, op je eigen account</span>
-              <span class="mt-1 block text-sm font-normal text-muted sm:hidden">Rechtstreeks aan de aanbieder</span>
-            </th>
-            <td class="px-5 py-5 align-top text-lg font-semibold whitespace-nowrap text-navy sm:px-7">± €{AI_SUBSCRIPTION_PER_USER} <span class="text-sm font-normal text-muted">/ gebruiker</span></td>
-            <td class="hidden px-5 py-5 align-top text-ink sm:table-cell sm:px-7">De aanbieder, bijvoorbeeld Anthropic of Microsoft</td>
-          </tr>
+          {rows.map((r) => (
+            <tr>
+              <th scope="row" class="px-5 py-5 align-top font-semibold text-navy sm:px-7">
+                {r.title}
+                <span class="block text-sm font-normal text-muted">{r.note}</span>
+              </th>
+              <td class="px-5 py-5 text-right align-top text-lg font-semibold whitespace-nowrap text-navy sm:px-7">
+                {r.amount}{r.unit && <span class="text-sm font-normal text-muted"> {r.unit}</span>}
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
-      <p class="border-t border-line px-5 py-3 text-sm text-muted sm:px-7">Alle bedragen exclusief btw.</p>
     </div>
 
-    <div class="mx-auto mt-10 grid max-w-3xl gap-10 md:grid-cols-2">
-      <div class="reveal">
-        <h3 class="text-lg font-semibold text-navy">Rekenvoorbeeld met 1 gebruiker</h3>
-        <dl class="mt-4 space-y-2 text-ink">
-          <div class="flex justify-between gap-4 border-b border-line pb-2">
-            <dt>Eerste maand</dt>
-            <dd class="font-semibold text-navy">± €{firstMonth}</dd>
-          </div>
-          <div class="flex justify-between gap-4 border-b border-line pb-2">
-            <dt>Daarna per maand</dt>
-            <dd class="font-semibold text-navy">± €{perMonth}</dd>
-          </div>
-        </dl>
-        <p class="mt-3 text-sm leading-relaxed text-muted">
-          Eerste maand: €{START_FEE} + €{PRICE_PER_MONTH} + €{AI_SUBSCRIPTION_PER_USER}. Werk je met meer mensen, dan komt er alleen per persoon het abonnement bij. Mijn €{PRICE_PER_MONTH} blijft gelijk.
-        </p>
-      </div>
-      <div class="reveal" style="--delay: 60ms">
-        <h3 class="text-lg font-semibold text-navy">Waarom het abonnement op jouw naam staat</h3>
-        <p class="mt-4 leading-relaxed text-ink">
-          Jij bent eigenaar van het account en van alles wat erin staat. Ik krijg alleen toegang zolang je dat wilt. Stop je met mijn begeleiding, dan houd je alles en werk je gewoon door.
-        </p>
-      </div>
-    </div>
-
-    <div class="reveal mx-auto mt-12 max-w-3xl border-t border-line pt-8">
-      <h3 class="text-lg font-semibold text-navy">Wat je voor de begeleiding krijgt</h3>
-      <ul class="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+    <div class="reveal mx-auto mt-12 max-w-2xl" style="--delay: 160ms">
+      <h3 class="text-lg font-semibold text-navy">Wat je krijgt voor de begeleiding</h3>
+      <ul class="mt-4 divide-y divide-line border-y border-line">
         {included.map((item) => (
-          <li class="flex gap-2.5 leading-snug text-ink">
+          <li class="flex gap-3 py-3 leading-snug text-ink">
             <Icon name="Check" class="mt-0.5 size-[18px] shrink-0 text-accent" stroke={2.25} />
             <span>{item}</span>
           </li>
         ))}
       </ul>
-      <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <a href="#kennismaken" class="btn btn-primary px-6 py-3.5 text-[17px]">
-          Plan een gratis kennismaking
-          <Icon name="ArrowRight" class="size-5" stroke={2} />
-        </a>
-        <a href="#garantie" class="inline-flex items-center gap-2 px-2 py-2 font-semibold text-accent hover:underline">
-          <Icon name="ShieldCheck" class="size-[18px]" stroke={2} /> Met tijdbespaargarantie
-        </a>
-      </div>
     </div>
   </div>
 </section>
