@@ -42,7 +42,7 @@ async function sendOnce(q: Query, clientId: string, to: string, key: string, mai
 /** Verstuurt de juiste mail bij een webhook-event (hooguit één keer per boeking). */
 export async function sendBookingMail(q: Query, b: CalBooking, clientId: string | null): Promise<BookingMailResult> {
   if (b.event === "cancelled" || !clientId || !b.email) return "geen";
-  const info = { name: b.name, startAt: b.startTime, location: b.location, meetingUrl: b.meetingUrl };
+  const info = { name: b.name, startAt: b.startTime, location: b.location, meetingUrl: b.meetingUrl, uid: b.uid, bookerUrl: b.bookerUrl };
   const rescheduled = b.event === "rescheduled" || Boolean(b.previousUid);
   if (rescheduled) return sendOnce(q, clientId, b.email, movedKey(b.uid), movedMail(info));
   return sendOnce(q, clientId, b.email, thanksKey(b.uid), thanksMail(info));

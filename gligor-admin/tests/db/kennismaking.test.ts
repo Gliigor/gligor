@@ -7,7 +7,8 @@ import type { Query } from "../../src/lib/db/driver";
 import { processCalWebhook } from "../../src/lib/services/cal-webhook";
 import { movedKey, preparationAnswers, thanksKey } from "../../src/lib/services/kennismaking";
 import { ingestInbound } from "../../src/lib/services/tickets";
-import { meetingDate, meetingPlace, meetingTime, thanksMail } from "../../src/lib/domain/kennismaking";
+import { manageLinks, meetingDate, meetingPlace, meetingTime, thanksMail } from "../../src/lib/domain/kennismaking";
+import { parseCalEvent } from "../../src/lib/domain/leads";
 import { VOORBEREIDINGSVRAGEN } from "../../src/lib/content/kennismaking";
 
 process.env.DEMO_MODE = "true"; // er wordt niets echt verstuurd
@@ -129,4 +130,27 @@ test("antwoord van de klant op de bedankmail komt bij de klant, ook vanaf een an
     assert.match(answers[0].text, /Offertes maken/);
   });
   await db.close();
+});
+
+test("links om te verplaatsen en te annuleren, zoals Cal.com ze maakt", async () => {
+  const db = await createTestDb();
+  const send = hook(db);
+  await send("BOOKING_CREATED", { uid: "k1", startTime: START, bookerUrl: "https://cal.com" });
+  await send("BOOKING_RESCHEDULED", { uid: "k2", rescheduleUid: "k1", startTime: MOVED });
+  const [thanks, moved] = await mails(db);
+  assert.match(thanks.body, /Afspraak verplaatsen: https:\/\/cal\.com\/reschedule\/k1\n/);
+  assert.match(thanks.body, /Afspraak annuleren: https:\/\/cal\.com\/booking\/k1\?cancel=true$/);
+  // De verplaatsmail heeft links voor de nieuwe boeking.
+  assert.match(moved.body, /\/reschedule\/k2\n/);
+  assert.match(moved.body, /\/booking\/k2\?cancel=true$/);
+  await db.close();
+
+  // Zonder bookerUrl, of met iets wat geen https-adres is: de standaard van Cal.com.
+  assert.deepEqual(manageLinks("abc"), { reschedule: "https://cal.com/reschedule/abc", cancel: "https://cal.com/booking/abc?cancel=true" });
+  const evil = parseCalEvent({
+    triggerEvent: "BOOKING_CREATED",
+    payload: { uid: "x", startTime: START, bookerUrl: "javascript:alert(1)", attendees: [{ name: "A", email: "a@b.example" }] },
+  });
+  assert.equal(evil?.bookerUrl, null);
+  assert.equal(thanksMail({ name: "A", startAt: START }).manage, undefined, "zonder uid geen links");
 });

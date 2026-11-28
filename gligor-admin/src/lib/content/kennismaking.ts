@@ -41,6 +41,19 @@ export const VERPLAATSMAIL = {
   ondertekening: "Gligor",
 };
 
+/**
+ * Links om de afspraak zelf te verplaatsen of te annuleren (pagina's van
+ * Cal.com). Staan onderaan de bedankmail en de verplaatsmail.
+ */
+export const BEHEER = {
+  tekst: "Past het toch niet? Dan kun je de afspraak zelf verplaatsen of annuleren.",
+  verplaatsen: "Afspraak verplaatsen",
+  annuleren: "Afspraak annuleren",
+};
+
+/** Basisadres van de Cal.com-boekingspagina's als de webhook er geen meestuurt. */
+export const CAL_BOOKER_URL = "https://cal.com";
+
 /** Zin over de plek van de afspraak. {adres} is het adres uit de boeking. */
 export const WAAR = {
   online: "Online, via de link in je agenda.",
