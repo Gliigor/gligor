@@ -88,12 +88,12 @@ test("websiteformulier en Cal.com maken een lead met taak; rate limit telt", asy
     assert.equal(t.due_date, today, "staat meteen in Vandaag");
 
     const start = new Date(Date.now() + 2 * 86_400_000).toISOString();
-    const booked = await handleCalBooking(q, { event: "created", uid: "u1", previousUid: null, startTime: start, title: "Kennismaking", name: "Marieke de Vries", email: "marieke@bakkerij.example", phone: null, notes: "" });
+    const booked = await handleCalBooking(q, { event: "created", uid: "u1", previousUid: null, startTime: start, title: "Kennismaking", name: "Marieke de Vries", email: "marieke@bakkerij.example", phone: null, notes: "", endTime: null, meetingUrl: null });
     assert.equal(booked.clientId, r.clientId, "zelfde e-mail = zelfde lead");
     const [after] = await q<{ stage: string }>("select stage from clients where id = $1", [r.clientId]);
     assert.equal(after.stage, "kennismaking");
-    await handleCalBooking(q, { event: "rescheduled", uid: "u2", previousUid: "u1", startTime: start, title: "Kennismaking", name: "Marieke de Vries", email: "marieke@bakkerij.example", phone: null, notes: "" });
-    await handleCalBooking(q, { event: "cancelled", uid: "u2", previousUid: null, startTime: start, title: "Kennismaking", name: "", email: "marieke@bakkerij.example", phone: null, notes: "" });
+    await handleCalBooking(q, { event: "rescheduled", uid: "u2", previousUid: "u1", startTime: start, title: "Kennismaking", name: "Marieke de Vries", email: "marieke@bakkerij.example", phone: null, notes: "", endTime: null, meetingUrl: null });
+    await handleCalBooking(q, { event: "cancelled", uid: "u2", previousUid: null, startTime: start, title: "Kennismaking", name: "", email: "marieke@bakkerij.example", phone: null, notes: "", endTime: null, meetingUrl: null });
     const cal = await q<{ automation_key: string; status: string }>("select automation_key, status from tasks where automation_key like 'cal:%' order by automation_key");
     assert.deepEqual(cal.map((x) => x.status), ["klaar", "klaar"]);
 

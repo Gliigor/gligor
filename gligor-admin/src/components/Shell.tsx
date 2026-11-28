@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarCheck,
+  CalendarClock,
   CreditCard,
   FileText,
   Inbox,
@@ -36,6 +37,7 @@ export const useShell = () => useContext(Ctx);
 
 const NAV = [
   { href: "/vandaag", label: "Vandaag", icon: CalendarCheck, key: "g v" },
+  { href: "/afspraken", label: "Afspraken", icon: CalendarClock, key: "g a" },
   { href: "/klanten", label: "Klanten", icon: Users, key: "g k" },
   { href: "/pipeline", label: "Pipeline", icon: KanbanSquare, key: "g p" },
   { href: "/tickets", label: "Tickets", icon: Inbox, key: "g t" },

@@ -46,6 +46,7 @@ export function CommandPalette({
       { id: "nk", label: "Nieuwe klant", group: "Acties", run: go("/klanten/nieuw") },
       { id: "nb", label: "Nieuwsbrief schrijven", group: "Acties", run: go("/templates/nieuwsbrief") },
       { id: "v", label: "Vandaag", hint: "g v", group: "Ga naar", run: go("/vandaag") },
+      { id: "a", label: "Afspraken", hint: "g a", group: "Ga naar", run: go("/afspraken") },
       { id: "k", label: "Klanten", hint: "g k", group: "Ga naar", run: go("/klanten") },
       { id: "p", label: "Pipeline", hint: "g p", group: "Ga naar", run: go("/pipeline") },
       { id: "t", label: "Tickets", hint: "g t", group: "Ga naar", run: go("/tickets") },

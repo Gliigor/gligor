@@ -14,7 +14,8 @@ import { createLooseEmail, createTemplateEmail, sendEmail, sendNewsletter } from
 import { firstName } from "@/lib/domain/templates";
 import { linkTicketToClient, replyToTicket, setTicketStatus } from "@/lib/services/tickets";
 import { runDaily } from "@/lib/services/today";
-import { saveIntake, sendIntakeLink } from "@/lib/services/leads";
+import { saveIntake, sendIntakeLink, syncCalBookings } from "@/lib/services/leads";
+import { calApiKey, fetchCalBookings } from "@/lib/services/bookings";
 import { logGift, saveMilestoneSettings } from "@/lib/services/loyalty";
 import { intakeSchema } from "@/lib/domain/leads";
 import { isoDateOrNull } from "@/lib/domain/dates";
@@ -397,6 +398,27 @@ export async function runDailyNowAction(_prev: ActionState): Promise<ActionState
       ok: true,
       message: `Klaar: ${r.paymentsCreated} betalingen aangevuld, ${r.drafted} concepten klaargezet, ${r.sent} automatisch verstuurd${r.failed ? `, ${r.failed} mislukt` : ""}.`,
     };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cal.com
+// ---------------------------------------------------------------------------
+
+/** Dagen terug die we bij een synchronisatie ophalen. */
+const CAL_SYNC_DAYS = 60;
+
+export async function syncCalAction(_prev: ActionState): Promise<ActionState> {
+  try {
+    const key = calApiKey();
+    if (!key) return { error: "CAL_API_KEY is niet ingesteld." };
+    const now = new Date();
+    const bookings = await fetchCalBookings(key, new Date(now.getTime() - CAL_SYNC_DAYS * 86_400_000));
+    const r = await asAdmin((q) => syncCalBookings(q, bookings, now));
+    refresh();
+    return { ok: true, message: `Klaar: ${r.total} afspraken bekeken, ${r.added} nieuw, ${r.updated} bijgewerkt.` };
   } catch (err) {
     return fail(err);
   }
