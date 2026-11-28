@@ -14,7 +14,8 @@ import { sendEmail } from "./emails";
 export const thanksKey = (uid: string) => `kennismaking-bedankt:${uid}`;
 export const movedKey = (uid: string) => `kennismaking-verplaatst:${uid}`;
 
-const sender = () => `${KENNISMAKING_AFZENDER.naam} <${KENNISMAKING_AFZENDER.email}>`;
+/** "gligor.ai" <gligor@gligor.ai>: de naam tussen aanhalingstekens, want een punt mag niet los in een afzendernaam. */
+const sender = () => `"${KENNISMAKING_AFZENDER.naam.replace(/"/g, "")}" <${KENNISMAKING_AFZENDER.email}>`;
 
 export type BookingMailResult = "bedankmail" | "verplaatsmail" | "al-verstuurd" | "geen" | "mislukt";
 

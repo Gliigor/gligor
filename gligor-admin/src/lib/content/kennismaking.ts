@@ -11,7 +11,7 @@
  */
 
 /** Afzender en antwoordadres van deze mails. */
-export const KENNISMAKING_AFZENDER = { naam: "Gligor", email: "gligor@gligor.ai" };
+export const KENNISMAKING_AFZENDER = { naam: "gligor.ai", email: "gligor@gligor.ai" };
 
 /** De drie vragen in de bedankmail (en bovenaan de gespreksleidraad). */
 export const VOORBEREIDINGSVRAGEN = [
@@ -21,7 +21,7 @@ export const VOORBEREIDINGSVRAGEN = [
 ];
 
 export const BEDANKMAIL = {
-  onderwerp: "Bedankt voor je afspraak, alvast 3 vragen",
+  onderwerp: "Afspraakbevestiging gligor.ai",
   aanhef: "Hoi {voornaam},",
   /** Aanhef zonder voornaam. */
   aanhefZonderNaam: "Hoi,",

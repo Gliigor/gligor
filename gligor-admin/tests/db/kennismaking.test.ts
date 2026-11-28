@@ -52,15 +52,15 @@ test("nieuwe boeking: bedankmail precies één keer, ook bij een herhaalde webho
   const [m] = sent;
   assert.equal(m.automation_key, thanksKey("k1"));
   assert.equal(m.status, "verzonden");
-  assert.equal(m.subject, "Bedankt voor je afspraak, alvast 3 vragen");
-  assert.equal(m.from_email, "Gligor <gligor@gligor.ai>");
+  assert.equal(m.subject, "Afspraakbevestiging gligor.ai");
+  assert.equal(m.from_email, '"gligor.ai" <gligor@gligor.ai>');
   assert.match(m.body, /^Hoi Sanne,/);
   assert.match(m.body, /op dinsdag 1 december om 18:00\. Online, via de link in je agenda\./);
   for (const vraag of VOORBEREIDINGSVRAGEN) assert.ok(m.body.includes(vraag));
   assert.doesNotMatch(m.body, /AM|PM/);
 
   const log = await db.raw<{ summary: string }>("select summary from log_entries where summary like 'E-mail verstuurd:%'");
-  assert.deepEqual(log.map((l) => l.summary), ["E-mail verstuurd: Bedankt voor je afspraak, alvast 3 vragen"]);
+  assert.deepEqual(log.map((l) => l.summary), ["E-mail verstuurd: Afspraakbevestiging gligor.ai"]);
   await db.close();
 });
 
@@ -111,7 +111,7 @@ test("antwoord van de klant op de bedankmail komt bij de klant, ook vanaf een an
       {
         from: "Sanne <sanne.prive@voorbeeld.example>",
         to: "gligor@gligor.ai",
-        subject: "Re: Bedankt voor je afspraak, alvast 3 vragen",
+        subject: "Re: Afspraakbevestiging gligor.ai",
         text: "1. Offertes maken kost me elke week een avond.",
         html: null,
         messageId: "<antwoord-1@voorbeeld.example>",
