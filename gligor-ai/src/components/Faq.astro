@@ -1,19 +1,39 @@
 ---
 import Icon from "./Icon.astro";
-import { AI_SUBSCRIPTION_PER_USER, GUARANTEE_HOURS, PRICE_PER_MONTH, START_FEE } from "../config";
+import { AI_SUBSCRIPTION_PER_USER, GUARANTEE_HOURS, ON_SITE_NOTE, PRICE_PER_MONTH, START_FEE } from "../config";
 
-const faqs = [
-  { q: "Moet ik verstand hebben van AI?", a: "Nee, daar ben ik juist voor." },
-  { q: "Welke tools gebruik je?", a: "Meestal Claude of Microsoft Copilot, afhankelijk van wat bij jou past." },
-  { q: "Is mijn data veilig?", a: "We spreken vooraf duidelijk af welke gegevens wel en niet in AI-tools mogen. Jij blijft eigenaar van je accounts." },
+/** `a` is platte tekst (ook voor zoekmachines); `html` is optioneel dezelfde tekst met links. */
+const faqs: { q: string; a: string; html?: string }[] = [
+  {
+    q: "Is dit iets voor mij?",
+    a: "Ja, voor vrijwel iedere ondernemer. Je hoeft niets van AI te weten; daar ben ik voor. Heb je terugkerend werk dat tijd kost, zoals offertes, mails, administratie of klantvragen, dan is er bijna altijd iets te winnen.",
+  },
+  {
+    q: "Wat kun je allemaal voor me doen?",
+    a: "Ik richt de AI-tool in die bij je past, kijk samen met je waar je tijd verliest en leer je ermee werken met je eigen werk. Denk aan vaste klantvragen, offertes en mails, bonnetjes en PDF's uitlezen en terugkerende controles. Alle diensten staan bij Wat ik voor je kan doen.",
+    html: "Ik richt de AI-tool in die bij je past, kijk samen met je waar je tijd verliest en leer je ermee werken met je eigen werk. Denk aan vaste klantvragen, offertes en mails, bonnetjes en PDF's uitlezen en terugkerende controles. Alle diensten staan bij <a href=\"#diensten\">Wat ik voor je kan doen</a>.",
+  },
+  {
+    q: "Welke tools gebruiken we?",
+    a: "Dat hangt helemaal af van jou: wat je al gebruikt, wat je wilt en wat bij je team past. We kiezen het samen, en het account staat op jouw naam.",
+  },
+  {
+    q: "Wat kost het?",
+    a: `Eenmalig €${START_FEE} voor de implementatie en €${PRICE_PER_MONTH} per maand voor de begeleiding, aan mij. Daarnaast betaal je zelf het AI-abonnement aan de aanbieder, ongeveer €${AI_SUBSCRIPTION_PER_USER} per gebruiker per maand. Alles excl. btw. Het overzicht staat bij Prijs.`,
+    html: `Eenmalig €${START_FEE} voor de implementatie en €${PRICE_PER_MONTH} per maand voor de begeleiding, aan mij. Daarnaast betaal je zelf het AI-abonnement aan de aanbieder, ongeveer €${AI_SUBSCRIPTION_PER_USER} per gebruiker per maand. Alles excl. btw. Het overzicht staat bij <a href="#prijs">Prijs</a>.`,
+  },
+  {
+    q: "Online of op locatie?",
+    a: `Allebei kan. De kennismaking, het inrichten en de training kunnen helemaal online, of bij je op locatie. Vooral de eerste keer is langskomen prettig. ${ON_SITE_NOTE}`,
+  },
+  {
+    q: "Hoe gaat de kennismaking?",
+    a: "We hebben 30 minuten. We bespreken je bedrijf, waar het knelt en wat je zou willen bereiken. Na het boeken krijg je van mij een mail met drie korte vragen om alvast over na te denken.",
+  },
   { q: "Kan ik opzeggen?", a: "Ja, maandelijks." },
   {
     q: "Hoe werkt de tijdbespaargarantie?",
     a: `Na vier weken kijken we samen hoeveel tijd je hebt bespaard. Is dat minder dan ${GUARANTEE_HOURS} uur, terwijl je de training hebt gevolgd en de tools gebruikt, dan krijg je je startbedrag van €${START_FEE} volledig terug.`,
-  },
-  {
-    q: "Zitten de licenties bij de prijs in?",
-    a: `Nee. Het AI-abonnement sluit je zelf af bij de aanbieder (bijvoorbeeld Anthropic of Microsoft), op je eigen naam: ongeveer €${AI_SUBSCRIPTION_PER_USER} per gebruiker per maand. Aan mij betaal je eenmalig €${START_FEE} voor de implementatie en €${PRICE_PER_MONTH} per maand voor de begeleiding. Alles excl. btw.`,
   },
 ];
 
@@ -43,7 +63,7 @@ const jsonLd = {
           </h3>
           <div id={`faq-a-${i}`} role="region" aria-labelledby={`faq-q-${i}`} class="faq-panel">
             <div class="overflow-hidden">
-              <p class="px-5 pb-6 text-[17px] leading-relaxed text-muted sm:px-7">{f.a}</p>
+              <p class="faq-answer px-5 pb-6 text-[17px] leading-relaxed text-muted sm:px-7" set:html={f.html ?? f.a} />
             </div>
           </div>
         </div>
@@ -70,4 +90,5 @@ const jsonLd = {
 <style>
   /* Zonder JS staan alle antwoorden gewoon open. */
   :global(html:not(.js)) .faq-panel { grid-template-rows: 1fr; }
+  .faq-answer :global(a) { color: var(--color-navy); font-weight: 600; text-decoration: underline; text-decoration-color: var(--color-accent); text-underline-offset: 3px; }
 </style>

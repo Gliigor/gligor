@@ -2,6 +2,7 @@
 import type { Query } from "../db/driver";
 import { parseCalEvent, verifyCalSignature } from "../domain/leads";
 import { handleCalBooking } from "./leads";
+import { sendBookingMail } from "./kennismaking";
 
 export interface WebhookResult {
   status: number;
@@ -30,6 +31,11 @@ export async function processCalWebhook(input: {
   }
   const booking = parseCalEvent(json);
   if (!booking) return { status: 200, body: { ignored: true } };
-  const result = await input.run((q) => handleCalBooking(q, booking));
+  const result = await input.run(async (q) => {
+    const r = await handleCalBooking(q, booking);
+    // Bedankmail (nieuw) of korte mail met de nieuwe tijd (verplaatst); niets bij annuleren.
+    const mail = await sendBookingMail(q, booking, r.clientId);
+    return { ...r, mail };
+  });
   return { status: 200, body: { ok: true, ...result } };
 }

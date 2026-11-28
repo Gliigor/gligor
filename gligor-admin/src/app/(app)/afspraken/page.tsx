@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { asAdmin } from "@/lib/auth";
 import { calApiKey, listBookings } from "@/lib/services/bookings";
+import { preparationAnswers } from "@/lib/services/kennismaking";
 import { bookingGroup, type BookingGroup } from "@/lib/domain/bookings";
 import { formatDateTime } from "@/lib/format";
 import { Empty, PageHeader } from "@/components/ui";
@@ -17,11 +18,19 @@ const SECTIONS: { key: BookingGroup; label: string; empty: string }[] = [
 ];
 
 export default async function AfsprakenPage() {
-  const { rows, lastSync } = await asAdmin(async (q) => ({
-    rows: await listBookings(q),
-    lastSync: (await q<{ value: string }>("select value #>> '{}' as value from settings where key = 'cal_last_sync'"))[0]?.value ?? null,
-  }));
   const now = new Date();
+  const { rows, lastSync, answers } = await asAdmin(async (q) => {
+    const rows = await listBookings(q);
+    // Antwoorden op de bedankmail, voor de gespreksleidraad bij komende afspraken.
+    const upcoming = [...new Set(rows.filter((r) => bookingGroup(r, now) === "komend" && r.client_id).map((r) => r.client_id!))];
+    const answers: Record<string, { text: string; at: string }[]> = {};
+    for (const id of upcoming) answers[id] = await preparationAnswers(q, id);
+    return {
+      rows,
+      answers,
+      lastSync: (await q<{ value: string }>("select value #>> '{}' as value from settings where key = 'cal_last_sync'"))[0]?.value ?? null,
+    };
+  });
   const groups: Record<BookingGroup, BookingItem[]> = { komend: [], geweest: [], geannuleerd: [] };
   for (const r of rows) {
     const g = bookingGroup(r, now);
@@ -55,7 +64,7 @@ export default async function AfsprakenPage() {
               <span className="num text-xs text-muted">{groups[s.key].length}</span>
             </h2>
             {groups[s.key].length ? (
-              <BookingList items={groups[s.key]} joinPrimary={s.key === "komend"} />
+              <BookingList items={groups[s.key]} joinPrimary={s.key === "komend"} guide={s.key === "komend" ? answers : undefined} />
             ) : (
               <div className="p-4">
                 <Empty>{s.empty}</Empty>

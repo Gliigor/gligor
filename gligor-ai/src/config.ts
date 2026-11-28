@@ -7,7 +7,7 @@
 export const CAL_LINK = "gligorjancev/kennismaking";
 
 export const CONTACT = {
-  email: "gligorjancev@gmail.com",
+  email: "gligor@gligor.ai",
   /** WhatsApp-nummer in internationaal formaat, alleen cijfers (31 = Nederland). */
   whatsapp: "31628607702",
   /** Het nummer zoals bezoekers het lezen. */
@@ -42,6 +42,9 @@ export const GUARANTEE_HOURS = 4;
 
 /** Voorbereid voor later: tool-logo's, certificaten en reviews. */
 export const SHOW_TRUST_SECTION = false;
+
+/** Op locatie of online: tot ongeveer deze afstand kom ik langs (bij "Zo werkt het" en de FAQ). */
+export const ON_SITE_NOTE = "Is het verder dan ongeveer een uur rijden, dan doen we het online.";
 
 /** Persoonlijke zin onderaan "Over mij". Laat leeg om weg te laten. */
 export const ABOUT_PERSONAL_LINE = "";

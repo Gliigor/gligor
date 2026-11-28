@@ -29,7 +29,7 @@ test("demodata: 3 klanten en een gevulde Vandaag-lijst", async () => {
   assert.equal(summary.activeClients, 2);
   assert.equal(summary.mrr, 300);
   assert.equal(summary.overduePayments, 1);
-  assert.equal(summary.openTickets, 2);
+  assert.equal(summary.openTickets, 3, "2 tickets plus het antwoord op de bedankmail");
   await db.close();
 });
 

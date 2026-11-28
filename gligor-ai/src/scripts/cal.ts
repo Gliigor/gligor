@@ -2,6 +2,18 @@
  * Cal.com inline embed. Het script van Cal.com wordt pas geladen als de
  * bezoeker in de buurt van de agenda scrolt: dat houdt de pagina snel en
  * deelt geen gegevens met Cal.com zolang niemand de agenda bekijkt.
+ *
+ * Tijdnotatie en taal (nagekeken in de Cal.com-broncode, november 2026):
+ * - De embed-config en de "ui"-instructie kennen geen optie voor 24-uurs tijd
+ *   of voor de taal (zie UiConfig en KnownConfig in
+ *   packages/embeds/embed-core/src/types.ts).
+ * - De agenda kiest 12 of 24 uur op basis van de browser van de bezoeker
+ *   (packages/lib/timeFormat.ts). Een Nederlandse browser geeft 24 uur. Kiest
+ *   de bezoeker zelf 12 of 24 uur in de agenda, dan onthoudt Cal.com dat.
+ * - De taal volgt de browser van de bezoeker, of de taal van het Cal.com-account
+ *   als die bezoeker is ingelogd (packages/features/auth/lib/getLocale.ts).
+ * Daarom forceren we hier niets: een omweg via de interne opslag van Cal.com
+ * zou breken bij een update.
  */
 
 declare global {

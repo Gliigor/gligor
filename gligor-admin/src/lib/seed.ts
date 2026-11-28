@@ -213,7 +213,7 @@ export async function seedDemo(q: Query, now: Date): Promise<void> {
   // Cadeaulog: een kaartje bij de start van klant 1.
   await logGift(q, { client_id: a.id, given_on: d(-80), type: "kaart", description: "Succeskaart bij de starttraining", amount: 4.95 });
 
-  // Cal.com-afspraken: kennismaking vandaag, een eerdere en een geannuleerde.
+  // Cal.com-afspraken: een kennismaking over ongeveer een uur, een eerdere en een geannuleerde.
   const booking = (uid: string, start: string, minutes: number, extra: Partial<Parameters<typeof upsertBooking>[1]>) => ({
     uid,
     title: "Kennismaking",
@@ -231,7 +231,7 @@ export async function seedDemo(q: Query, now: Date): Promise<void> {
   });
   await upsertBooking(
     q,
-    booking("demo-c1", `${today}T16:00:00Z`, 30, {
+    booking("demo-c1", new Date(Math.ceil((now.getTime() + 60 * 60_000) / 3_600_000) * 3_600_000).toISOString(), 30, {
       name: "Sanne Bakker",
       email: "sanne@kapsalon-testlaan.example",
       notes: "Veel WhatsApp-vragen over openingstijden. Wil weten wat AI daarmee kan.",
@@ -248,6 +248,28 @@ export async function seedDemo(q: Query, now: Date): Promise<void> {
     q,
     booking("demo-b1", ts(-42, 11), 30, { name: "Marieke", email: "marieke@bakkerij-voorbeeld.example", notes: "Eerste afspraak, verzet naar later.", status: "geannuleerd" }),
     b.id,
+  );
+
+  // Bedankmail na de boeking van vandaag, en het antwoord van Sanne op de drie vragen.
+  await q(
+    `insert into emails (client_id, kind, to_email, subject, body, status, sent_at, message_id, automation_key, from_email)
+     values ($1, 'los', 'sanne@kapsalon-testlaan.example', 'Bedankt voor je afspraak, alvast 3 vragen', 'Hoi Sanne, ...', 'verzonden', $2,
+             '<demo-bedankt@gligor.ai>', 'kennismaking-bedankt:demo-c1', 'Gligor <gligor@gligor.ai>')`,
+    [c.id, ts(-1, 9)],
+  );
+  const [reply] = await q<{ id: string }>(
+    "insert into tickets (client_id, subject, status, awaiting_since, created_at) values ($1, 'Re: Bedankt voor je afspraak, alvast 3 vragen', 'nieuw', $2, $2) returning id",
+    [c.id, ts(-1, 20)],
+  );
+  await q(
+    `insert into ticket_messages (ticket_id, direction, from_email, to_email, subject, body_text, message_id, in_reply_to, created_at)
+     values ($1, 'in', 'sanne@kapsalon-testlaan.example', 'gligor@gligor.ai', 'Re: Bedankt voor je afspraak, alvast 3 vragen', $2,
+             '<demo-antwoord@kapsalon-testlaan.example>', '<demo-bedankt@gligor.ai>', $3)`,
+    [
+      reply.id,
+      "1. WhatsApp-vragen over openingstijden en prijzen, elke avond wel een half uur.\n2. Afspraken die op het laatste moment worden verzet.\n3. Dat ik 's avonds niet meer op mijn telefoon hoef te kijken.\n\nOp ma schreef Gligor:\n> Hoi Sanne,",
+      ts(-1, 20),
+    ],
   );
 
   // Zoals de dagelijkse job van vanochtend: geplande e-mails van vandaag klaarzetten.

@@ -39,6 +39,12 @@ AVIF/WebP versions automatically. A large photo straight from the camera is fine
 
 In Cal.com, create a 30-minute event type whose link matches `CAL_LINK`.
 
+**Time format and language of the booking calendar.** Cal.com has no supported embed option to force
+24-hour times or a language (checked in the Cal.com source, see the comment in `src/scripts/cal.ts`).
+The calendar follows the visitor's browser: a Dutch browser shows Dutch and 24-hour times. If you are
+logged in to Cal.com yourself, it uses your account language. The Booking form labels (such as
+"Additional notes") can be set in Dutch per event type in Cal.com, and then show for every visitor.
+
 ## Tests
 
 `npm test` runs the calculator tests (`tests/`, plain `node --test`, no extra dependencies).

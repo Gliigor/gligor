@@ -49,10 +49,19 @@ async function matchContext(q: Query, mail: InboundEmail): Promise<MatchContext>
       : Promise.resolve([]),
     q<{ id: string }>("select id from clients where lower(email) = $1", [sender]),
   ]);
+  // Antwoord op een mail uit het dashboard (bijv. de bedankmail na een boeking) vanaf een
+  // ander adres dan bij de klant staat: koppel aan de klant van die mail.
+  let clientRows = byEmail;
+  if (!clientRows.length && ids.length) {
+    clientRows = await q<{ id: string }>(
+      "select client_id as id from emails where message_id = any($1::text[]) and client_id is not null limit 1",
+      [`{${ids.map((i) => `"${i.replace(/"/g, "")}"`).join(",")}}`],
+    );
+  }
   return {
     ticketByMessageId: new Map(byMsg.map((r) => [r.message_id, r.ticket_id])),
     ticketByNumber: new Map(byNumber.map((r) => [r.number, { id: r.id, clientEmail: r.email }])),
-    clientByEmail: new Map(byEmail.map((r) => [sender, r.id])),
+    clientByEmail: new Map(clientRows.map((r) => [sender, r.id])),
   };
 }
 

@@ -86,6 +86,8 @@ export interface CalBooking {
   phone: string | null;
   notes: string;
   meetingUrl: string | null;
+  /** Locatie zoals Cal.com hem stuurt: een link, een integratie of een adres. */
+  location?: string | null;
   /** De payload zoals Cal.com hem stuurde (wordt bewaard bij de afspraak). */
   raw?: unknown;
 }
@@ -159,6 +161,7 @@ export function parseCalEvent(json: unknown): CalBooking | null {
     phone: attendee.phoneNumber ?? (responseValue("attendeePhoneNumber") || null),
     notes: (p.additionalNotes ?? responseValue("notes") ?? p.description ?? "").trim(),
     meetingUrl: meetingLink(p.metadata?.videoCallUrl, p.videoCallData?.url, p.location),
+    location: p.location ?? null,
     raw: parsed.data.payload,
   };
 }

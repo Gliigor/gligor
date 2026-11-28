@@ -3,6 +3,7 @@ import { Check, Clock, ExternalLink } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
 import { topAmbassadors } from "@/lib/services/loyalty";
 import { bookingsOnDay } from "@/lib/services/bookings";
+import { preparationAnswers } from "@/lib/services/kennismaking";
 import { BookingList } from "@/components/Bookings";
 import { asAdmin } from "@/lib/auth";
 import { loadToday } from "@/lib/services/today";
@@ -116,9 +117,12 @@ function Actions({ item }: { item: TodayItem }) {
 }
 
 export default async function VandaagPage() {
-  const { items, summary, today, ambassadors, meetings } = await asAdmin(async (q) => {
+  const { items, summary, today, ambassadors, meetings, answers } = await asAdmin(async (q) => {
     const data = await loadToday(q, new Date());
-    return { ...data, ambassadors: await topAmbassadors(q, 5), meetings: await bookingsOnDay(q, data.today) };
+    const meetings = await bookingsOnDay(q, data.today);
+    const answers: Record<string, { text: string; at: string }[]> = {};
+    for (const m of meetings) if (m.client_id && !answers[m.client_id]) answers[m.client_id] = await preparationAnswers(q, m.client_id);
+    return { ...data, ambassadors: await topAmbassadors(q, 5), meetings, answers };
   });
   const groups = new Map<TodayCategory, TodayItem[]>();
   for (const item of items) groups.set(item.category, [...(groups.get(item.category) ?? []), item]);
@@ -135,7 +139,7 @@ export default async function VandaagPage() {
               Alle afspraken
             </Link>
           </h2>
-          <BookingList items={meetings} showDate={false} joinPrimary />
+          <BookingList items={meetings} showDate={false} joinPrimary guide={answers} />
         </section>
       )}
 

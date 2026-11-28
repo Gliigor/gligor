@@ -1,7 +1,17 @@
 ---
+import { ON_SITE_NOTE } from "../config";
+
 const steps = [
-  { title: "Kennismaking", text: "We bespreken waar je tijd naartoe gaat en of AI je echt helpt." },
-  { title: "Inrichten & training", text: "Ik kom langs, richt alles in en leer je ermee werken." },
+  {
+    title: "Kennismaking",
+    meta: "30 minuten, gratis",
+    text: "Online of bij je langs, wat jij het fijnst vindt. We kijken samen of het past en of ik je echt kan helpen. Past het niet, dan zeg ik dat eerlijk.",
+  },
+  {
+    title: "Inrichten & training",
+    meta: "Online of op locatie",
+    text: `Kan helemaal online, of bij je op locatie. Vooral de eerste keer is langskomen prettig, maar allebei werkt goed. ${ON_SITE_NOTE}`,
+  },
   { title: "Doorlopend beter", text: "Ik blijf beschikbaar en we pakken steeds een nieuw proces aan." },
 ];
 ---
@@ -23,6 +33,7 @@ const steps = [
           </span>
           <div class="pt-2 md:pt-0">
             <h3 class="text-xl font-bold">{s.title}</h3>
+            {s.meta && <p class="mt-1 text-sm font-semibold text-navy">{s.meta}</p>}
             <p class="mt-2 max-w-xs leading-relaxed text-muted">{s.text}</p>
           </div>
         </li>
