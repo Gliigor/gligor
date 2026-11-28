@@ -1,16 +1,15 @@
 ---
 import Icon from "./Icon.astro";
-import { GUARANTEE_HOURS, PRICE_PER_MONTH } from "../config";
+import { AI_SUBSCRIPTION_PER_USER, GUARANTEE_HOURS, PRICE_PER_MONTH } from "../config";
 ---
 <section id="besparing" class="section">
   <div class="container-page">
-    <div class="mx-auto max-w-2xl text-center">
-      <p class="reveal eyebrow">Besparingscalculator</p>
-      <h2 class="reveal h2" style="--delay: 60ms">Wat levert AI jou op?</h2>
+    <div class="max-w-2xl">
+      <h2 class="reveal h2">Wat levert het jou op?</h2>
       <p class="reveal lead" style="--delay: 120ms">Vul drie dingen in en zie direct wat een paar uur per week waard is.</p>
     </div>
 
-    <form id="calc" class="reveal mx-auto mt-12 grid max-w-5xl overflow-hidden rounded-3xl border border-line bg-surface shadow-lift lg:grid-cols-2" style="--delay: 150ms" data-price={PRICE_PER_MONTH}>
+    <form id="calc" class="reveal mt-12 grid max-w-5xl overflow-hidden rounded-2xl border border-line bg-surface lg:grid-cols-2" style="--delay: 150ms" data-price={PRICE_PER_MONTH} data-sub={AI_SUBSCRIPTION_PER_USER}>
       <div class="space-y-8 p-6 sm:p-10">
         <div>
           <label for="calc-rate" class="block font-semibold text-navy">Wat is jouw uurtarief (of dat van je medewerker)?</label>
@@ -34,12 +33,12 @@ import { GUARANTEE_HOURS, PRICE_PER_MONTH } from "../config";
         <div>
           <label for="calc-people" class="block font-semibold text-navy">Met hoeveel mensen?</label>
           <div class="mt-3 inline-flex items-center rounded-xl border border-line bg-mist p-1">
-            <button type="button" class="flex size-11 items-center justify-center rounded-lg text-navy transition hover:bg-surface hover:shadow-sm" data-step="-1" aria-label="Eén persoon minder">
+            <button type="button" class="flex size-11 items-center justify-center rounded-lg text-navy transition hover:bg-surface" data-step="-1" aria-label="Eén persoon minder">
               <Icon name="Minus" class="size-5" stroke={2} />
             </button>
             <input id="calc-people" name="people" type="number" inputmode="numeric" min="1" max="250" step="1" value="1"
               class="w-16 bg-transparent text-center text-lg font-semibold text-navy focus:outline-none" />
-            <button type="button" class="flex size-11 items-center justify-center rounded-lg text-navy transition hover:bg-surface hover:shadow-sm" data-step="1" aria-label="Eén persoon meer">
+            <button type="button" class="flex size-11 items-center justify-center rounded-lg text-navy transition hover:bg-surface" data-step="1" aria-label="Eén persoon meer">
               <Icon name="Plus" class="size-5" stroke={2} />
             </button>
           </div>
@@ -47,8 +46,6 @@ import { GUARANTEE_HOURS, PRICE_PER_MONTH } from "../config";
       </div>
 
       <div class="relative flex flex-col justify-between overflow-hidden bg-block p-6 text-white sm:p-10" aria-live="polite">
-        <div class="pointer-events-none absolute -top-24 -right-24 size-72 rounded-full bg-accent/40 blur-3xl" aria-hidden="true"></div>
-        <div class="pointer-events-none absolute -bottom-28 -left-16 size-72 rounded-full bg-teal/25 blur-3xl" aria-hidden="true"></div>
 
         <div class="relative">
           <p class="text-white/75">Je bespaart ongeveer</p>
@@ -59,13 +56,13 @@ import { GUARANTEE_HOURS, PRICE_PER_MONTH } from "../config";
 
           <div class="mt-6 rounded-2xl bg-surface/[0.07] p-5 ring-1 ring-white/10">
             <p class="text-lg" data-net-positive>
-              Dat is <span class="font-bold text-teal" data-out="net">€ 333</span> <span class="font-bold">netto</span> na mijn €{PRICE_PER_MONTH}.
+              Dat is <span class="font-bold text-teal" data-out="net">€ 313</span> <span class="font-bold">netto</span>, na mijn €{PRICE_PER_MONTH} en <span data-out="subs">€ 20</span> aan AI-abonnementen.
             </p>
             <p class="hidden text-lg" data-net-negative>
-              Daarmee verdien je mijn €{PRICE_PER_MONTH} nog niet terug. Verschuif de schuif eens een uurtje.
+              Daarmee verdien je de kosten (mijn €{PRICE_PER_MONTH} plus de AI-abonnementen) nog niet terug. Verschuif de schuif eens een uurtje.
             </p>
             <p class="mt-3 leading-relaxed text-white/75">
-              Bij een uurtarief van{" "}<span class="font-semibold text-white" data-out="rate">€ 50</span> heb je mijn maandbedrag al terugverdiend na{" "}
+              Bij een uurtarief van{" "}<span class="font-semibold text-white" data-out="rate">€ 50</span> heb je de maandkosten al terugverdiend na{" "}
               <span class="font-semibold text-white" data-out="breakeven">2 uur</span> per maand.
             </p>
           </div>
@@ -80,7 +77,7 @@ import { GUARANTEE_HOURS, PRICE_PER_MONTH } from "../config";
             Plan een gratis kennismaking
             <Icon name="ArrowRight" class="size-5" stroke={2} />
           </a>
-          <p class="mt-4 text-xs text-white/60">Indicatieve berekening. Uitgaande van 4,33 weken per maand, bedragen excl. btw.</p>
+          <p class="mt-4 text-xs text-white/60">Indicatieve berekening. Uitgaande van 4,33 weken per maand en ongeveer €{AI_SUBSCRIPTION_PER_USER} AI-abonnement per persoon. Bedragen excl. btw. Het eenmalige startbedrag zit hier niet in.</p>
         </div>
       </div>
     </form>

@@ -4,7 +4,6 @@
  *   public/apple-touch-icon.png  (180×180)
  *   public/icon-192.png, public/icon-512.png
  *   public/favicon.ico           (32×32, PNG in een ICO-container)
- *   src/assets/gligor.jpg        (alleen als er nog geen foto staat: placeholder)
  *
  *   npm run assets      (vereist Playwright: npm i -D playwright && npx playwright install chromium)
  */
@@ -37,11 +36,10 @@ const base = `
 
 const og = `${base}
 <div style="width:1200px;height:630px;position:relative;overflow:hidden;background:#0A0A0B;padding:72px 80px;display:flex;flex-direction:column;justify-content:space-between">
-  <div style="position:absolute;right:-200px;top:-260px;width:760px;height:760px;border-radius:50%;background:radial-gradient(circle, rgba(62,224,143,.16), rgba(62,224,143,0) 65%)"></div>
   <div style="height:60px;position:relative">${logoSvg().replace("<svg", '<svg style="height:60px;width:auto"')}</div>
   <div style="position:relative">
     <div style="font-size:74px;line-height:1.06;font-weight:700;letter-spacing:-0.035em;color:#EDEDED;max-width:940px">
-      AI voor kleine bedrijven, voor <span style="color:#3EE08F">€100 per maand.</span>
+      AI-hulp voor kleine bedrijven. <span style="color:#3EE08F">Ik richt het in en blijf je helpen.</span>
     </div>
     <div style="margin-top:28px;font-size:30px;color:#A1A1AA;font-weight:500">Persoonlijk, zonder jargon. Maandelijks opzegbaar.</div>
   </div>
@@ -53,14 +51,6 @@ const og = `${base}
 const icon = (size) => `${base}<div style="width:${size}px;height:${size}px">${favicon.replace("<svg", `<svg width="${size}" height="${size}"`)}</div>`;
 // Apple maakt zelf ronde hoeken: vul het hele vlak.
 const appleIcon = `${base}<div style="width:180px;height:180px;background:#0A0A0B">${favicon.replace('rx="220"', 'rx="0"').replace("<svg", '<svg width="180" height="180"')}</div>`;
-
-const photo = `${base}
-<div style="width:920px;height:1150px;position:relative;overflow:hidden;background:linear-gradient(160deg,#F4F5F4 0%,#E3F7EC 100%);display:flex;align-items:flex-end;justify-content:center">
-  <div style="position:absolute;left:50%;top:250px;transform:translateX(-50%);width:330px;height:330px;border-radius:50%;background:linear-gradient(160deg,#D4D4D8,#A1A1AA)"></div>
-  <div style="width:720px;height:520px;border-radius:360px 360px 0 0;background:linear-gradient(160deg,#27272A,#0A0A0B)"></div>
-  <div style="position:absolute;left:0;right:0;bottom:150px;text-align:center;font-size:40px;font-weight:700;color:#fff">Foto van Gligor</div>
-  <div style="position:absolute;left:0;right:0;bottom:105px;text-align:center;font-size:24px;color:rgba(255,255,255,.65)">src/assets/gligor.jpg</div>
-</div>`;
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -89,11 +79,5 @@ header.writeUInt32LE(png.length, 14); header.writeUInt32LE(22, 18);
 fs.writeFileSync(pub("favicon.ico"), Buffer.concat([header, png]));
 fs.unlinkSync(pub("favicon-32.png"));
 console.log("✓ public/favicon.ico");
-
-const photoPath = path.join(root, "src/assets/gligor.jpg");
-if (!fs.existsSync(photoPath)) {
-  fs.mkdirSync(path.dirname(photoPath), { recursive: true });
-  await render(photo, 920, 1150, photoPath, { type: "jpeg", quality: 82 });
-}
 
 await browser.close();

@@ -29,10 +29,14 @@ export const BUSINESS = {
   btw: "",
 };
 
+/** Begeleiding per maand (aan mij), excl. btw. */
 export const PRICE_PER_MONTH = 100;
 
 /** Eenmalig startbedrag (inrichting + starttraining), excl. btw. */
 export const START_FEE = 250;
+/** AI-abonnement per gebruiker per maand, ongeveer, excl. btw. De klant betaalt dit rechtstreeks aan de aanbieder. */
+export const AI_SUBSCRIPTION_PER_USER = 20;
+
 /** Tijdbespaargarantie: minimaal zoveel uur besparing in de eerste maand, anders startbedrag terug. */
 export const GUARANTEE_HOURS = 4;
 
@@ -40,4 +44,4 @@ export const GUARANTEE_HOURS = 4;
 export const SHOW_TRUST_SECTION = false;
 
 /** Persoonlijke zin onderaan "Over mij". Laat leeg om weg te laten. */
-export const ABOUT_PERSONAL_LINE = "[persoonlijke zin invullen]";
+export const ABOUT_PERSONAL_LINE = "";
