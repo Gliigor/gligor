@@ -2,7 +2,7 @@
 import { Picture } from "astro:assets";
 import Icon from "./Icon.astro";
 import photo from "../assets/gligor.jpg";
-import { GUARANTEE_HOURS, SHOW_INTRO_VIDEO } from "../config";
+import { GUARANTEE_HOURS } from "../config";
 ---
 <section id="top" class="hero-bg relative overflow-hidden pt-28 pb-20 sm:pt-36 sm:pb-24 lg:pt-40 lg:pb-28">
   <div class="container-page grid items-center gap-14 lg:grid-cols-[1.1fr_0.9fr] lg:gap-10">
@@ -39,11 +39,6 @@ import { GUARANTEE_HOURS, SHOW_INTRO_VIDEO } from "../config";
         <li class="flex items-center gap-1.5"><Icon name="CircleCheck" class="size-[18px] text-teal" stroke={2} />Geen technische kennis nodig</li>
         <li class="flex items-center gap-1.5"><Icon name="CircleCheck" class="size-[18px] text-teal" stroke={2} />Persoonlijk contact</li>
       </ul>
-      {SHOW_INTRO_VIDEO && (
-        <a href="#over-mij" class="reveal mt-6 inline-flex items-center gap-2 text-[15px] font-semibold text-accent hover:underline">
-          <Icon name="CirclePlay" class="size-5" /> Bekijk mijn introductie (1 minuut)
-        </a>
-      )}
     </div>
 
     <div class="reveal reveal-scale relative mx-auto w-full max-w-[420px] lg:max-w-[460px]" style="--delay: 200ms">
