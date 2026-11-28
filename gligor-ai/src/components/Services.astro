@@ -2,35 +2,82 @@
 import Icon from "./Icon.astro";
 
 const services = [
-  { title: "AI inrichten", text: "Ik zet de juiste AI-tool klaar voor jou en je team, meestal Claude of Microsoft Copilot." },
-  { title: "Kijken waar je tijd verliest", text: "We lopen samen je week door en kiezen wat AI kan overnemen." },
-  { title: "Training en spiekbriefjes", text: "Uitleg met je eigen werk, plus een spiekbriefje met de vragen die je steeds gebruikt." },
-  { title: "Vaste vragen van klanten", text: "Kant-en-klare antwoorden in WhatsApp, en hulp bij de lastige vragen." },
-  { title: "PDF's en bonnetjes uitlezen", text: "Gegevens uit facturen en PDF's in je spreadsheet, in plaats van overtypen." },
-  { title: "E-mails en offertes", text: "Sneller een nette mail of offerte, in jouw eigen toon en met jouw prijzen." },
-  { title: "Terugkerende controles", text: "AI doet het voorwerk voor je maandelijkse checks. Jij beslist." },
+  {
+    title: "AI inrichten",
+    text: "Ik zet de AI-tool klaar die bij jou en je team past.",
+    more: "Accounts, instellingen en de eerste vaste opdrachten staan klaar voordat je begint. Je opent de tool en kunt meteen aan de slag, in plaats van zelf uit te zoeken hoe het werkt.",
+  },
+  {
+    title: "Kijken waar je tijd verliest",
+    text: "We lopen samen je week door en kiezen wat AI kan overnemen.",
+    more: "Een uur samen aan tafel, met je agenda en je mailbox erbij. Je weet daarna welke drie klussen het eerst aan de beurt zijn, en hoeveel tijd ze je nu kosten.",
+  },
+  {
+    title: "Training en spiekbriefjes",
+    text: "Uitleg met je eigen werk, plus een spiekbriefje met de vragen die je steeds gebruikt.",
+    more: "We oefenen met je eigen offertes, mails en documenten, niet met voorbeelden uit een boekje. Het spiekbriefje ligt naast je toetsenbord, zodat je niet hoeft te onthouden hoe je iets vraagt.",
+  },
+  {
+    title: "Vaste vragen van klanten",
+    text: "Kant-en-klare antwoorden in WhatsApp, en hulp bij de lastige vragen.",
+    more: "Openingstijden, prijzen en levertijden beantwoord je met één tik. Voor een klacht of een lastige vraag schrijft AI een eerste versie, die jij nog even aanpast.",
+  },
+  {
+    title: "PDF's en bonnetjes uitlezen",
+    text: "Gegevens uit facturen en PDF's in je spreadsheet, in plaats van overtypen.",
+    more: "Je sleept een stapel bonnetjes of facturen in de tool en krijgt een nette tabel terug. Jij controleert alleen nog of het klopt.",
+  },
+  {
+    title: "E-mails en offertes",
+    text: "Sneller een nette mail of offerte, in jouw eigen toon en met jouw prijzen.",
+    more: "Je typt in een paar woorden wat er in moet, en krijgt een offerte in jouw opmaak met jouw prijzen. Een offerte die eerst een avond kostte, staat er in een kwartier.",
+  },
+  {
+    title: "Terugkerende controles",
+    text: "AI doet het voorwerk voor je maandelijkse checks. Jij beslist.",
+    more: "Denk aan openstaande facturen, afwijkende bedragen of contracten die verlopen. AI zet het op een rij en wijst aan wat opvalt. Jij kijkt ernaar en neemt het besluit.",
+  },
 ];
 ---
 <section id="diensten" class="section">
   <div class="container-page">
     <div class="mx-auto max-w-2xl text-center">
       <h2 class="reveal h2">Wat ik voor je kan doen</h2>
-      <p class="reveal lead" style="--delay: 60ms">Ik begin met wat jou de meeste tijd kost. De rest komt later, als je wilt.</p>
+      <p class="reveal lead" style="--delay: 60ms">
+        Voor iedere ondernemer, van zzp'er tot een team van twintig, ook als je nog nooit iets met AI hebt gedaan. Jij weet hoe je bedrijf werkt, ik zorg voor de rest.
+      </p>
+      <p class="reveal mt-3 text-muted" style="--delay: 100ms">Ik begin met wat jou de meeste tijd kost. Klik op een onderdeel voor een voorbeeld.</p>
     </div>
-    <dl class="mx-auto mt-12 grid max-w-4xl gap-x-12 sm:grid-cols-2">
+    <div class="mx-auto mt-12 grid max-w-4xl gap-x-12 sm:grid-cols-2">
       {services.map((s, i) => (
-        <div class="reveal border-t border-line py-5" style={`--delay: ${(i % 2) * 60}ms`}>
-          <dt class="text-lg font-semibold text-navy">{s.title}</dt>
-          <dd class="mt-1 leading-relaxed text-muted">{s.text}</dd>
-        </div>
+        <details class="service reveal group border-t border-line" style={`--delay: ${(i % 2) * 60}ms`}>
+          <summary class="flex cursor-pointer list-none items-start justify-between gap-4 py-5">
+            <span>
+              <span class="block text-lg font-semibold text-navy">{s.title}</span>
+              <span class="mt-1 block leading-relaxed text-muted">{s.text}</span>
+            </span>
+            <span class="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-mist text-navy" aria-hidden="true">
+              <Icon name="ChevronDown" class="service-chevron size-4" stroke={2} />
+            </span>
+          </summary>
+          <p class="pb-5 leading-relaxed text-ink">{s.more}</p>
+        </details>
       ))}
       <div class="reveal border-t border-line py-5">
-        <dt class="text-lg font-semibold text-navy">Iets anders?</dt>
-        <dd class="mt-1 leading-relaxed text-muted">
+        <p class="text-lg font-semibold text-navy">Iets anders?</p>
+        <p class="mt-1 leading-relaxed text-muted">
           Vertel me waar jij tijd verliest, dan kijken we of AI daar iets aan kan doen.{" "}
           <a href="#kennismaken" class="inline-flex items-center gap-1 font-semibold text-accent hover:underline">Plan een kennismaking <Icon name="ArrowRight" class="size-4" stroke={2} /></a>
-        </dd>
+        </p>
       </div>
-    </dl>
+    </div>
   </div>
 </section>
+
+<style>
+  .service summary::-webkit-details-marker { display: none; }
+  .service summary:hover .text-navy { color: var(--color-accent); }
+  .service summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: 6px; }
+  :global(.service-chevron) { transition: transform 0.25s; }
+  .service[open] :global(.service-chevron) { transform: rotate(180deg); }
+</style>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Video } from "lucide-react";
 import { BOOKING_STATUS_LABEL, type BookingStatus } from "@/lib/domain/bookings";
 import { Pill, type Tone } from "./ui";
+import { MeetingGuide } from "./MeetingGuide";
 
 const day = new Intl.DateTimeFormat("nl-NL", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/Amsterdam" });
 const time = new Intl.DateTimeFormat("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" });
@@ -50,11 +51,14 @@ export function BookingList({
   showDate = true,
   showStatus = false,
   joinPrimary = false,
+  guide,
 }: {
   items: BookingItem[];
   showDate?: boolean;
   showStatus?: boolean;
   joinPrimary?: boolean;
+  /** Toon de gespreksleidraad, met per klant de antwoorden op de bedankmail. */
+  guide?: Record<string, { text: string; at: string }[]>;
 }) {
   return (
     <ul>
@@ -76,15 +80,18 @@ export function BookingList({
           </>
         );
         return (
-          <li key={b.id} className="flex flex-col gap-2 border-b border-line/70 px-4 py-3 transition-colors last:border-b-0 hover:bg-tile-hover sm:flex-row sm:items-center">
-            {b.client_id ? (
-              <Link href={`/klanten/${b.client_id}`} className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
-                {main}
-              </Link>
-            ) : (
-              <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">{main}</div>
-            )}
-            <JoinButton b={b} primary={joinPrimary} />
+          <li key={b.id} className="border-b border-line/70 px-4 py-3 transition-colors last:border-b-0 hover:bg-tile-hover">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              {b.client_id ? (
+                <Link href={`/klanten/${b.client_id}`} className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+                  {main}
+                </Link>
+              ) : (
+                <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">{main}</div>
+              )}
+              <JoinButton b={b} primary={joinPrimary} />
+            </div>
+            {guide && <MeetingGuide clientId={b.client_id} answers={(b.client_id && guide[b.client_id]) || []} label={b.id} />}
           </li>
         );
       })}

@@ -112,7 +112,7 @@ Resend shows the exact values for your account after you add the domain. Copy th
 | `NEXT_PUBLIC_SITE_URL` | `https://admin.gligor.ai` | yes (login links) |
 | `RESEND_API_KEY` | `re_…` | yes |
 | `RESEND_WEBHOOK_SECRET` | `whsec_…` | yes (inbound mail) |
-| `EMAIL_FROM` | `Gligor van Gligor.ai <hello@gligor.ai>` | no (this is the default) |
+| `EMAIL_FROM` | `Gligor <gligor@gligor.ai>` | recommended; without it the default is `Gligor van Gligor.ai <hello@gligor.ai>` |
 | `CRON_SECRET` | long random string | yes |
 | `INBOUND_TOKEN` | long random string | only with Postmark |
 | `CAL_WEBHOOK_SECRET` | long random string | for Cal.com bookings (see below); without it the webhook answers 401 |
@@ -171,6 +171,10 @@ Overdue payments appear in Vandaag with a ready-made friendly reminder.
   - **Afspraken** (in the menu, `g a`) lists Komend, Geweest and Geannuleerd with date, time (24-hour), name, company, the note from the booking and a **Deelnemen** button when there is a meeting link. Clicking opens the client. Vandaag shows today's meetings at the top; the client page shows that client's meetings.
   - **Optional sync.** With `CAL_API_KEY` (Cal.com → Settings → Developer → API keys) the dashboard shows **Synchroniseren met Cal.com**, and the daily job also syncs. It calls Cal.com API v2 `GET /v2/bookings` (header `cal-api-version: 2024-08-13`) for the last 60 days, to catch webhooks that were missed. Without the key the button is hidden.
   - **Instellingen → Cal.com** shows whether `CAL_WEBHOOK_SECRET` and `CAL_API_KEY` are set, and when the last booking came in.
+  - **Mails after booking.** A new booking (webhook `BOOKING_CREATED`) sends one thank-you mail with three preparation questions, from `Gligor <gligor@gligor.ai>` with reply-to `gligor@gligor.ai`. A reschedule sends only a short mail with the new time; a cancellation sends nothing. Each mail has a fixed key per booking (`emails.automation_key`), so a repeated webhook never sends twice. Every sent mail is in the client's logbook. Times are 24-hour, Dutch dates, Europe/Amsterdam. Mails are only sent from the webhook, not from the sync.
+  - **Replies.** A reply to that mail arrives through the normal inbound route as a ticket for that client (also from a different address, via `In-Reply-To`). The answers show at the top of the **Gespreksleidraad**.
+  - **Gespreksleidraad.** Every upcoming booking on Afspraken, and today's bookings on Vandaag, has a fold-out conversation guide with a notes field that saves to the client's logbook.
+  - All texts (mail, questions, guide, tips) live in `src/lib/content/kennismaking.ts`.
 
 ## Intake, milestones and referrals
 

@@ -4,7 +4,7 @@ import { emailFrom, fromAddress, isDemo } from "../env";
 import { textToHtml } from "../domain/templates";
 
 export interface OutgoingMail {
-  /** Ander afzenderadres dan EMAIL_FROM, bijv. gligor@gligor.ai voor persoonlijke mails. */
+  /** Ander afzenderadres dan EMAIL_FROM, bijv. gligor@gligor.ai of "Gligor <gligor@gligor.ai>". */
   from?: string | null;
   html?: string | null;
   to: string;
@@ -55,11 +55,13 @@ export async function deliver(mail: OutgoingMail): Promise<Delivered> {
   if (mail.inReplyTo) headers["In-Reply-To"] = mail.inReplyTo;
   if (mail.references?.length) headers["References"] = mail.references.join(" ");
 
-  const from = mail.from ? `${senderName()} <${mail.from}>` : emailFrom();
+  const custom = mail.from?.trim() || null;
+  const customAddress = custom?.match(/<([^>]+)>/)?.[1] ?? custom;
+  const from = custom ? (custom.includes("<") ? custom : `${senderName()} <${custom}>`) : emailFrom();
   const { data, error } = await client().emails.send({
     from,
     to: [mail.to],
-    replyTo: mail.from ?? fromAddress(),
+    replyTo: customAddress ?? fromAddress(),
     subject: mail.subject,
     text: mail.text,
     html: mail.html ?? textToHtml(mail.text),

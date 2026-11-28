@@ -71,12 +71,13 @@ export async function sendEmail(
   q: Query,
   emailId: string,
   thread?: { inReplyTo: string | null; references: string[] },
+  opts?: { html?: string | null },
 ): Promise<EmailRow> {
   const [email] = await q<EmailRow>("select * from emails where id = $1 for update", [emailId]);
   if (!email) throw new Error("E-mail niet gevonden.");
   if (email.status === "verzonden") return email;
   try {
-    const html = email.template_key === TEMPLATE_KEYS.verjaardag ? await birthdayHtml(q, email) : null;
+    const html = opts?.html ?? (email.template_key === TEMPLATE_KEYS.verjaardag ? await birthdayHtml(q, email) : null);
     const sent = await deliver({ to: email.to_email, from: email.from_email, html, subject: email.subject, text: email.body, ...thread });
     const [updated] = await q<EmailRow>(
       `update emails set status = 'verzonden', sent_at = now(), message_id = $2, provider_id = $3, error = null
