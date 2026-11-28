@@ -2,7 +2,11 @@
 import { Picture } from "astro:assets";
 import Icon from "./Icon.astro";
 import { realPhoto } from "../lib/photo";
-import { ABOUT_PERSONAL_LINE, CONTACT } from "../config";
+import { ABOUT_PERSONAL_LINE, CERTIFICATES, CONTACT } from "../config";
+
+const courses = CERTIFICATES.courses;
+/** Scheidingsteken vóór cursus i: komma's, en "en" voor de laatste. */
+const sep = (i: number) => (i === 0 ? "" : i === courses.length - 1 ? " en " : ", ");
 ---
 <section id="over-mij" class="section bg-mist">
   <div class:list={["container-page", realPhoto && "grid items-center gap-12 md:grid-cols-[0.8fr_1.2fr] lg:gap-20"]}>
@@ -31,6 +35,14 @@ import { ABOUT_PERSONAL_LINE, CONTACT } from "../config";
           {ABOUT_PERSONAL_LINE && <> {ABOUT_PERSONAL_LINE}</>}
         </p>
       </div>
+      {courses.length > 0 && (
+        <p class="reveal mt-5 text-[15px] leading-relaxed text-muted" style="--delay: 110ms">
+          Cursussen afgerond bij {CERTIFICATES.provider}:{" "}
+          {courses.map((c, i) => (
+            <>{sep(i)}<a href={c.url} target="_blank" rel="noopener" class="underline decoration-line underline-offset-4 hover:text-navy hover:decoration-current">{c.name}</a></>
+          ))}.
+        </p>
+      )}
       <ul class="reveal mt-8 grid gap-x-8 gap-y-3 border-t border-line pt-6 text-[15px] text-navy sm:grid-cols-2" style="--delay: 140ms">
         <li class="flex items-center gap-2.5"><Icon name="Check" class="size-[18px] text-accent" stroke={2.25} /> Eén vast aanspreekpunt</li>
         <li class="flex items-center gap-2.5"><Icon name="Check" class="size-[18px] text-accent" stroke={2.25} /> Eerlijk als iets niet past</li>

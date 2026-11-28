@@ -48,3 +48,16 @@ export const ON_SITE_NOTE = "Is het verder dan ongeveer een uur rijden, dan doen
 
 /** Persoonlijke zin onderaan "Over mij". Laat leeg om weg te laten. */
 export const ABOUT_PERSONAL_LINE = "";
+
+/**
+ * Afgeronde cursussen, onder de tekst bij "Over mij". Elke naam linkt naar de
+ * eigen verify-pagina. Voeg een regel toe om er een bij te zetten.
+ */
+export const CERTIFICATES = {
+  provider: "Claude Academy (Anthropic)",
+  courses: [
+    { name: "AI Fluency: Framework and foundations", url: "https://academy.claude.com/verify/50a5b677056d5a688537842cac31d98b" },
+    { name: "AI Fluency for small businesses", url: "https://academy.claude.com/verify/07cedae5530858eb8ceb710e545a8862" },
+    { name: "Claude 101", url: "https://academy.claude.com/verify/84397436cfcb965bea97504cecdcff8c" },
+  ],
+};
