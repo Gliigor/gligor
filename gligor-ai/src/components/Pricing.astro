@@ -1,64 +1,114 @@
 ---
 import Icon from "./Icon.astro";
-import { PRICE_PER_MONTH, START_FEE } from "../config";
+import { AI_SUBSCRIPTION_PER_USER, PRICE_PER_MONTH, START_FEE } from "../config";
 
-const items = [
-  "Inrichting van je AI-tools en een praktijktraining",
-  "Spiekbriefjes met kant-en-klare prompts",
+const firstMonth = START_FEE + PRICE_PER_MONTH + AI_SUBSCRIPTION_PER_USER;
+const perMonth = PRICE_PER_MONTH + AI_SUBSCRIPTION_PER_USER;
+
+const included = [
+  "Inrichting van je AI-tool en een training met je eigen werk",
+  "Spiekbriefjes met vragen die je steeds kunt gebruiken",
   "Vragen via e-mail of WhatsApp, antwoord binnen één werkdag",
-  "Elk kwartaal samen één nieuw proces verbeteren",
-  "Updates over nieuwe AI-functies die jou tijd besparen",
-  "Hulp bij nieuwe medewerkers",
+  "Elk kwartaal samen één werkproces verbeteren",
+  "Uitleg over nieuwe functies die jou tijd besparen",
+  "Hulp bij het inwerken van nieuwe medewerkers",
 ];
 ---
 <section id="prijs" class="section bg-mist">
   <div class="container-page">
     <div class="mx-auto max-w-2xl text-center">
-      <p class="reveal eyebrow">Wat zit er in €{PRICE_PER_MONTH} per maand?</p>
-      <h2 class="reveal h2" style="--delay: 60ms">Jouw eigen AI-man voor €{PRICE_PER_MONTH} per maand</h2>
+      <p class="reveal eyebrow">Prijs</p>
+      <h2 class="reveal h2" style="--delay: 60ms">Wat je betaalt, en aan wie</h2>
+      <p class="reveal lead" style="--delay: 100ms">Drie posten. Twee betaal je aan mij, één rechtstreeks aan de aanbieder van de AI.</p>
     </div>
 
-    <div class="reveal reveal-scale relative mx-auto mt-12 max-w-3xl" style="--delay: 120ms">
-      <div class="absolute -inset-px rounded-[26px] bg-gradient-to-br from-accent via-accent/40 to-teal opacity-80" aria-hidden="true"></div>
-      <div class="relative grid overflow-hidden rounded-3xl bg-surface shadow-lift md:grid-cols-[0.9fr_1.1fr]">
-        <div class="flex flex-col justify-between bg-block p-8 text-white sm:p-10">
-          <div>
-            <p class="inline-flex items-center gap-2 rounded-full bg-surface/10 px-3 py-1 text-sm font-semibold text-teal">
-              <Icon name="Sparkles" class="size-4" /> Alles inbegrepen
-            </p>
-            <p class="mt-6 flex items-end gap-2">
-              <span class="text-6xl font-bold tracking-tight">€{PRICE_PER_MONTH}</span>
-              <span class="pb-2 text-lg text-white/75">per maand</span>
-            </p>
-            <p class="mt-1 text-white/70">excl. btw · maandelijks opzegbaar</p>
-            <p class="mt-4 rounded-xl bg-surface/[0.07] px-4 py-3 text-sm leading-snug text-white/80 ring-1 ring-white/10">
-              Eenmalig startbedrag <span class="font-semibold text-white">€{START_FEE}</span> voor inrichting en starttraining.
-            </p>
+    <div class="reveal mx-auto mt-12 max-w-3xl overflow-hidden rounded-2xl border border-line bg-surface" style="--delay: 140ms">
+      <table class="w-full text-left">
+        <caption class="sr-only">Overzicht van de kosten, exclusief btw</caption>
+        <thead class="border-b border-line text-sm text-muted">
+          <tr>
+            <th scope="col" class="px-5 py-3 font-medium sm:px-7">Wat</th>
+            <th scope="col" class="px-5 py-3 font-medium sm:px-7">Bedrag</th>
+            <th scope="col" class="hidden px-5 py-3 font-medium sm:table-cell sm:px-7">Aan wie</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          <tr>
+            <th scope="row" class="px-5 py-5 align-top font-semibold text-navy sm:px-7">
+              Implementatie
+              <span class="block text-sm font-normal text-muted">eenmalig: inrichten en starttraining</span>
+              <span class="mt-1 block text-sm font-normal text-muted sm:hidden">Aan Gligor</span>
+            </th>
+            <td class="px-5 py-5 align-top text-lg font-semibold whitespace-nowrap text-navy sm:px-7">€{START_FEE}</td>
+            <td class="hidden px-5 py-5 align-top text-ink sm:table-cell sm:px-7">Gligor</td>
+          </tr>
+          <tr>
+            <th scope="row" class="px-5 py-5 align-top font-semibold text-navy sm:px-7">
+              Begeleiding
+              <span class="block text-sm font-normal text-muted">per maand, maandelijks opzegbaar</span>
+              <span class="mt-1 block text-sm font-normal text-muted sm:hidden">Aan Gligor</span>
+            </th>
+            <td class="px-5 py-5 align-top text-lg font-semibold whitespace-nowrap text-navy sm:px-7">€{PRICE_PER_MONTH} <span class="text-sm font-normal text-muted">/ maand</span></td>
+            <td class="hidden px-5 py-5 align-top text-ink sm:table-cell sm:px-7">Gligor</td>
+          </tr>
+          <tr>
+            <th scope="row" class="px-5 py-5 align-top font-semibold text-navy sm:px-7">
+              AI-abonnement
+              <span class="block text-sm font-normal text-muted">per gebruiker per maand, op je eigen account</span>
+              <span class="mt-1 block text-sm font-normal text-muted sm:hidden">Rechtstreeks aan de aanbieder</span>
+            </th>
+            <td class="px-5 py-5 align-top text-lg font-semibold whitespace-nowrap text-navy sm:px-7">± €{AI_SUBSCRIPTION_PER_USER} <span class="text-sm font-normal text-muted">/ gebruiker</span></td>
+            <td class="hidden px-5 py-5 align-top text-ink sm:table-cell sm:px-7">De aanbieder, bijvoorbeeld Anthropic of Microsoft</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="border-t border-line px-5 py-3 text-sm text-muted sm:px-7">Alle bedragen exclusief btw.</p>
+    </div>
+
+    <div class="mx-auto mt-10 grid max-w-3xl gap-10 md:grid-cols-2">
+      <div class="reveal">
+        <h3 class="text-lg font-semibold text-navy">Rekenvoorbeeld met 1 gebruiker</h3>
+        <dl class="mt-4 space-y-2 text-ink">
+          <div class="flex justify-between gap-4 border-b border-line pb-2">
+            <dt>Eerste maand</dt>
+            <dd class="font-semibold text-navy">± €{firstMonth}</dd>
           </div>
-          <a href="#kennismaken" class="btn mt-10 w-full bg-surface px-4 py-3.5 text-[15px] whitespace-nowrap text-navy hover:-translate-y-0.5 hover:bg-mist">
-            Plan een gratis kennismaking
-          </a>
-        </div>
-        <div class="p-8 sm:p-10">
-          <ul class="space-y-4">
-            {items.map((item) => (
-              <li class="flex gap-3">
-                <span class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-teal/15 text-teal">
-                  <Icon name="Check" class="size-4" stroke={2.5} />
-                </span>
-                <span class="leading-snug text-ink">{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <a href="#garantie" class="flex items-center justify-center gap-2 border-t border-teal/20 bg-teal/[0.08] px-6 py-3.5 text-sm font-semibold text-accent transition-colors hover:bg-teal/[0.14] md:col-span-2">
-          <Icon name="ShieldCheck" class="size-[18px]" stroke={2} />
-          Inclusief tijdbespaargarantie
+          <div class="flex justify-between gap-4 border-b border-line pb-2">
+            <dt>Daarna per maand</dt>
+            <dd class="font-semibold text-navy">± €{perMonth}</dd>
+          </div>
+        </dl>
+        <p class="mt-3 text-sm leading-relaxed text-muted">
+          Eerste maand: €{START_FEE} + €{PRICE_PER_MONTH} + €{AI_SUBSCRIPTION_PER_USER}. Werk je met meer mensen, dan komt er alleen per persoon het abonnement bij. Mijn €{PRICE_PER_MONTH} blijft gelijk.
+        </p>
+      </div>
+      <div class="reveal" style="--delay: 60ms">
+        <h3 class="text-lg font-semibold text-navy">Waarom het abonnement op jouw naam staat</h3>
+        <p class="mt-4 leading-relaxed text-ink">
+          Jij bent eigenaar van het account en van alles wat erin staat. Ik krijg alleen toegang zolang je dat wilt. Stop je met mijn begeleiding, dan houd je alles en werk je gewoon door.
+        </p>
+      </div>
+    </div>
+
+    <div class="reveal mx-auto mt-12 max-w-3xl border-t border-line pt-8">
+      <h3 class="text-lg font-semibold text-navy">Wat je voor de begeleiding krijgt</h3>
+      <ul class="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+        {included.map((item) => (
+          <li class="flex gap-2.5 leading-snug text-ink">
+            <Icon name="Check" class="mt-0.5 size-[18px] shrink-0 text-accent" stroke={2.25} />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+      <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <a href="#kennismaken" class="btn btn-primary px-6 py-3.5 text-[17px]">
+          Plan een gratis kennismaking
+          <Icon name="ArrowRight" class="size-5" stroke={2} />
+        </a>
+        <a href="#garantie" class="inline-flex items-center gap-2 px-2 py-2 font-semibold text-accent hover:underline">
+          <Icon name="ShieldCheck" class="size-[18px]" stroke={2} /> Met tijdbespaargarantie
         </a>
       </div>
     </div>
-    <p class="reveal mx-auto mt-6 max-w-2xl text-center text-sm leading-relaxed text-muted">
-      Prijzen exclusief btw. Licenties voor AI-tools betaal je zelf rechtstreeks aan de aanbieder. Maandelijks opzegbaar.
-    </p>
   </div>
 </section>

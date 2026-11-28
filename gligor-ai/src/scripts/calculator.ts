@@ -1,8 +1,9 @@
 /**
  * Besparingscalculator.
  *   monthly_saving  = hours_per_week × 4,33 × hourly_rate × people
- *   net_saving      = monthly_saving − 100
- *   breakeven_hours = 100 / hourly_rate   (uren per maand)
+ *   costs           = price (100) + sub_per_user (20) × people
+ *   net_saving      = monthly_saving − costs
+ *   breakeven_hours = costs / hourly_rate   (uren per maand)
  */
 
 const WEEKS_PER_MONTH = 4.33;
@@ -13,12 +14,15 @@ const hoursFmt = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 1 });
 export const formatEuro = (n: number) => euro.format(Math.round(n)).replace(/ /g, " ");
 export const formatHours = (n: number) => `${hoursFmt.format(n)} uur`;
 
-export function calculate(rate: number, hoursPerWeek: number, people: number, price: number) {
+export function calculate(rate: number, hoursPerWeek: number, people: number, price: number, subPerUser: number) {
   const monthly = hoursPerWeek * WEEKS_PER_MONTH * rate * people;
+  const subs = subPerUser * people;
+  const costs = price + subs;
   return {
     monthly,
-    net: monthly - price,
-    breakeven: rate > 0 ? price / rate : 0,
+    subs,
+    net: monthly - costs,
+    breakeven: rate > 0 ? costs / rate : 0,
   };
 }
 
@@ -28,6 +32,7 @@ export function initCalculator() {
   form.addEventListener("submit", (e) => e.preventDefault());
 
   const price = Number(form.dataset.price ?? 100);
+  const subPerUser = Number(form.dataset.sub ?? 20);
   const rateEl = form.querySelector<HTMLInputElement>("#calc-rate")!;
   const hoursEl = form.querySelector<HTMLInputElement>("#calc-hours")!;
   const peopleEl = form.querySelector<HTMLInputElement>("#calc-people")!;
@@ -74,7 +79,7 @@ export function initCalculator() {
     const rate = read(rateEl, 1, 1000, 50);
     const hours = read(hoursEl, 0, 10, 2);
     const people = Math.round(read(peopleEl, 1, 250, 1));
-    const r = calculate(rate, hours, people, price);
+    const r = calculate(rate, hours, people, price, subPerUser);
 
     hoursOut.textContent = formatHours(hours);
     hoursEl.style.setProperty("--fill", `${(hours / 10) * 100}%`);
@@ -83,6 +88,7 @@ export function initCalculator() {
     countTo("monthly", r.monthly, formatEuro);
     countTo("net", Math.max(0, r.net), formatEuro);
     countTo("rate", rate, formatEuro);
+    out("subs").textContent = formatEuro(r.subs);
     out("breakeven").textContent = formatHours(r.breakeven);
 
     const positive = r.net > 0;

@@ -86,8 +86,9 @@
 
   --radius-card: 16px;
 
-  --shadow-soft: 0 1px 2px rgb(var(--shadow-color) / 0.04), 0 8px 24px -12px rgb(var(--shadow-color) / 0.1);
-  --shadow-lift: 0 2px 4px rgb(var(--shadow-color) / 0.04), 0 24px 48px -20px rgb(var(--shadow-color) / 0.22);
+  /* Bewust vlak: dunne lijnen in plaats van zware schaduwen. */
+  --shadow-soft: 0 1px 2px rgb(var(--shadow-color) / 0.05);
+  --shadow-lift: 0 1px 3px rgb(var(--shadow-color) / 0.08);
 }
 
 @layer base {
@@ -175,33 +176,6 @@
   transform: none;
 }
 
-/* ---------- Hero ---------- */
-.hero-bg {
-  background: radial-gradient(56rem 28rem at 88% -12%, color-mix(in srgb, var(--brand) 12%, transparent), transparent 62%);
-}
-.text-gradient {
-  background: linear-gradient(100deg, var(--accent) 20%, color-mix(in srgb, var(--accent) 55%, var(--fg)) 120%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.blob {
-  border-radius: 42% 58% 63% 37% / 41% 44% 56% 59%;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 30%, transparent), color-mix(in srgb, var(--brand) 8%, transparent));
-  filter: blur(40px);
-  animation: blob 14s ease-in-out infinite alternate;
-}
-@keyframes blob {
-  0% { border-radius: 42% 58% 63% 37% / 41% 44% 56% 59%; transform: rotate(0deg) scale(1); }
-  100% { border-radius: 58% 42% 38% 62% / 55% 38% 62% 45%; transform: rotate(18deg) scale(1.06); }
-}
-.float-chip { animation: float 6s ease-in-out infinite; }
-.float-chip.delay { animation-delay: -3s; }
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
-}
-
 /* ---------- Header ---------- */
 .site-header { transition: background-color 0.3s, box-shadow 0.3s, border-color 0.3s; }
 .site-header.is-scrolled {
@@ -238,7 +212,7 @@
   border-radius: 50%;
   background: var(--surface);
   border: 3px solid var(--brand);
-  box-shadow: 0 4px 10px -2px rgb(var(--shadow-color) / 0.3);
+  box-shadow: 0 1px 3px rgb(var(--shadow-color) / 0.2);
   transition: transform 0.15s;
 }
 .range::-webkit-slider-thumb:hover { transform: scale(1.08); }
@@ -248,7 +222,7 @@
   border-radius: 50%;
   background: var(--surface);
   border: 3px solid var(--brand);
-  box-shadow: 0 4px 10px -2px rgb(var(--shadow-color) / 0.3);
+  box-shadow: 0 1px 3px rgb(var(--shadow-color) / 0.2);
 }
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button { opacity: 0.4; }

@@ -8,18 +8,17 @@ const steps = [
 <section id="werkwijze" class="section">
   <div class="container-page">
     <div class="mx-auto max-w-2xl text-center">
-      <p class="reveal eyebrow">Werkwijze</p>
-      <h2 class="reveal h2" style="--delay: 60ms">Zo werkt het</h2>
+      <h2 class="reveal h2">Zo werkt het</h2>
     </div>
 
     <ol class="steps relative mx-auto mt-14 grid max-w-5xl gap-10 md:grid-cols-3 md:gap-8" data-steps>
       <!-- Verbindingslijn: verticaal op mobiel, horizontaal vanaf md -->
       <span class="steps-track absolute top-7 bottom-7 left-7 w-0.5 bg-line md:top-7 md:right-[16.6%] md:bottom-auto md:left-[16.6%] md:h-0.5 md:w-auto" aria-hidden="true">
-        <span class="steps-fill absolute inset-0 origin-top bg-gradient-to-b from-accent to-teal md:origin-left md:bg-gradient-to-r"></span>
+        <span class="steps-fill absolute inset-0 origin-top bg-accent md:origin-left"></span>
       </span>
       {steps.map((s, i) => (
         <li class="step relative flex gap-5 md:flex-col md:items-center md:text-center" data-step-index={i}>
-          <span class="step-num relative z-10 flex size-14 shrink-0 items-center justify-center rounded-full border-2 border-line bg-surface text-xl font-bold text-muted shadow-soft transition-all duration-500">
+          <span class="step-num relative z-10 flex size-14 shrink-0 items-center justify-center rounded-full border-2 border-line bg-surface text-xl font-bold text-muted transition-all duration-500">
             {i + 1}
           </span>
           <div class="pt-2 md:pt-0">
@@ -39,9 +38,8 @@ const steps = [
   }
   .step.is-reached .step-num {
     border-color: transparent;
-    background: linear-gradient(135deg, var(--color-accent), var(--color-teal));
-    color: #fff;
-    box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--brand) 55%, transparent);
+    background: var(--brand);
+    color: var(--brand-fg);
   }
   :global(html:not(.js)) .steps-fill { transform: none; }
   :global(html:not(.js)) .step .step-num { color: var(--color-navy); }
