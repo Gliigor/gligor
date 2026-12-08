@@ -1,57 +1,204 @@
 ---
+/*
+ * "Over mij": foto links (even groot als in de hero), rechts de weetjes als
+ * kleine workflow met dunne lijnen. Een klein groen figuurtje hupt van weetje
+ * naar weetje (zie src/scripts/about-flow.ts). Alle tekst staat gewoon in de
+ * HTML; het figuurtje is versiering (aria-hidden).
+ */
 import { Picture } from "astro:assets";
 import Icon from "./Icon.astro";
-import { realPhoto } from "../lib/photo";
-import { ABOUT_PERSONAL_LINE, CERTIFICATES, CONTACT } from "../config";
+import { aboutPhoto } from "../lib/photo";
+import { ABOUT_FLOW, ABOUT_PERSONAL_LINE, CERTIFICATES, CONTACT } from "../config";
 
 const courses = CERTIFICATES.courses;
 /** Scheidingsteken vóór cursus i: komma's, en "en" voor de laatste. */
 const sep = (i: number) => (i === 0 ? "" : i === courses.length - 1 ? " en " : ", ");
 ---
 <section id="over-mij" class="section bg-mist">
-  <div class:list={["container-page", realPhoto && "grid items-center gap-12 md:grid-cols-[0.8fr_1.2fr] lg:gap-20"]}>
-    {realPhoto && (
-      <div class="reveal mx-auto w-full max-w-sm">
-        <Picture src={realPhoto} alt="Gligor" formats={["avif", "webp"]} widths={[400, 600, 920]}
-          sizes="(min-width: 768px) 384px, calc(100vw - 2rem)"
-          class="aspect-[4/5] w-full rounded-2xl border border-line object-cover" />
+  <div class:list={["container-page", aboutPhoto && "grid items-start gap-10 md:grid-cols-[minmax(0,320px)_1fr] md:gap-14 lg:gap-20"]}>
+    {aboutPhoto && (
+      <div class="reveal mx-auto w-full max-w-[260px] md:mx-0 md:max-w-[320px]">
+        <Picture
+          src={aboutPhoto}
+          alt="Gligor op vakantie in de bergen"
+          formats={["avif", "webp"]}
+          widths={[320, 480, 640, 800, 960]}
+          sizes="(min-width: 768px) 320px, 260px"
+          quality={90}
+          class="aspect-[4/5] w-full rounded-2xl border border-line object-cover"
+        />
       </div>
     )}
 
     <div class="max-w-2xl">
       <h2 class="reveal h2">Over mij</h2>
-      <div class="reveal mt-6 space-y-4 text-lg leading-relaxed text-ink" style="--delay: 80ms">
-        <p>
-          Ik ben Gligor. Mijn achtergrond ligt in finance en compliance bij een vermogensbeheerder. Daar leerde ik hoe belangrijk het is dat cijfers kloppen,
-          dat afspraken op papier staan en dat je uitlegt wat je doet.
-        </p>
-        <p>
-          Ik praat elke dag met ondernemers. Wat me steeds opvalt: ze verliezen veel tijd aan werk dat makkelijker kan. Offertes overtypen, dezelfde vraag
-          voor de tiende keer beantwoorden, 's avonds nog de administratie bijwerken. Daar doe ik dit voor.
-        </p>
-        <p>
-          Zo werk ik: je hebt één vast aanspreekpunt, mij. Ik leg alles uit in gewone taal. En past iets niet bij je bedrijf, dan zeg ik dat eerlijk, ook
-          als ik er zelf niets aan verdien.
-          {ABOUT_PERSONAL_LINE && <> {ABOUT_PERSONAL_LINE}</>}
-        </p>
+
+      <div class="reveal relative mt-8" style="--delay: 80ms" data-about-flow>
+        <ol class="flow">
+          {ABOUT_FLOW.map((n, i) => (
+            <li class:list={["flow-node", i === 0 && "is-active"]} data-flow-node>
+              <span class="flow-port" aria-hidden="true" data-flow-port></span>
+              <div class="flow-card">
+                <p class="text-xs font-semibold tracking-wide text-muted uppercase">{n.label}</p>
+                <p class="mt-1 font-semibold text-navy">{n.text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <!-- Het figuurtje: alleen versiering. -->
+        <div class="mascot" aria-hidden="true" data-mascot>
+          <div class="m-hop">
+            <div class="m-body">
+              <span class="m-eye"></span>
+              <span class="m-eye"></span>
+            </div>
+          </div>
+        </div>
       </div>
+
+      <p class="reveal mt-8 text-lg leading-relaxed text-ink" style="--delay: 120ms">
+        Ik ben Gligor. Ik heb Finance & Control gestudeerd en praat graag met ondernemers over hoe hun week eruitziet. Met Gligor.ai help ik kleine
+        bedrijven om AI zo in te zetten dat ze tijd terugkrijgen, in gewone taal en met één vast aanspreekpunt.
+        {ABOUT_PERSONAL_LINE && <> {ABOUT_PERSONAL_LINE}</>}
+      </p>
       {courses.length > 0 && (
-        <p class="reveal mt-5 text-[15px] leading-relaxed text-muted" style="--delay: 110ms">
+        <p class="reveal mt-5 text-[15px] leading-relaxed text-muted" style="--delay: 150ms">
           Cursussen afgerond bij {CERTIFICATES.provider}:{" "}
           {courses.map((c, i) => (
             <>{sep(i)}<a href={c.url} target="_blank" rel="noopener" class="underline decoration-line underline-offset-4 hover:text-navy hover:decoration-current">{c.name}</a></>
           ))}.
         </p>
       )}
-      <ul class="reveal mt-8 grid gap-x-8 gap-y-3 border-t border-line pt-6 text-[15px] text-navy sm:grid-cols-2" style="--delay: 140ms">
-        <li class="flex items-center gap-2.5"><Icon name="Check" class="size-[18px] text-accent" stroke={2.25} /> Eén vast aanspreekpunt</li>
-        <li class="flex items-center gap-2.5"><Icon name="Check" class="size-[18px] text-accent" stroke={2.25} /> Eerlijk als iets niet past</li>
-        <li class="flex items-center gap-2.5"><Icon name="Check" class="size-[18px] text-accent" stroke={2.25} /> Gewone taal, geen jargon</li>
-        <li class="flex items-center gap-2.5"><Icon name="Check" class="size-[18px] text-accent" stroke={2.25} /> Online of bij je langs</li>
-      </ul>
-      <a href={CONTACT.linkedin} target="_blank" rel="noopener" class="reveal mt-8 inline-flex items-center gap-2 font-semibold text-accent hover:underline" style="--delay: 180ms">
+      <a href={CONTACT.linkedin} target="_blank" rel="noopener" class="reveal mt-6 inline-flex items-center gap-2 font-semibold text-accent hover:underline" style="--delay: 180ms">
         <Icon name="linkedin" class="size-5" /> Mijn LinkedIn
       </a>
     </div>
   </div>
 </section>
+
+<style>
+  /* ---------- De workflow: mobiel verticaal ---------- */
+  .flow {
+    --port: 12px;
+    --port-y: 26px; /* hoogte van het aansluitpunt in elke node */
+    --gap: 16px;
+    position: relative;
+    display: grid;
+    gap: var(--gap);
+  }
+  .flow-node {
+    position: relative;
+    display: grid;
+    grid-template-columns: 24px 1fr;
+    align-items: start;
+    column-gap: 16px;
+  }
+  .flow-port {
+    position: relative;
+    z-index: 1;
+    margin-top: calc(var(--port-y) - var(--port) / 2);
+    justify-self: center;
+    width: var(--port);
+    height: var(--port);
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  /* Dunne lijn naar de volgende node. */
+  .flow-node:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 11.5px;
+    top: var(--port-y);
+    width: 1px;
+    height: calc(100% + var(--gap));
+    background: var(--line);
+  }
+  .flow-card {
+    position: relative;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    padding: 12px 16px;
+    min-height: calc(var(--port-y) * 2);
+  }
+  /* Rand in de merkkleur bij de actieve node (alleen opacity animeert). */
+  .flow-card::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    border: 2px solid var(--brand);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    pointer-events: none;
+  }
+  .flow-node.is-active .flow-card::after { opacity: 1; }
+
+  /* ---------- Het figuurtje ---------- */
+  .mascot {
+    --size: 22px;
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    width: var(--size);
+    height: var(--size);
+    pointer-events: none;
+    transition: transform 0.65s cubic-bezier(0.45, 0, 0.25, 1);
+    will-change: transform;
+  }
+  .mascot.no-anim { transition: none; }
+  :global(html:not(.js)) .mascot { display: none; }
+  .m-hop {
+    --hx: -10px;
+    --hy: 0px;
+    width: 100%;
+    height: 100%;
+  }
+  .mascot.is-hopping .m-hop { animation: hop 0.65s cubic-bezier(0.3, 0, 0.3, 1); }
+  @keyframes hop {
+    0% { transform: translate(0, 0) scale(1.12, 0.88); }
+    15% { transform: translate(calc(var(--hx) * 0.4), calc(var(--hy) * 0.4)) scale(0.94, 1.06); }
+    50% { transform: translate(var(--hx), var(--hy)) scale(1, 1); }
+    85% { transform: translate(calc(var(--hx) * 0.3), calc(var(--hy) * 0.3)) scale(0.96, 1.04); }
+    100% { transform: translate(0, 0) scale(1.1, 0.9); }
+  }
+  .m-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--brand);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding-bottom: 2px;
+  }
+  .m-eye {
+    width: 3px;
+    height: 4px;
+    border-radius: 999px;
+    background: #0a0a0b;
+    transform-origin: 50% 50%;
+    animation: blink 4.6s infinite;
+    animation-play-state: paused;
+  }
+  .mascot.is-playing .m-eye { animation-play-state: running; }
+  @keyframes blink {
+    0%, 90%, 96%, 100% { transform: scaleY(1); }
+    93% { transform: scaleY(0.15); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mascot, .flow-card::after { transition: none; }
+    .mascot.is-hopping .m-hop, .m-eye { animation: none; }
+  }
+</style>
+
+<script>
+  import { initAboutFlow } from "../scripts/about-flow";
+  initAboutFlow();
+</script>

@@ -29,7 +29,8 @@ Everything personal lives in **`src/config.ts`**:
 | Business name, address, KvK-nummer, btw-id | `src/config.ts` → `BUSINESS` |
 | Personal sentence in "Over mij" (empty = hidden) | `src/config.ts` → `ABOUT_PERSONAL_LINE` |
 | Prices (`START_FEE`, `PRICE_PER_MONTH`, `AI_SUBSCRIPTION_PER_USER`) | `src/config.ts` |
-| Photo | add **`src/assets/gligor-echt.jpg`** (portrait, about 4:5; `.png`/`.webp` also work) |
+| Photos | **`src/assets/gligor-echt.jpg`** (hero portrait) and **`src/assets/gligor-over-mij.jpg`** ("Over mij"; falls back to the hero photo) |
+| Steps in "Over mij" | `src/config.ts` → `ABOUT_FLOW` |
 | Privacy statement and terms (draft texts) | `src/pages/privacyverklaring.astro`, `src/pages/algemene-voorwaarden.astro` |
 
 There is no placeholder photo. Without `src/assets/gligor-echt.jpg` the hero is a text layout and

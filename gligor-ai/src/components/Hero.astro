@@ -2,20 +2,21 @@
 import { Picture } from "astro:assets";
 import Icon from "./Icon.astro";
 import { realPhoto } from "../lib/photo";
-import { AI_SUBSCRIPTION_PER_USER, GUARANTEE_HOURS, PRICE_PER_MONTH } from "../config";
+import { GUARANTEE_HOURS, PRICE_PER_MONTH, START_FEE } from "../config";
 ---
 <section id="top" class="relative pt-28 pb-20 sm:pt-36 sm:pb-24 lg:pt-40 lg:pb-28">
-  <div class:list={["container-page", realPhoto && "grid items-center gap-14 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12"]}>
+  <div class:list={["container-page", realPhoto && "grid items-center gap-12 lg:grid-cols-[1.45fr_0.55fr] lg:gap-14"]}>
     <div class="max-w-3xl">
-      <h1 class="reveal text-[2.5rem] leading-[1.06] font-bold tracking-[-0.035em] sm:text-5xl lg:text-[3.75rem]">
-        AI-hulp voor kleine bedrijven. Ik richt het in en blijf je helpen.
+      <h1 class="reveal text-[2.5rem] leading-[1.06] font-bold tracking-[-0.035em] sm:text-5xl lg:text-[3.6rem]">
+        Bespaar tijd en richt processen efficiënter in met AI.
       </h1>
       <p class="reveal mt-6 max-w-2xl text-lg leading-relaxed text-ink sm:text-xl" style="--delay: 80ms">
-        Ik ben Gligor. Ik kijk waar jij tijd verliest, zet daar AI voor in en leer je ermee werken. Daarna kun je me alles blijven vragen.
+        Ik ben Gligor en ik help je graag om AI echt te laten werken in jouw bedrijf. Geen ingewikkeld gedoe: ik kijk waar jij tijd verliest, zet de juiste
+        tool voor je klaar en leer je ermee werken. En heb je daarna een vraag? Dan app je mij gewoon. Dat allemaal voor maar{" "}
+        <strong class="font-semibold whitespace-nowrap text-navy">€{PRICE_PER_MONTH} per maand!*</strong>
       </p>
-      <p class="reveal mt-4 text-[17px] text-navy" style="--delay: 120ms">
-        <strong>€{PRICE_PER_MONTH} per maand</strong> + je eigen AI-abonnement (ongeveer €{AI_SUBSCRIPTION_PER_USER} per gebruiker).{" "}
-        <a href="#prijs" class="font-semibold text-navy underline decoration-accent decoration-2 underline-offset-4 hover:no-underline">Bekijk wat je betaalt</a>
+      <p class="reveal mt-3 text-sm text-muted" style="--delay: 100ms">
+        *ex btw (<a href="#prijs" class="font-semibold text-navy underline decoration-accent decoration-2 underline-offset-4 hover:no-underline">bekijk de kosten</a>)
       </p>
       <div class="reveal mt-8 flex flex-col gap-3 sm:flex-row" style="--delay: 160ms">
         <a href="#kennismaken" class="btn btn-primary px-6 py-3.5 text-[17px]">
@@ -27,21 +28,24 @@ import { AI_SUBSCRIPTION_PER_USER, GUARANTEE_HOURS, PRICE_PER_MONTH } from "../c
           Bereken je besparing
         </a>
       </div>
-      <ul class="reveal mt-8 flex flex-wrap gap-x-6 gap-y-2 border-t border-line pt-6 text-[15px] text-muted" style="--delay: 200ms" aria-label="Goed om te weten">
-        <li class="flex items-center gap-1.5"><Icon name="Check" class="size-[18px] text-accent" stroke={2.25} />{GUARANTEE_HOURS} uur bespaard in maand 1, of je startbedrag terug</li>
-        <li class="flex items-center gap-1.5"><Icon name="Check" class="size-[18px] text-accent" stroke={2.25} />Maandelijks opzegbaar</li>
-        <li class="flex items-center gap-1.5"><Icon name="Check" class="size-[18px] text-accent" stroke={2.25} />Geen technische kennis nodig</li>
-      </ul>
+      <p class="reveal mt-8 flex max-w-2xl items-start gap-2.5 border-t border-line pt-6 text-[15px] leading-relaxed text-ink" style="--delay: 200ms">
+        <Icon name="ShieldCheck" class="mt-0.5 size-5 shrink-0 text-accent" stroke={2} />
+        <span>
+          Bespaar je in de eerste maand niet minstens {GUARANTEE_HOURS} uur, dan krijg je de €{START_FEE} terug. Niet goed, geld terug.
+          En je kunt iedere maand opzeggen.
+        </span>
+      </p>
     </div>
 
     {realPhoto && (
-      <div class="reveal mx-auto w-full max-w-[420px]" style="--delay: 120ms">
+      <div class="reveal mx-auto w-full max-w-[260px] lg:max-w-[320px]" style="--delay: 120ms">
         <Picture
           src={realPhoto}
           alt="Gligor, oprichter van Gligor.ai"
           formats={["avif", "webp"]}
-          widths={[400, 600, 920]}
-          sizes="(min-width: 1024px) 420px, calc(100vw - 2rem)"
+          widths={[320, 480, 640, 800, 960]}
+          sizes="(min-width: 1024px) 320px, 260px"
+          quality={90}
           class="aspect-[4/5] w-full rounded-2xl border border-line object-cover"
           fetchpriority="high"
           loading="eager"
