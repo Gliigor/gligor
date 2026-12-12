@@ -35,4 +35,19 @@ describe("wordle logic", () => {
     expect(marks.s).toBe("miss");
     expect(marks.a).toBe("hit");
   });
+
+  it("keeps the strongest evidence for duplicate letters across guesses", () => {
+    expect(letterMarks(["eerie"], "enemy")).toMatchObject({ e: "hit", r: "miss", i: "miss" });
+    expect(letterMarks(["money", "eerie"], "enemy")).toMatchObject({ e: "hit", y: "hit", m: "near", n: "near", o: "miss" });
+    expect(letterMarks(["llama"], "hello").l).toBe("near");
+    expect(letterMarks(["hello", "llama"], "hello").l).toBe("hit");
+    expect(letterMarks(["xxxxl", "xxlxx"], "hello").l).toBe("hit");
+  });
+
+  it("leaves untried letters unmarked and allows repeat guesses", () => {
+    const marks = letterMarks(["eerie", "eerie"], "enemy");
+    expect(marks.q).toBeUndefined();
+    expect(isValidGuess("eerie")).toBe(true);
+    expect(letterMarks([], "enemy")).toEqual({});
+  });
 });
