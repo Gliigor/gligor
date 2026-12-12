@@ -1,0 +1,63 @@
+import type { GameModule } from "./contract";
+
+/**
+ * THE game registry. One line per game, each on its own reserved slot.
+ *
+ * To add your game, replace ONLY your own slot comment with one line:
+ *   "<id>": () => import("./games/<id>"),
+ *
+ * Keep the blank line above and below every slot: that is what lets ~10 game
+ * PRs merge in any order without conflicts. Don't reorder, don't touch other
+ * slots. A game that has no slot takes the first free "extra-N" slot and says
+ * so in its PR. Order here doesn't matter; the run order comes from the seed.
+ */
+export const registry: Record<string, () => Promise<{ default: GameModule }>> = {
+  wordle: () => import("./games/wordle"),
+
+  // slot: minesweeper
+
+  // slot: angle
+
+  // slot: pairs
+
+  // slot: sudoku6
+
+  // slot: queens
+
+  // slot: tango
+
+  // slot: nonogram
+
+  // slot: slide
+
+  // slot: lightsout
+
+  // slot: pipes
+
+  // slot: memory-seq
+
+  // slot: extra-1
+
+  // slot: extra-2
+
+  // slot: extra-3
+
+  // slot: extra-4
+};
+
+export const registeredIds = (): string[] => Object.keys(registry).sort();
+
+const cache = new Map<string, Promise<GameModule>>();
+
+/** Loads a game's code (each game is its own lazy chunk). */
+export function loadGame(id: string): Promise<GameModule> {
+  const load = registry[id];
+  if (!load) return Promise.reject(new Error(`Unknown game "${id}"`));
+  let p = cache.get(id);
+  if (!p) {
+    p = load().then((m) => m.default);
+    p.catch(() => cache.delete(id));
+    cache.set(id, p);
+  }
+  return p;
+}

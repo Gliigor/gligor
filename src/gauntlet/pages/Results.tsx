@@ -1,0 +1,206 @@
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Copy, RotateCcw, Share2, Trophy } from "lucide-react";
+import { toast } from "sonner";
+import type { GameModule } from "../contract";
+import { OUTCOME_EMOJI, RunResult, formatTime, penaltyOf, randomCode, raceLink, rawOf, shareText, totalOf } from "../race";
+
+const OUTCOME_TEXT = { solved: "Solved", failed: "Missed", skipped: "Skipped" } as const;
+
+async function shareOrCopy(text: string) {
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try {
+      await navigator.share({ title: "The Gauntlet", text });
+      return;
+    } catch {
+      /* cancelled or unsupported: copy instead */
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success("Copied");
+  } catch {
+    toast(text);
+  }
+}
+
+export function Results({
+  me,
+  rivals,
+  modules,
+  waiting = [],
+}: {
+  me: RunResult;
+  rivals: RunResult[];
+  modules: Record<string, GameModule>;
+  /** Live friends still running. */
+  waiting?: { name: string; round: number }[];
+}) {
+  const navigate = useNavigate();
+  const board = useMemo(
+    () => [{ r: me, you: true }, ...rivals.map((r) => ({ r, you: false }))].sort((a, b) => totalOf(a.r.splits) - totalOf(b.r.splits)),
+    [me, rivals],
+  );
+  const [vsName, setVsName] = useState<string | null>(null);
+  const vs = rivals.find((r) => r.name === vsName) ?? [...rivals].sort((a, b) => totalOf(a.splits) - totalOf(b.splits))[0];
+  const link = raceLink(me.code, me.plan, me);
+  const total = totalOf(me.splits);
+  const pen = penaltyOf(me.splits);
+  const won = rivals.length > 0 && board[0].you;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <section className="gx-card px-5 py-6 text-center">
+        <p className="gx-eyebrow">Race {me.code} · finished</p>
+        <p className="mt-2 font-gx-mono text-5xl font-bold tabular-nums text-gx-text">{formatTime(total)}</p>
+        <p className="mt-2 text-sm text-gx-muted">
+          {formatTime(rawOf(me.splits))} puzzling
+          {pen > 0 && (
+            <>
+              {" "}
+              + <span className="text-gx-bad">{formatTime(pen, false)} penalties</span>
+            </>
+          )}
+        </p>
+        <p className="mt-3 text-2xl tracking-[0.2em]" aria-label="Round results">
+          {me.splits.map((s) => OUTCOME_EMOJI[s.outcome]).join("")}
+        </p>
+        {rivals.length > 0 && (
+          <p className={`mt-3 font-gx-display text-xl italic ${won ? "text-gx-accent" : "text-gx-text"}`}>
+            {won ? "You win the race!" : `${board[0].r.name} leads by ${formatTime(total - totalOf(board[0].r.splits))}`}
+          </p>
+        )}
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button className="gx-btn gx-btn-primary" onClick={() => shareOrCopy(shareText(me, link))}>
+            <Share2 size={16} aria-hidden /> Challenge a friend
+          </button>
+          <button
+            className="gx-btn gx-btn-ghost"
+            onClick={() =>
+              navigator.clipboard?.writeText(link).then(
+                () => toast.success("Result link copied"),
+                () => toast(link),
+              )
+            }
+          >
+            <Copy size={16} aria-hidden /> Copy link
+          </button>
+        </div>
+        <p className="mt-2 text-xs text-gx-muted">Your friend gets the same puzzles, and sees your time when they finish.</p>
+      </section>
+
+      {(rivals.length > 0 || waiting.length > 0) && (
+        <section className="gx-card px-4 py-4">
+          <h3 className="mb-3 flex items-center gap-2 text-lg">
+            <Trophy size={18} className="text-gx-accent" aria-hidden /> Standings
+          </h3>
+          <ol className="flex flex-col gap-1.5">
+            {board.map(({ r, you }, i) => (
+              <li
+                key={`${r.name}-${i}`}
+                className={`flex items-center justify-between rounded-xl px-3 py-2 ${you ? "bg-gx-water/10 ring-1 ring-gx-water/40" : "bg-gx-bg/40"}`}
+              >
+                <span className="flex items-center gap-2">
+                  <span className="w-5 font-gx-mono text-gx-muted">{i + 1}</span>
+                  <span className="font-semibold">{r.name}</span>
+                  {you && <span className="text-xs text-gx-water">you</span>}
+                </span>
+                <span className="font-gx-mono tabular-nums">
+                  {formatTime(totalOf(r.splits))}
+                  {penaltyOf(r.splits) > 0 && <span className="ml-2 text-xs text-gx-bad">+{penaltyOf(r.splits) / 60000}m</span>}
+                </span>
+              </li>
+            ))}
+            {waiting.map((w) => (
+              <li key={w.name} className="flex items-center justify-between rounded-xl bg-gx-bg/40 px-3 py-2 text-gx-muted">
+                <span className="pl-7">{w.name}</span>
+                <span className="text-sm">
+                  still racing · {w.round + 1}/{me.plan.length}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <section className="gx-card px-4 py-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-lg">Splits</h3>
+          {rivals.length > 1 && (
+            <div className="flex flex-wrap gap-1">
+              {rivals.map((r) => (
+                <button
+                  key={r.name}
+                  onClick={() => setVsName(r.name)}
+                  className={`rounded-full px-2.5 py-1 text-xs ${vs?.name === r.name ? "bg-gx-accent text-gx-bg" : "bg-gx-bg/50 text-gx-muted"}`}
+                >
+                  vs {r.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <table className="w-full text-sm">
+          <thead className="text-left text-xs uppercase tracking-wider text-gx-muted">
+            <tr>
+              <th className="pb-2 font-semibold">Puzzle</th>
+              <th className="pb-2 text-right font-semibold">You</th>
+              {vs && <th className="pb-2 text-right font-semibold">{vs.name}</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {me.splits.map((s, i) => {
+              const m = modules[s.id]?.meta;
+              const o = vs?.splits[i];
+              const mine = s.ms + (s.outcome === "solved" ? 0 : 60000);
+              const theirs = o ? o.ms + (o.outcome === "solved" ? 0 : 60000) : null;
+              return (
+                <tr key={i} className="border-t border-gx-line/60">
+                  <td className="py-2 pr-2">
+                    <span aria-hidden className="mr-1.5">
+                      {m?.icon ?? "•"}
+                    </span>
+                    {m?.title ?? s.id}
+                    {s.detail && <span className="block text-xs text-gx-muted">{s.detail}</span>}
+                  </td>
+                  <td className="py-2 text-right align-top">
+                    <span className={`font-gx-mono tabular-nums ${theirs !== null && mine < theirs ? "text-gx-good" : ""}`}>
+                      {formatTime(s.ms)}
+                    </span>
+                    <span className={`block text-xs ${s.outcome === "solved" ? "text-gx-muted" : "text-gx-bad"}`}>
+                      {OUTCOME_TEXT[s.outcome]}
+                      {s.outcome !== "solved" && " +1:00"}
+                    </span>
+                  </td>
+                  {vs && (
+                    <td className="py-2 text-right align-top">
+                      {o ? (
+                        <>
+                          <span className={`font-gx-mono tabular-nums ${theirs! < mine ? "text-gx-good" : ""}`}>{formatTime(o.ms)}</span>
+                          <span className={`block text-xs ${o.outcome === "solved" ? "text-gx-muted" : "text-gx-bad"}`}>
+                            {OUTCOME_TEXT[o.outcome]}
+                          </span>
+                        </>
+                      ) : (
+                        "–"
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+
+      <div className="flex flex-wrap justify-center gap-2">
+        <button className="gx-btn gx-btn-ghost" onClick={() => navigate(`/gauntlet/race/${randomCode()}`)}>
+          <RotateCcw size={16} aria-hidden /> New race
+        </button>
+        <Link to="/" className="gx-btn gx-btn-ghost">
+          Back to the forest
+        </Link>
+      </div>
+    </div>
+  );
+}

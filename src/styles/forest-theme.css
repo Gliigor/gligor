@@ -1,0 +1,101 @@
+/*
+ * Forest theme tokens, shared by the landing scene and the Gauntlet.
+ * Colours are RGB channels so Tailwind's opacity modifiers work:
+ *   bg-gx-surface/80  text-gx-accent  border-gx-line
+ * Wrap any themed tree in an element with class "gx".
+ */
+.gx {
+  --gx-bg: 6 18 16;
+  --gx-surface: 13 32 28;
+  --gx-surface-2: 24 49 43;
+  --gx-line: 44 78 68;
+  --gx-text: 233 242 229;
+  --gx-muted: 160 186 172;
+  --gx-accent: 245 211 122;
+  --gx-water: 102 216 210;
+  --gx-good: 128 206 122;
+  --gx-warn: 238 184 92;
+  --gx-bad: 238 128 116;
+  --gx-radius: 16px;
+  --gx-font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --gx-font-body: "Nunito", "Segoe UI", system-ui, sans-serif;
+  --gx-font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  color: rgb(var(--gx-text));
+  font-family: var(--gx-font-body);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.gx h1,
+.gx h2,
+.gx h3 {
+  font-family: var(--gx-font-display);
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+
+.gx :focus-visible {
+  outline: 2px solid rgb(var(--gx-water));
+  outline-offset: 3px;
+}
+
+/* Buttons shared by the site and the Gauntlet. */
+.gx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  padding: 0.7rem 1.3rem;
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.1;
+  transition: transform 120ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 200ms ease;
+  touch-action: manipulation;
+  cursor: pointer;
+  user-select: none;
+}
+.gx-btn:active { transform: scale(0.97); }
+.gx-btn:disabled { opacity: 0.45; cursor: default; transform: none; }
+.gx-btn-primary {
+  background: rgb(var(--gx-accent));
+  color: rgb(var(--gx-bg));
+  box-shadow: 0 0 0 0 rgb(var(--gx-accent) / 0), 0 8px 30px -10px rgb(var(--gx-accent) / 0.7);
+}
+.gx-btn-primary:hover { box-shadow: 0 0 0 4px rgb(var(--gx-accent) / 0.18), 0 10px 34px -8px rgb(var(--gx-accent) / 0.8); }
+.gx-btn-ghost {
+  border: 1px solid rgb(var(--gx-text) / 0.25);
+  color: rgb(var(--gx-text));
+  background: rgb(var(--gx-bg) / 0.35);
+}
+.gx-btn-ghost:hover { border-color: rgb(var(--gx-water) / 0.7); background: rgb(var(--gx-water) / 0.08); }
+
+/* Frosted card. */
+.gx-card {
+  background: linear-gradient(160deg, rgb(var(--gx-surface) / 0.82), rgb(var(--gx-bg) / 0.78));
+  border: 1px solid rgb(var(--gx-line) / 0.8);
+  border-radius: var(--gx-radius);
+  box-shadow: 0 20px 60px -30px rgb(0 0 0 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.gx-eyebrow {
+  font-family: var(--gx-font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgb(var(--gx-water));
+}
+
+.gx-input {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid rgb(var(--gx-line));
+  background: rgb(var(--gx-bg) / 0.6);
+  padding: 0.7rem 0.9rem;
+  color: rgb(var(--gx-text));
+  font-size: 1rem;
+  outline: none;
+}
+.gx-input:focus { border-color: rgb(var(--gx-water)); }
