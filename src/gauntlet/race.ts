@@ -1,9 +1,46 @@
-import { hashString } from "./rng";
 import { PENALTY_MS } from "./contract";
 
-/** Same alphabet as the frog games' rooms (no I, L, O): 4 letters, also a valid relay room. */
-export const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ";
+import { BASE_PATH, GAME_NAME } from "./brand";
+
+/**
+ * Run codes are 4 letters and count up like numbers: AAAA is run #1, AAAB is
+ * run #2, … ZZZZ is the last. Each code seeds its own run. A code is also a
+ * valid relay room, so racing a friend uses the same codes.
+ */
+export const CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 export const CODE_LENGTH = 4;
+export const RUN_COUNT = CODE_ALPHABET.length ** CODE_LENGTH;
+
+/** Run index (0-based) → code. */
+export function codeOf(index: number): string {
+  let n = ((Math.floor(index) % RUN_COUNT) + RUN_COUNT) % RUN_COUNT;
+  let out = "";
+  for (let i = 0; i < CODE_LENGTH; i++) {
+    out = CODE_ALPHABET[n % CODE_ALPHABET.length] + out;
+    n = Math.floor(n / CODE_ALPHABET.length);
+  }
+  return out;
+}
+
+/** Code → run index (0-based). */
+export function indexOf(code: string): number {
+  let n = 0;
+  for (const ch of code) n = n * CODE_ALPHABET.length + CODE_ALPHABET.indexOf(ch);
+  return n;
+}
+
+/** Human run number: AAAA is #1. */
+export const runNumber = (code: string) => indexOf(code) + 1;
+
+/** Day 0 of the daily pointer: on this date Today's run is AAAA. */
+const DAILY_EPOCH = Date.UTC(2026, 11, 12);
+
+/** Today's run is a pointer into the numbered sequence: one step per (local) calendar day. */
+export function dailyIndex(date = new Date()): number {
+  const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.max(0, Math.round((day - DAILY_EPOCH) / 86_400_000)) % RUN_COUNT;
+}
+export const dailyCode = (date = new Date()) => codeOf(dailyIndex(date));
 
 export const cleanCode = (raw: string) =>
   raw
@@ -15,25 +52,6 @@ export const cleanCode = (raw: string) =>
     .slice(0, CODE_LENGTH);
 
 export const isCode = (raw: string) => cleanCode(raw).length === CODE_LENGTH && cleanCode(raw) === raw;
-
-export function randomCode(): string {
-  const bytes = new Uint32Array(CODE_LENGTH);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
-}
-
-/** The same code for everyone on a given (local) date: today's daily run. */
-export function dailyCode(date = new Date()): string {
-  const key = `daily:${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-  let h = hashString(key);
-  let out = "";
-  for (let i = 0; i < CODE_LENGTH; i++) {
-    out += CODE_ALPHABET[h % CODE_ALPHABET.length];
-    h = Math.floor(h / CODE_ALPHABET.length) ^ hashString(out + key);
-    h >>>= 0;
-  }
-  return out;
-}
 
 export type Outcome = "solved" | "failed" | "skipped";
 
@@ -103,7 +121,7 @@ export function raceLink(code: string, plan: string[], result?: RunResult): stri
   if (plan.length) params.set("g", plan.join("."));
   if (result) params.set("vs", encodeResult(result));
   const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}#/gauntlet/race/${code}?${params.toString()}`;
+  return `${base}#${BASE_PATH}/race/${code}?${params.toString()}`;
 }
 
 export const parsePlan = (g: string | null): string[] | null => {
@@ -128,7 +146,7 @@ export const OUTCOME_EMOJI: Record<Outcome, string> = { solved: "🟩", failed: 
 export function shareText(r: RunResult, link: string): string {
   const pen = penaltyOf(r.splits);
   return [
-    `Gauntlet ${r.code} · ${formatTime(totalOf(r.splits))}${pen ? ` (incl. +${pen / 60000}:00 penalty)` : ""}`,
+    `${GAME_NAME} #${runNumber(r.code)} (${r.code}) · ${formatTime(totalOf(r.splits))}${pen ? ` (incl. +${pen / 60000}:00 penalty)` : ""}`,
     r.splits.map((s) => OUTCOME_EMOJI[s.outcome]).join(""),
     `Beat me: ${link}`,
   ].join("\n");
@@ -168,6 +186,20 @@ export const storage = {
   setRun: (run: ActiveRun | null, code: string, plan: string[]) => write(`gauntlet:run:${code}:${plan.join(".")}`, run),
   result: (code: string, plan: string[]) => read<RunResult>(`gauntlet:result:${code}:${plan.join(".")}`),
   setResult: (r: RunResult) => write(`gauntlet:result:${r.code}:${r.plan.join(".")}`, r),
+  clearResult: (code: string, plan: string[]) => write(`gauntlet:result:${code}:${plan.join(".")}`, null),
+  /** Best finished time for a run (any puzzle list), for the run picker. */
+  best: (code: string) => read<RunBest>(`gauntlet:best:${code}`),
+  recordBest: (r: RunResult) => {
+    const key = `gauntlet:best:${r.code}`;
+    const prev = read<RunBest>(key);
+    const ms = totalOf(r.splits);
+    const plan = r.plan.join(".");
+    if (!prev || ms < prev.ms) write(key, { ms, plan, at: r.finishedAt, plays: (prev?.plays ?? 0) + 1 });
+    else write(key, { ...prev, plays: (prev.plays ?? 1) + 1 });
+  },
+  /** The run the player is "on" in the numbered sequence. */
+  currentIndex: () => read<number>("gauntlet:current") ?? 0,
+  setCurrentIndex: (i: number) => write("gauntlet:current", i),
   rivals: (code: string, plan: string[]) => read<RunResult[]>(`gauntlet:rivals:${code}:${plan.join(".")}`) ?? [],
   addRival: (r: RunResult) => {
     const key = `gauntlet:rivals:${r.code}:${r.plan.join(".")}`;
@@ -175,6 +207,14 @@ export const storage = {
     write(key, [...list, r].slice(-8));
   },
 };
+
+export interface RunBest {
+  ms: number;
+  /** Puzzle list the best time was set on. */
+  plan: string;
+  at: number;
+  plays: number;
+}
 
 /** A run in progress, saved so a reload resumes it (the clock keeps running). */
 export interface ActiveRun {

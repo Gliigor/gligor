@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 
 /**
- * The Gauntlet game contract. Every mini-game lives in its own folder under
+ * The game contract for Pepetle (the Gauntlet in code). Every mini-game lives in its own folder under
  * src/gauntlet/games/<id>/ and default-exports a GameModule from index.ts.
  * See docs/gauntlet/game-contract.md for the full guide.
  */

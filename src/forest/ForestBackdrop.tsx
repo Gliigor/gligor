@@ -6,7 +6,7 @@ const H = 900;
 const WATER = 640;
 
 /**
- * A still picture of the forest by the stream. Used behind the Gauntlet
+ * A still picture of the forest by the stream. Used behind Pepetle
  * ("calm": dimmed and softly blurred) and as the reduced-motion landing
  * background ("full").
  */

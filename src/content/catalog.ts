@@ -1,7 +1,10 @@
 import type { LucideIcon } from "lucide-react";
-import { Bot, Calculator, Dice5, Egg, FileSpreadsheet, FileText, Flame, Layers, Spade, Swords, Wallet, Workflow } from "lucide-react";
+import { Calculator, Dice5, Egg, FileSpreadsheet, FileText, Flame, Layers, Spade, Swords, Wallet } from "lucide-react";
 
-/** Everything on gligor.xyz, sorted into tools and games. The landing page renders from this list. */
+/**
+ * What the landing lists, sorted into tools and games. Pages that exist but
+ * aren't listed (Lead Automation, Vee) keep their routes.
+ */
 export interface CatalogItem {
   title: string;
   hook: string;
@@ -42,33 +45,18 @@ export const tools: CatalogItem[] = [
     tags: ["Finance", "NL"],
   },
   {
-    title: "Lead Automation",
-    hook: "Turn incoming leads into follow-ups without the busywork.",
-    href: "#/lead-automation",
-    icon: Workflow,
-    tags: ["Business", "NL"],
-  },
-  {
     title: "Offerte Generator",
     hook: "A clean quote in three steps, ready to send.",
     href: "#/offerte-generator",
     icon: FileText,
     tags: ["Business", "NL"],
   },
-  {
-    title: "Vee",
-    hook: "A friendly AI helper, still growing up.",
-    href: "#/vee",
-    icon: Bot,
-    tags: ["AI"],
-    badge: "Beta",
-  },
 ];
 
-export const gauntlet: CatalogItem = {
-  title: "The Gauntlet",
-  hook: "Race a friend through tiny puzzles. Same puzzles, best time wins.",
-  href: "#/gauntlet",
+export const featuredGame: CatalogItem = {
+  title: "Pepetle",
+  hook: "Numbered runs of tiny puzzles. Race a friend: same puzzles, best time wins.",
+  href: "#/pepetle",
   icon: Swords,
   tags: ["Race", "Puzzles", "2 players"],
   badge: "New",

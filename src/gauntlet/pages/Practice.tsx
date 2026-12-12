@@ -6,6 +6,7 @@ import type { GameResult } from "../contract";
 import { TARGET_SECONDS_MAX, TARGET_SECONDS_MIN } from "../contract";
 import { formatTime } from "../race";
 import { registry } from "../registry";
+import { BASE_PATH, GAME_NAME } from "../brand";
 import { useGames } from "../useGames";
 import { Clock } from "../ui/Clock";
 import { Frame, Spinner } from "../ui/Frame";
@@ -14,13 +15,13 @@ import { GameErrorBoundary } from "../ui/GameErrorBoundary";
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
 
 /**
- * Play one game on its own: /#/gauntlet/play/<id>?seed=abc
+ * Play one game on its own: /#/pepetle/play/<id>?seed=abc
  * Doubles as the dev harness for game authors (seed control, reduced-motion
  * toggle, a log of every onComplete/onProgress call).
  */
 export default function Practice() {
   const { id = "" } = useParams();
-  if (!registry[id]) return <Navigate to="/gauntlet" replace />;
+  if (!registry[id]) return <Navigate to={BASE_PATH} replace />;
   return <PracticeGame key={id} id={id} />;
 }
 
@@ -134,8 +135,8 @@ function PracticeGame({ id }: { id: string }) {
             </pre>
           </div>
         </details>
-        <Link to="/gauntlet" className="mx-auto text-sm text-gx-muted underline underline-offset-4">
-          Back to the Gauntlet
+        <Link to={BASE_PATH} className="mx-auto text-sm text-gx-muted underline underline-offset-4">
+          Back to {GAME_NAME}
         </Link>
       </div>
     </Frame>

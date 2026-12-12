@@ -92,7 +92,7 @@ html.fx-lock body {
 .fx-mist-b { animation-duration: 60s; animation-direction: reverse; opacity: 0.8; }
 @keyframes fx-drift { from { transform: translateX(0); } to { transform: translateX(1400px); } }
 
-/* The waterfall by the Gauntlet. */
+/* The waterfall by Pepetle. */
 .fx-fall {
   position: absolute;
   width: clamp(110px, 13vw, 220px);

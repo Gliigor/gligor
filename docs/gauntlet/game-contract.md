@@ -1,6 +1,6 @@
-# Gauntlet game contract
+# Pepetle game contract
 
-How to add one mini-game to the Gauntlet on gligor.xyz. One game = one folder + one registry line, so ~10 game PRs can land in parallel without conflicts.
+How to add one mini-game to **Pepetle** (the puzzle race on gligor.xyz; called "Gauntlet" in code, so all paths stay `src/gauntlet/...`). One game = one folder + one registry line, so ~10 game PRs can land in parallel without conflicts.
 
 Reference implementation: `src/gauntlet/games/wordle/` (Mini Wordle). Copy its shape.
 
@@ -105,11 +105,11 @@ Also: `--gx-radius` (16px cards; use ~8-10px for cells), fonts `font-gx-display`
 ```bash
 npm install
 npm run dev                       # http://localhost:8080
-# open  http://localhost:8080/#/gauntlet/play/<id>
-#       http://localhost:8080/#/gauntlet/play/<id>?seed=abc   (fixed puzzle)
+# open  http://localhost:8080/#/pepetle/play/<id>
+#       http://localhost:8080/#/pepetle/play/<id>?seed=abc   (fixed puzzle)
 ```
 
-The practice page renders your game in the real play frame with a timer, "New puzzle" / "Same puzzle again", and a **Developer panel** (seed field, reduced-motion toggle, a log of every `onComplete` / `onProgress` call, and warnings if `onComplete` fires twice, `meta.id` doesn't match, or `targetSeconds` is out of range). Your game also appears in the "Practice a single puzzle" list on `/#/gauntlet` and joins races automatically once registered.
+The practice page renders your game in the real play frame with a timer, "New puzzle" / "Same puzzle again", and a **Developer panel** (seed field, reduced-motion toggle, a log of every `onComplete` / `onProgress` call, and warnings if `onComplete` fires twice, `meta.id` doesn't match, or `targetSeconds` is out of range). Your game also appears in the "Practice a single puzzle" list on `/#/pepetle` and joins races automatically once registered.
 
 Automated checks:
 
@@ -121,7 +121,7 @@ npm run build            # what CI runs
 
 `src/gauntlet/__tests__/contract.test.ts` checks every registered game automatically (meta shape, id = key = folder, targetSeconds in 20-120). Put determinism tests in your own `logic.test.ts`, e.g. "same seed → same board", "board is solvable / has a unique solution", "first click is safe". Tests run in Node (no DOM), so keep puzzle logic in `logic.ts`.
 
-To try it in a run: open `/#/gauntlet`, start a race; with few games registered they repeat, so you'll meet yours quickly.
+To try it in a run: open `/#/pepetle`, start a race; with few games registered they repeat, so you'll meet yours quickly.
 
 ## 6. Checklist (put it in your PR)
 
@@ -135,10 +135,11 @@ To try it in a run: open `/#/gauntlet`, start a race; with few games registered 
 - [ ] `reducedMotion` respected.
 - [ ] Uses `gx-*` tokens; CSS classes prefixed `gx-<id>-`; fits the play card without page scrolling on a phone.
 - [ ] `npm test`, `npm run lint:gauntlet`, `npm run build` pass.
-- [ ] Screenshot of `/#/gauntlet/play/<id>` (desktop + phone) in the PR.
+- [ ] Screenshot of `/#/pepetle/play/<id>` (desktop + phone) in the PR.
 
 ## 7. Good to know
 
+- Runs are numbered: the 4-letter code is a run index (AAAA = run #1, AAAB = #2 … ZZZZ), and each code seeds its own run; Today's run is a pointer into that sequence.
 - Penalty: a skipped or failed round adds 60s (`PENALTY_MS`). The run targets ~6 minutes of puzzles (`RUN_BUDGET_SECONDS = 360`, 5-12 rounds), picks every registered game once before repeating, and never repeats a game back to back.
 - Race links pin the exact puzzle list (`?g=wordle.minesweeper…`), so adding a game never changes an existing race. A friend on an older cached build gets a "reload" prompt if a race uses a game they don't have.
 - Live racing (optional, best effort) runs over the existing free games relay; games don't need to do anything for it except optionally calling `onProgress`.

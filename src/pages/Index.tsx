@@ -45,7 +45,7 @@ function StillForest() {
           const View = SECTION_VIEWS[s.id];
           return (
             <section key={s.id} id={`forest-${s.id}`} aria-label={s.label} className="fx-static-section">
-              <View onExplore={() => document.getElementById("forest-gauntlet")?.scrollIntoView()} />
+              <View onExplore={() => document.getElementById("forest-pepetle")?.scrollIntoView()} />
             </section>
           );
         })}
@@ -57,7 +57,7 @@ function StillForest() {
 const Index = () => {
   const still = useReducedMotion();
   useEffect(() => {
-    document.title = "Gligor Jancev · tools, games and the Gauntlet";
+    document.title = "Gligor Jancev · tools, games and Pepetle";
   }, []);
   return still ? <StillForest /> : <Scene />;
 };

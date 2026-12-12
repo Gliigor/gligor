@@ -1,16 +1,30 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Copy, RotateCcw, Share2, Trophy } from "lucide-react";
+import { ChevronRight, Copy, RotateCcw, Share2, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import type { GameModule } from "../contract";
-import { OUTCOME_EMOJI, RunResult, formatTime, penaltyOf, randomCode, raceLink, rawOf, shareText, totalOf } from "../race";
+import {
+  OUTCOME_EMOJI,
+  RunResult,
+  codeOf,
+  formatTime,
+  indexOf,
+  penaltyOf,
+  raceLink,
+  rawOf,
+  runNumber,
+  shareText,
+  storage,
+  totalOf,
+} from "../race";
+import { BASE_PATH, GAME_NAME } from "../brand";
 
 const OUTCOME_TEXT = { solved: "Solved", failed: "Missed", skipped: "Skipped" } as const;
 
 async function shareOrCopy(text: string) {
   if (navigator.share && matchMedia("(pointer: coarse)").matches) {
     try {
-      await navigator.share({ title: "The Gauntlet", text });
+      await navigator.share({ title: GAME_NAME, text });
       return;
     } catch {
       /* cancelled or unsupported: copy instead */
@@ -29,7 +43,9 @@ export function Results({
   rivals,
   modules,
   waiting = [],
+  onReplay,
 }: {
+  onReplay: () => void;
   me: RunResult;
   rivals: RunResult[];
   modules: Record<string, GameModule>;
@@ -44,6 +60,7 @@ export function Results({
   const [vsName, setVsName] = useState<string | null>(null);
   const vs = rivals.find((r) => r.name === vsName) ?? [...rivals].sort((a, b) => totalOf(a.splits) - totalOf(b.splits))[0];
   const link = raceLink(me.code, me.plan, me);
+  const best = storage.best(me.code);
   const total = totalOf(me.splits);
   const pen = penaltyOf(me.splits);
   const won = rivals.length > 0 && board[0].you;
@@ -51,7 +68,9 @@ export function Results({
   return (
     <div className="flex flex-col gap-4">
       <section className="gx-card px-5 py-6 text-center">
-        <p className="gx-eyebrow">Race {me.code} · finished</p>
+        <p className="gx-eyebrow">
+          Run #{runNumber(me.code)} · {me.code} · finished
+        </p>
         <p className="mt-2 font-gx-mono text-5xl font-bold tabular-nums text-gx-text">{formatTime(total)}</p>
         <p className="mt-2 text-sm text-gx-muted">
           {formatTime(rawOf(me.splits))} puzzling
@@ -62,6 +81,11 @@ export function Results({
             </>
           )}
         </p>
+        {best && best.plays > 1 && (
+          <p className="mt-1 text-xs text-gx-muted">
+            {best.ms < total ? `Your best on this run: ${formatTime(best.ms)}` : "New personal best for this run"}
+          </p>
+        )}
         <p className="mt-3 text-2xl tracking-[0.2em]" aria-label="Round results">
           {me.splits.map((s) => OUTCOME_EMOJI[s.outcome]).join("")}
         </p>
@@ -194,11 +218,21 @@ export function Results({
       </section>
 
       <div className="flex flex-wrap justify-center gap-2">
-        <button className="gx-btn gx-btn-ghost" onClick={() => navigate(`/gauntlet/race/${randomCode()}`)}>
-          <RotateCcw size={16} aria-hidden /> New race
+        <button
+          className="gx-btn gx-btn-primary"
+          onClick={() => {
+            const next = indexOf(me.code) + 1;
+            storage.setCurrentIndex(next);
+            navigate(`${BASE_PATH}/race/${codeOf(next)}`);
+          }}
+        >
+          Next run #{runNumber(me.code) + 1} <ChevronRight size={16} aria-hidden />
         </button>
-        <Link to="/" className="gx-btn gx-btn-ghost">
-          Back to the forest
+        <button className="gx-btn gx-btn-ghost" onClick={onReplay}>
+          <RotateCcw size={16} aria-hidden /> Play again
+        </button>
+        <Link to={BASE_PATH} className="gx-btn gx-btn-ghost">
+          All runs
         </Link>
       </div>
     </div>

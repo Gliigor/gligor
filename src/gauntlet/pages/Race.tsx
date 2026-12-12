@@ -18,11 +18,14 @@ import {
   formatTime,
   parsePlan,
   penaltyOf,
+  indexOf,
   raceLink,
+  runNumber,
   storage,
   totalOf,
 } from "../race";
 import { Frame, Spinner } from "../ui/Frame";
+import { BASE_PATH, GAME_NAME } from "../brand";
 import { Countdown, RunView } from "./Run";
 import { Results } from "./Results";
 
@@ -31,7 +34,7 @@ type Phase = "lobby" | "countdown" | "running" | "done";
 export default function RacePage() {
   const { code: rawCode = "" } = useParams();
   const code = cleanCode(rawCode);
-  if (code.length !== 4 || code !== rawCode) return <Navigate to="/gauntlet" replace />;
+  if (code.length !== 4 || code !== rawCode) return <Navigate to={BASE_PATH} replace />;
   return <Race key={code} code={code} />;
 }
 
@@ -133,6 +136,7 @@ function RaceReady({
   const start = useCallback(() => {
     const now = Date.now();
     const fresh: ActiveRun = { startedAt: now, roundStartedAt: now, splits: [] };
+    storage.setCurrentIndex(indexOf(code));
     storage.setRun(fresh, code, plan);
     setRun(fresh);
     setPhase("running");
@@ -168,6 +172,7 @@ function RaceReady({
     if (next.splits.length >= plan.length) {
       const r: RunResult = { name: displayName, code, plan, splits: next.splits, finishedAt: now };
       storage.setResult(r);
+      storage.recordBest(r);
       storage.setRun(null, code, plan);
       setResult(r);
       setRun(null);
@@ -181,10 +186,10 @@ function RaceReady({
 
   const link = raceLink(code, plan);
   const share = async () => {
-    const text = `Race me in the Gauntlet: ${plan.length} quick puzzles, code ${code}.`;
+    const text = `Race me in ${GAME_NAME}: run #${runNumber(code)} (${code}), ${plan.length} quick puzzles.`;
     if (navigator.share && matchMedia("(pointer: coarse)").matches) {
       try {
-        await navigator.share({ title: "The Gauntlet", text, url: link });
+        await navigator.share({ title: GAME_NAME, text, url: link });
         return;
       } catch {
         /* fall back to copying */
@@ -213,9 +218,16 @@ function RaceReady({
 
   if (phase === "done" && result)
     return (
-      <Frame right={liveBadge} title={`Results ${code}`}>
+      <Frame right={liveBadge} title={`Run #${runNumber(code)} results`}>
         <div className="pt-1 sm:pt-4">
           <Results
+            onReplay={() => {
+              storage.clearResult(code, plan);
+              setResult(null);
+              setGoFrom(undefined);
+              setPhase("lobby");
+              window.scrollTo({ top: 0 });
+            }}
             me={result}
             rivals={rivals}
             modules={modules}
@@ -254,11 +266,12 @@ function RaceReady({
     );
 
   const icons = plan.map((id) => modules[id]?.meta.icon ?? "•");
+  const myBest = storage.best(code);
   const estimate = plan.reduce((a, id) => a + (modules[id]?.meta.targetSeconds ?? 45), 0) * 1000;
   const others = live.peers;
 
   return (
-    <Frame right={liveBadge} title={`Race ${code}`}>
+    <Frame right={liveBadge} title={`Run #${runNumber(code)}`}>
       <div className="flex flex-col gap-4 pt-4">
         {challenger && (
           <div className="gx-card border-gx-accent/50 px-5 py-4 text-center">
@@ -270,8 +283,9 @@ function RaceReady({
         )}
 
         <section className="gx-card px-5 py-6 text-center">
-          <p className="gx-eyebrow">Race code</p>
+          <p className="gx-eyebrow">Run #{runNumber(code).toLocaleString("en")}</p>
           <p className="my-1 font-gx-mono text-5xl font-bold tracking-[0.3em] text-gx-accent">{code}</p>
+          {myBest && <p className="mb-1 text-sm text-gx-good">✓ Completed · best {formatTime(myBest.ms)}</p>}
           <p className="text-sm text-gx-muted">
             {plan.length} puzzles · about {Math.round(estimate / 60000)} min · Skip +60s
           </p>
@@ -353,8 +367,8 @@ function RaceReady({
           </p>
         </section>
 
-        <button className="mx-auto text-sm text-gx-muted underline underline-offset-4" onClick={() => navigate("/gauntlet")}>
-          Back to the Gauntlet
+        <button className="mx-auto text-sm text-gx-muted underline underline-offset-4" onClick={() => navigate(BASE_PATH)}>
+          All runs
         </button>
       </div>
     </Frame>

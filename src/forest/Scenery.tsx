@@ -99,7 +99,7 @@ function Scenery({ g, layerRef }: { g: Geometry; layerRef: Refs }) {
         clearings: [
           { x: at(g, mid, 0, w * 0.5), half: w * (mobile ? 0.28 : 0.16) },
           { x: at(g, mid, 0, moonX), half: w * 0.08 },
-          { x: at(g, mid, 1, w * (mobile ? 0.5 : 0.84)), half: w * 0.07 },
+          { x: at(g, mid, 1, w * (mobile ? 0.5 : 0.84)), half: w * 0.07 }, // waterfall by Pepetle
         ],
       }),
       midBank: groundPath(layerWidth(g, mid), horizon + 1, 2.5, horizon + 9, "midbank", 90),

@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { createRng, hashString } from "../rng";
 import { MAX_ROUNDS, MIN_ROUNDS, RUN_BUDGET_SECONDS, buildPlan, roundSeed } from "../plan";
-import { RunResult, cleanCode, dailyCode, decodeResult, encodeResult, formatTime, penaltyOf, totalOf } from "../race";
+import {
+  RUN_COUNT,
+  RunResult,
+  cleanCode,
+  codeOf,
+  dailyCode,
+  decodeResult,
+  encodeResult,
+  formatTime,
+  indexOf,
+  penaltyOf,
+  runNumber,
+  totalOf,
+} from "../race";
 
 describe("rng", () => {
   it("is deterministic per seed", () => {
@@ -103,8 +116,26 @@ describe("race", () => {
 
   it("cleans codes", () => {
     expect(cleanCode("ab-c1d")).toBe("ABCD");
-    expect(cleanCode("lol")).toBe("");
-    expect(dailyCode(new Date(2026, 11, 12))).toMatch(/^[A-Z]{4}$/);
-    expect(dailyCode(new Date(2026, 11, 12))).toBe(dailyCode(new Date(2026, 11, 12, 23)));
+    expect(cleanCode("lol")).toBe("LOL");
+  });
+
+  it("numbers runs AAAA, AAAB, … ZZZZ", () => {
+    expect(codeOf(0)).toBe("AAAA");
+    expect(codeOf(1)).toBe("AAAB");
+    expect(codeOf(25)).toBe("AAAZ");
+    expect(codeOf(26)).toBe("AABA");
+    expect(codeOf(RUN_COUNT - 1)).toBe("ZZZZ");
+    expect(RUN_COUNT).toBe(456_976);
+    for (const i of [0, 1, 27, 1234, 99_999, RUN_COUNT - 1]) expect(indexOf(codeOf(i))).toBe(i);
+    expect(runNumber("AAAA")).toBe(1);
+    expect(runNumber("AAAB")).toBe(2);
+  });
+
+  it("points Today's run into the sequence, one step per day", () => {
+    expect(dailyCode(new Date(2026, 11, 12))).toBe("AAAA");
+    expect(dailyCode(new Date(2026, 11, 12, 23, 59))).toBe("AAAA");
+    expect(dailyCode(new Date(2026, 11, 13))).toBe("AAAB");
+    expect(dailyCode(new Date(2027, 0, 12))).toBe(codeOf(31));
+    expect(dailyCode(new Date(2026, 0, 1))).toBe("AAAA");
   });
 });

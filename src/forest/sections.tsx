@@ -1,12 +1,12 @@
 import { CSSProperties, ReactNode } from "react";
 import { ArrowRight, Github, Mail, Sparkles, Swords, Timer, Users } from "lucide-react";
-import { CatalogItem, games, gauntlet, tools } from "@/content/catalog";
+import { CatalogItem, featuredGame, games, tools } from "@/content/catalog";
 
 export const SECTIONS = [
   { id: "home", label: "Home" },
-  { id: "gauntlet", label: "Gauntlet" },
-  { id: "tools", label: "Tools" },
+  { id: "pepetle", label: "Pepetle" },
   { id: "games", label: "Games" },
+  { id: "tools", label: "Tools" },
   { id: "contact", label: "Contact" },
 ] as const;
 
@@ -71,8 +71,8 @@ export function HomeSection({ onExplore }: { onExplore?: () => void }) {
         I build tools I actually use, and games to play with friends. Wander along the stream to find them.
       </p>
       <div className="fx-rise mt-7 flex flex-wrap justify-center gap-3" style={rise(3)}>
-        <a href="#/gauntlet" className="gx-btn gx-btn-primary">
-          <Swords size={18} aria-hidden /> Run the Gauntlet
+        <a href="#/pepetle" className="gx-btn gx-btn-primary">
+          <Swords size={18} aria-hidden /> Play Pepetle
         </a>
         {onExplore && (
           <button type="button" className="gx-btn gx-btn-ghost" onClick={onExplore}>
@@ -84,17 +84,17 @@ export function HomeSection({ onExplore }: { onExplore?: () => void }) {
   );
 }
 
-export function GauntletSection() {
+export function PepetleSection() {
   return (
     <div className="fx-section-inner">
       <div className="fx-rise fx-feature" style={rise(0)}>
         <p className="gx-eyebrow flex items-center justify-center gap-2">
           <Sparkles size={14} aria-hidden /> New · featured game
         </p>
-        <h2 className="fx-h2 mt-2">The Gauntlet</h2>
+        <h2 className="fx-h2 mt-2">Pepetle</h2>
         <p className="fx-lead">
-          A race through tiny puzzles: words, mines, angles, pairs, mini sudoku and more. Send a friend the link: same puzzles, same
-          order, best time wins.
+          Numbered runs of tiny puzzles: words, mines, angles, pairs, mini sudoku and more. Work through run #1, #2, #3… or send a
+          friend the link: same puzzles, same order, best time wins.
         </p>
         <ul className="mt-5 flex flex-wrap justify-center gap-2 text-sm">
           <li className="fx-pill">
@@ -106,10 +106,10 @@ export function GauntletSection() {
           <li className="fx-pill">Skip = +60s</li>
         </ul>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <a href="#/gauntlet" className="gx-btn gx-btn-primary">
-            <Swords size={18} aria-hidden /> Start a race
+          <a href="#/pepetle" className="gx-btn gx-btn-primary">
+            <Swords size={18} aria-hidden /> Pick a run
           </a>
-          <a href="#/gauntlet/play/wordle" className="gx-btn gx-btn-ghost">
+          <a href="#/pepetle/play/wordle" className="gx-btn gx-btn-ghost">
             Practice a puzzle
           </a>
         </div>
@@ -141,7 +141,7 @@ export function GamesSection() {
       </Heading>
       <div className="fx-grid fx-grid-games">
         <div className="fx-featured-wrap">
-          <Card item={gauntlet} i={2} />
+          <Card item={featuredGame} i={2} />
         </div>
         {games.map((g, i) => (
           <Card key={g.title} item={g} i={i + 3} compact />
@@ -180,8 +180,8 @@ export function ContactSection() {
 
 export const SECTION_VIEWS: Record<SectionId, (p: { onExplore?: () => void }) => JSX.Element> = {
   home: HomeSection,
-  gauntlet: GauntletSection,
-  tools: ToolsSection,
+  pepetle: PepetleSection,
   games: GamesSection,
+  tools: ToolsSection,
   contact: ContactSection,
 };

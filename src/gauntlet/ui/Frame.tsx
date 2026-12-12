@@ -4,9 +4,10 @@ import { ArrowLeft } from "lucide-react";
 import ForestBackdrop from "@/forest/ForestBackdrop";
 import "@/styles/forest-theme.css";
 import "../gauntlet.css";
+import { BASE_PATH, GAME_NAME } from "../brand";
 
 /** The neutral play frame: same palette and type as the site, forest dimmed and blurred behind. */
-export function Frame({ children, right, title = "Gauntlet" }: { children: ReactNode; right?: ReactNode; title?: string }) {
+export function Frame({ children, right, title = GAME_NAME }: { children: ReactNode; right?: ReactNode; title?: string }) {
   useEffect(() => {
     const prev = document.title;
     document.title = `${title} · gligor.xyz`;
@@ -25,8 +26,8 @@ export function Frame({ children, right, title = "Gauntlet" }: { children: React
             gligor<span className="text-gx-accent">.</span>xyz
           </span>
         </Link>
-        <Link to="/gauntlet" className="font-gx-display text-lg italic tracking-tight text-gx-text">
-          The Gauntlet
+        <Link to={BASE_PATH} className="font-gx-display text-lg italic tracking-tight text-gx-text">
+          {GAME_NAME}
         </Link>
         <div className="flex min-w-[5rem] justify-end">{right}</div>
       </header>

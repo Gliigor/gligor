@@ -3,7 +3,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter, Routes, Route } from "react-router-dom";
+import { HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import Index from "./pages/Index";
 
 // Every page except the landing loads on demand, so the forest opens fast.
@@ -22,6 +22,12 @@ const Pepala = lazy(() => import("./pages/Pepala"));
 const Gauntlet = lazy(() => import("./gauntlet/GauntletRoutes"));
 
 const queryClient = new QueryClient();
+
+/** The game used to live at /#/gauntlet; keep old links working. */
+const GauntletRedirect = () => {
+  const { pathname, search } = useLocation();
+  return <Navigate replace to={pathname.replace(/^\/gauntlet/, "/pepetle") + search} />;
+};
 
 const PageLoading = () => (
   <div className="flex min-h-screen items-center justify-center" style={{ background: "#061210" }} role="status">
@@ -48,7 +54,8 @@ const App = () => (
         <Suspense fallback={<PageLoading />}>
           <Routes>
             <Route path="/" element={<Index />} />
-            <Route path="/gauntlet/*" element={<Gauntlet />} />
+            <Route path="/pepetle/*" element={<Gauntlet />} />
+            <Route path="/gauntlet/*" element={<GauntletRedirect />} />
             <Route path="/csv-dashboard" element={<CsvDashboard />} />
             <Route path="/budget-maker" element={<BudgetMaker />} />
             <Route path="/net-worth" element={<NetWorthTracker />} />
