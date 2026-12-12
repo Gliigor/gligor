@@ -8,6 +8,8 @@ import { SECTIONS, SECTION_VIEWS, XIcon } from "./sections";
 const WHEEL_PX_PER_SECTION = 650;
 const SETTLE_MS = 170;
 const MAX_STEP = 1.35;
+const COMMIT = 0.12;
+const MOMENTUM_GAP_MS = 110;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -162,6 +164,8 @@ export default function Scene() {
       kick();
     };
 
+    let wheelLocked = false;
+    let wheelLast = { t: 0, abs: 0 };
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return; // pinch-zoom
       const dy = e.deltaY;
@@ -170,9 +174,22 @@ export default function Scene() {
       let d = Math.abs(e.deltaX) > Math.abs(dy) ? e.deltaX : dy;
       if (e.deltaMode === 1) d *= 16;
       else if (e.deltaMode === 2) d *= window.innerHeight;
+      const now = performance.now();
+      const abs = Math.abs(d);
+      const gap = now - wheelLast.t;
+      const rising = abs > wheelLast.abs * 1.6 + 4;
+      wheelLast = { t: now, abs };
+      if (wheelLocked) {
+        if (gap > MOMENTUM_GAP_MS || (rising && gap > 40)) wheelLocked = false;
+        else return;
+      }
       nudge(d / WHEEL_PX_PER_SECTION);
       clearTimeout(gs.timer);
-      gs.timer = setTimeout(settle, SETTLE_MS);
+      const off = cam.current.target - gs.rest;
+      if (Math.abs(off) >= COMMIT) {
+        wheelLocked = true;
+        settle();
+      } else gs.timer = setTimeout(settle, SETTLE_MS);
     };
 
     // Touch: drag moves the camera with the finger; a flick or a long drag goes to the next section.
