@@ -1,0 +1,39 @@
+.gx-firefly-spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: rgb(var(--gx-accent));
+  box-shadow: 0 0 18px 6px rgb(var(--gx-accent) / 0.45);
+  animation: gx-orbit 1.2s ease-in-out infinite;
+}
+@keyframes gx-orbit {
+  0%, 100% { transform: translate(-14px, 0); opacity: 0.6; }
+  50% { transform: translate(14px, -6px); opacity: 1; }
+}
+
+.gx-seg { transition: background-color 200ms ease; }
+.gx-seg-current { animation: gx-pulse 1.6s ease-in-out infinite; }
+@keyframes gx-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+.gx-count {
+  animation: gx-count 900ms ease-out both;
+}
+@keyframes gx-count {
+  0% { transform: scale(1.6); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: scale(1); opacity: 0.9; }
+}
+
+.gx-chip-in { animation: gx-chip 1800ms ease both; }
+@keyframes gx-chip {
+  0% { opacity: 0; transform: translateY(-6px); }
+  12%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gx-firefly-spin, .gx-seg-current, .gx-count, .gx-chip-in { animation: none; }
+}

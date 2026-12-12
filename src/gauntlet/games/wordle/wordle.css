@@ -1,0 +1,49 @@
+.gx-wordle {
+  --tile: min(54px, calc((100vw - 56px) / 5.6), calc((100dvh - 400px) / 6.4));
+  --key-h: min(50px, 6.3dvh);
+}
+.gx-wordle-tile {
+  width: var(--tile);
+  height: var(--tile);
+  font-size: calc(var(--tile) * 0.52);
+  transition: background-color 0s, border-color 0s, color 0s;
+}
+.gx-wordle-key {
+  flex: 1 1 0;
+  max-width: 44px;
+  min-width: 0;
+  height: var(--key-h);
+  border-radius: 8px;
+  border: 1px solid rgb(var(--gx-line));
+  background: rgb(var(--gx-surface-2));
+  color: rgb(var(--gx-text));
+  font-family: var(--gx-font-mono);
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  transition: transform 80ms, filter 120ms;
+}
+.gx-wordle-key:hover { filter: brightness(1.15); }
+.gx-wordle-key:active { transform: scale(0.94); }
+.gx-wordle-key:focus-visible { outline: 2px solid rgb(var(--gx-water)); outline-offset: 2px; }
+.gx-wordle-wide { max-width: 66px; flex-grow: 1.5; }
+
+[data-motion="ok"] .gx-wordle-flip {
+  animation: gx-wordle-flip 480ms ease both;
+  animation-delay: calc(var(--i) * 120ms);
+  transition-delay: calc(var(--i) * 120ms + 240ms);
+}
+[data-motion="ok"] .gx-wordle-pop { animation: gx-wordle-pop 120ms ease-out; }
+
+@keyframes gx-wordle-flip {
+  0% { transform: rotateX(0); }
+  50% { transform: rotateX(90deg); }
+  100% { transform: rotateX(0); }
+}
+@keyframes gx-wordle-pop {
+  50% { transform: scale(1.08); }
+}

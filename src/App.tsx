@@ -1,23 +1,49 @@
+import { Suspense, lazy } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter, Routes, Route } from "react-router-dom";
+import { HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import Index from "./pages/Index";
-import CsvDashboard from "./pages/CsvDashboard";
-import BudgetMaker from "./pages/BudgetMaker";
-import NetWorthTracker from "./pages/NetWorthTracker";
-import FireCalculator from "./pages/FireCalculator";
-import LeadAutomation from "./pages/LeadAutomation";
-import NotFound from "./pages/NotFound";
-import OfferteGenerator from "./pages/OfferteGenerator";
-import Vee from "./pages/Vee";
-import Pepudo from "./pages/Pepudo";
-import Pepebo from "./pages/Pepebo";
-import Pepe7 from "./pages/Pepe7";
-import Pepala from "./pages/Pepala";
+
+// Every page except the landing loads on demand, so the forest opens fast.
+const CsvDashboard = lazy(() => import("./pages/CsvDashboard"));
+const BudgetMaker = lazy(() => import("./pages/BudgetMaker"));
+const NetWorthTracker = lazy(() => import("./pages/NetWorthTracker"));
+const FireCalculator = lazy(() => import("./pages/FireCalculator"));
+const LeadAutomation = lazy(() => import("./pages/LeadAutomation"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+const OfferteGenerator = lazy(() => import("./pages/OfferteGenerator"));
+const Vee = lazy(() => import("./pages/Vee"));
+const Pepudo = lazy(() => import("./pages/Pepudo"));
+const Pepebo = lazy(() => import("./pages/Pepebo"));
+const Pepe7 = lazy(() => import("./pages/Pepe7"));
+const Pepala = lazy(() => import("./pages/Pepala"));
+const Gauntlet = lazy(() => import("./gauntlet/GauntletRoutes"));
 
 const queryClient = new QueryClient();
+
+/** The game used to live at /#/gauntlet; keep old links working. */
+const GauntletRedirect = () => {
+  const { pathname, search } = useLocation();
+  return <Navigate replace to={pathname.replace(/^\/gauntlet/, "/pepetle") + search} />;
+};
+
+const PageLoading = () => (
+  <div className="flex min-h-screen items-center justify-center" style={{ background: "#061210" }} role="status">
+    <span className="sr-only">Loading…</span>
+    <span
+      aria-hidden
+      style={{
+        width: 12,
+        height: 12,
+        borderRadius: 999,
+        background: "#f5d37a",
+        boxShadow: "0 0 18px 6px rgba(245, 211, 122, 0.45)",
+      }}
+    />
+  </div>
+);
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -25,21 +51,25 @@ const App = () => (
       <Toaster />
       <Sonner />
       <HashRouter>
-        <Routes>
-          <Route path="/" element={<Index />} />
-          <Route path="/csv-dashboard" element={<CsvDashboard />} />
-          <Route path="/budget-maker" element={<BudgetMaker />} />
-          <Route path="/net-worth" element={<NetWorthTracker />} />
-          <Route path="/fire-calculator" element={<FireCalculator />} />
-          <Route path="/lead-automation" element={<LeadAutomation />} />
-          <Route path="/offerte-generator" element={<OfferteGenerator />} />
-          <Route path="/vee" element={<Vee />} />
-          <Route path="/pepudo" element={<Pepudo />} />
-          <Route path="/pepebo" element={<Pepebo />} />
-          <Route path="/pepe7" element={<Pepe7 />} />
-          <Route path="/pepala" element={<Pepala />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <Suspense fallback={<PageLoading />}>
+          <Routes>
+            <Route path="/" element={<Index />} />
+            <Route path="/pepetle/*" element={<Gauntlet />} />
+            <Route path="/gauntlet/*" element={<GauntletRedirect />} />
+            <Route path="/csv-dashboard" element={<CsvDashboard />} />
+            <Route path="/budget-maker" element={<BudgetMaker />} />
+            <Route path="/net-worth" element={<NetWorthTracker />} />
+            <Route path="/fire-calculator" element={<FireCalculator />} />
+            <Route path="/lead-automation" element={<LeadAutomation />} />
+            <Route path="/offerte-generator" element={<OfferteGenerator />} />
+            <Route path="/vee" element={<Vee />} />
+            <Route path="/pepudo" element={<Pepudo />} />
+            <Route path="/pepebo" element={<Pepebo />} />
+            <Route path="/pepe7" element={<Pepe7 />} />
+            <Route path="/pepala" element={<Pepala />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </HashRouter>
     </TooltipProvider>
   </QueryClientProvider>

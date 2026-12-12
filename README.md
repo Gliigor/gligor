@@ -11,6 +11,11 @@ setup guide.
 **Gligor.ai admin** — the private dashboard (clients, logbook, tickets, payments) lives in
 [`gligor-admin/`](gligor-admin/README.md) as a separate Next.js + Supabase app.
 
+**Pepetle** (the Gauntlet in code): a puzzle race (`/#/pepetle`) built from small seeded mini-games in
+[`src/gauntlet/`](src/gauntlet). To add a game, follow
+[docs/gauntlet/game-contract.md](docs/gauntlet/game-contract.md). The forest landing page lives in
+[`src/forest/`](src/forest). `npm test` runs the unit tests (including the game contract check).
+
 **gligor.ai** — the landing page for the AI consultancy — lives in
 [`gligor-ai/`](gligor-ai/README.md) as a separate static Astro + Tailwind site.
 

@@ -12,8 +12,7 @@ const Header = () => {
     if (el) {
       el.scrollIntoView({ behavior: "smooth" });
     } else {
-      window.location.href = "/#/";
-      setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }), 300);
+      window.location.href = id === "contact" ? "/#/?s=contact" : "/#/?s=tools";
     }
   };
 
