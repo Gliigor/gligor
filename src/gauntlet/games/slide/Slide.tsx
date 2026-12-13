@@ -12,7 +12,7 @@ export default function Slide({ seed, onComplete, onProgress, reducedMotion }: G
   const [moves, setMoves] = useState(0);
   const image = useMemo(() => landscape(seed), [seed]);
   const start = useRef<{ x: number; y: number; index: number; id: number } | null>(null);
-  const swiped = useRef(false);
+  const handledPointer = useRef(false);
   const complete = useCompleteOnce(onComplete);
   const gap = board.indexOf("0");
   const won = board === GOAL;
@@ -47,7 +47,7 @@ export default function Slide({ seed, onComplete, onProgress, reducedMotion }: G
           style={{ backgroundImage: image, backgroundPosition: `${home % 3 * 50}% ${Math.floor(home / 3) * 50}%` }}
           onPointerDown={e => {
             if (!e.isPrimary || e.button !== 0) return;
-            swiped.current = false;
+            handledPointer.current = false;
             start.current = { x: e.clientX, y: e.clientY, index: i, id: e.pointerId };
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
@@ -57,12 +57,18 @@ export default function Slide({ seed, onComplete, onProgress, reducedMotion }: G
             if (!from || from.id !== e.pointerId) return;
             start.current = null;
             const dx = e.clientX - from.x, dy = e.clientY - from.y;
-            if (Math.max(Math.abs(dx), Math.abs(dy)) < 14) return;
-            swiped.current = true;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 14) {
+              if (e.pointerType === "touch") {
+                handledPointer.current = true;
+                slide(from.index);
+              }
+              return;
+            }
+            handledPointer.current = true;
             const delta = Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 3 * Math.sign(dy);
             if (from.index + delta === gap) slide(from.index);
           }}
-          onClick={e => { if (!swiped.current || e.detail === 0) slide(i); }}>
+          onClick={e => { if (!handledPointer.current || e.detail === 0) slide(i); }}>
           <span>{v}</span>
         </button>;
       })}
