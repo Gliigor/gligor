@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { GameProps } from "../../contract";
 import { useCompleteOnce, useGameKeys } from "../../kit";
 import { GOAL, makePuzzle, move } from "./logic";
@@ -13,13 +13,23 @@ export default function Slide({ seed, onComplete, onProgress, reducedMotion }: G
   const image = useMemo(() => landscape(seed), [seed]);
   const start = useRef<{ x: number; y: number; index: number; id: number } | null>(null);
   const handledPointer = useRef(false);
+  const boardEl = useRef<HTMLDivElement>(null);
+  const focusAfter = useRef(-1);
   const complete = useCompleteOnce(onComplete);
   const gap = board.indexOf("0");
   const won = board === GOAL;
 
-  function slide(index: number) {
+  useEffect(() => {
+    if (focusAfter.current < 0) return;
+    const el = boardEl.current?.children[focusAfter.current] as HTMLElement | undefined;
+    focusAfter.current = -1;
+    el?.focus();
+  }, [board]);
+
+  function slide(index: number, viaKeyboard = false) {
     const next = move(board, index);
     if (won || next === board) return;
+    if (viaKeyboard) focusAfter.current = gap;
     setBoard(next);
     setMoves(moves + 1);
     onProgress?.([...next].filter((v, i) => v !== "0" && v === GOAL[i]).length / 8);
@@ -28,7 +38,7 @@ export default function Slide({ seed, onComplete, onProgress, reducedMotion }: G
 
   useGameKeys(e => {
     if (!(e.key in offsets)) return;
-    slide(gap + offsets[e.key]);
+    slide(gap + offsets[e.key], true);
     return true;
   }, !won);
 
@@ -37,7 +47,7 @@ export default function Slide({ seed, onComplete, onProgress, reducedMotion }: G
       <span className="gx-eyebrow">Alpine lake</span>
       <span role="status">{won ? "Lake restored!" : `${moves} ${moves === 1 ? "move" : "moves"}`}</span>
     </div>
-    <div className="gx-slide-board" role="group" aria-label="Sliding tiles" data-motion={reducedMotion ? "reduce" : "ok"}>
+    <div className="gx-slide-board" ref={boardEl} role="group" aria-label="Sliding tiles" data-motion={reducedMotion ? "reduce" : "ok"}>
       {[...board].map((v, i) => {
         if (v === "0") return <div key={v} className="gx-slide-gap" aria-label="Empty space" />;
         const home = Number(v) - 1;
