@@ -105,6 +105,26 @@ describe("minesweeper logic", () => {
     expect(toggleFlag(lost, 0)).toBe(lost);
   });
 
+  it("a flood open takes the flags off the squares it opens", () => {
+    for (const s of seeds) {
+      const p = makePuzzle(s);
+      const play = newPlay(p);
+      const zeros = play.revealed.map((r, i) => (!r && !p.mines[i] && p.counts[i] === 0 ? i : -1)).filter((i) => i >= 0);
+      for (const z of zeros) {
+        const cascade = reveal(p, play, z);
+        const newlyOpen = cascade.revealed.map((r, i) => (r && !play.revealed[i] && i !== z ? i : -1)).filter((i) => i >= 0);
+        if (!newlyOpen.length) continue;
+        const flagged = toggleFlag(play, newlyOpen[0]);
+        const after = reveal(p, flagged, z);
+        expect(after.revealed[newlyOpen[0]]).toBe(true);
+        expect(after.flags[newlyOpen[0]]).toBe(false);
+        expect(after.flags.filter(Boolean)).toHaveLength(0);
+        return;
+      }
+    }
+    throw new Error("no board exercised a flagged flood");
+  });
+
   it("chording needs the right flag count, and a wrong flag is deadly", () => {
     for (const s of seeds) {
       const p = makePuzzle(s);

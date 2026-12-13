@@ -175,7 +175,8 @@ export function reveal(puzzle: Puzzle, play: Play, i: number): Play {
   if (puzzle.mines[i]) return { ...play, status: "lost", hit: i };
   const revealed = play.revealed.slice();
   openFrom(puzzle.counts, puzzle.mines, revealed, i);
-  const next = { ...play, revealed };
+  const flags = play.flags.map((f, k) => f && !revealed[k]);
+  const next = { ...play, revealed, flags };
   return safeLeft(puzzle, next) === 0 ? { ...next, status: "won" } : next;
 }
 
