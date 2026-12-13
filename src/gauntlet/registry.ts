@@ -22,7 +22,7 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   // slot: sudoku6
 
-  // slot: queens
+  queens: () => import("./games/queens"),
 
   // slot: tango
 
