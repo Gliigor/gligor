@@ -1,0 +1,73 @@
+.gx-minesweeper {
+  --cell: min(46px, calc((100vw - 64px) / 8), calc((100dvh - 365px) / 8));
+  --board: calc(var(--cell) * 8 + 3px * 7);
+}
+.gx-minesweeper-bar {
+  width: var(--board);
+  height: 40px;
+}
+.gx-minesweeper-modebtn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgb(var(--gx-muted));
+  touch-action: manipulation;
+}
+.gx-minesweeper-modebtn.is-on {
+  background: rgb(var(--gx-surface-2));
+  color: rgb(var(--gx-accent));
+}
+.gx-minesweeper-grid {
+  grid-template-columns: repeat(8, var(--cell));
+  gap: 3px;
+}
+.gx-minesweeper-cell {
+  width: var(--cell);
+  height: var(--cell);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--cell) * 0.5);
+  line-height: 1;
+  touch-action: manipulation;
+  border: 1px solid rgb(var(--gx-line));
+}
+.gx-minesweeper-cell svg {
+  width: 52%;
+  height: 52%;
+}
+.gx-minesweeper-cell.is-closed {
+  background: rgb(var(--gx-surface-2));
+  cursor: pointer;
+}
+.gx-minesweeper-cell.is-closed:hover:not(:disabled) { filter: brightness(1.2); }
+.gx-minesweeper-cell.is-closed:active:not(:disabled) { transform: scale(0.94); }
+.gx-minesweeper-cell.is-open {
+  background: rgb(var(--gx-bg) / 0.55);
+  border-color: rgb(var(--gx-line) / 0.45);
+}
+.gx-minesweeper-cell.is-mine {
+  background: rgb(var(--gx-bad) / 0.18);
+  border-color: rgb(var(--gx-bad) / 0.6);
+}
+.gx-minesweeper-cell.is-hit {
+  background: rgb(var(--gx-bad));
+  border-color: rgb(var(--gx-bad));
+}
+.gx-minesweeper-cell:disabled { cursor: default; }
+.gx-minesweeper-cell:focus-visible { outline: 2px solid rgb(var(--gx-water)); outline-offset: 1px; z-index: 1; }
+
+[data-motion="ok"] .gx-minesweeper-cell.is-open { animation: gx-minesweeper-open 140ms ease-out; }
+[data-motion="ok"] .gx-minesweeper-cell.is-hit { animation: gx-minesweeper-hit 260ms ease-out; }
+@keyframes gx-minesweeper-open {
+  from { transform: scale(0.85); opacity: 0.4; }
+}
+@keyframes gx-minesweeper-hit {
+  50% { transform: scale(1.18); }
+}
