@@ -18,7 +18,7 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   // slot: angle
 
-  // slot: pairs
+  pairs: () => import("./games/pairs"),
 
   // slot: sudoku6
 
