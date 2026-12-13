@@ -1,0 +1,150 @@
+.gx-angle {
+  --fig: clamp(96px, calc(100dvh - 530px), 240px);
+  --dial: min(320px, calc(100vw - 48px), max(220px, calc(100dvh - 360px)));
+  --key: min(44px, 6.4dvh);
+}
+.gx-angle-figure {
+  width: min(var(--fig), calc(100vw - 64px));
+  height: min(var(--fig), calc(100vw - 64px));
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 50% 45%, rgb(var(--gx-water) / 0.07), transparent 70%),
+    rgb(var(--gx-surface) / 0.7);
+  border: 1px solid rgb(var(--gx-line) / 0.7);
+  overflow: hidden;
+}
+.gx-angle-bark { fill: rgb(var(--gx-text) / 0.92); }
+.gx-angle-leaf { fill: rgb(var(--gx-good) / 0.85); }
+.gx-angle-bud { fill: rgb(var(--gx-accent)); }
+.gx-angle-knot {
+  fill: rgb(var(--gx-accent));
+  filter: drop-shadow(0 0 2.5px rgb(var(--gx-accent) / 0.8));
+}
+.gx-angle-arc { fill: none; stroke: rgb(var(--gx-accent)); stroke-width: 1.4; }
+.gx-angle-ghost {
+  stroke: rgb(var(--gx-water) / 0.85);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 2.5;
+  stroke-linecap: round;
+}
+.gx-angle-label {
+  fill: rgb(var(--gx-accent));
+  font-family: var(--gx-font-mono);
+  font-weight: 700;
+  font-size: 8px;
+  paint-order: stroke;
+  stroke: rgb(var(--gx-bg) / 0.85);
+  stroke-width: 2.5px;
+}
+
+.gx-angle-dial {
+  width: var(--dial);
+  height: calc(var(--dial) * 124 / 220);
+  touch-action: none;
+  cursor: pointer;
+  border-radius: 12px;
+}
+.gx-angle[data-over="won"] .gx-angle-dial,
+.gx-angle[data-over="lost"] .gx-angle-dial { cursor: default; }
+.gx-angle-face { fill: rgb(var(--gx-surface-2) / 0.75); stroke: rgb(var(--gx-line)); stroke-width: 1; }
+.gx-angle-out { fill: rgb(var(--gx-bg) / 0.62); }
+.gx-angle-tick { stroke: rgb(var(--gx-muted) / 0.55); stroke-width: 0.8; }
+.gx-angle-major { stroke: rgb(var(--gx-muted)); stroke-width: 1.3; }
+.gx-angle-num {
+  fill: rgb(var(--gx-muted));
+  font-family: var(--gx-font-mono);
+  font-size: 8.5px;
+}
+.gx-angle-sweep { fill: rgb(var(--gx-water) / 0.16); }
+.gx-angle-base { stroke: rgb(var(--gx-text) / 0.6); stroke-width: 2.4; stroke-linecap: round; }
+.gx-angle-hand { stroke: rgb(var(--gx-water)); stroke-width: 2.8; stroke-linecap: round; }
+.gx-angle-handle {
+  fill: rgb(var(--gx-water));
+  stroke: rgb(var(--gx-bg));
+  stroke-width: 2;
+}
+.gx-angle-pivot { fill: rgb(var(--gx-text)); }
+.gx-angle-past { stroke-width: 2.6; stroke-linecap: round; }
+
+.gx-angle [data-band="bullseye"] { --band: var(--gx-good); }
+.gx-angle [data-band="scorching"] { --band: var(--gx-bad); }
+.gx-angle [data-band="hot"] { --band: var(--gx-warn); }
+.gx-angle [data-band="warm"] { --band: var(--gx-accent); }
+.gx-angle [data-band="cool"] { --band: var(--gx-water); }
+.gx-angle [data-band="cold"] { --band: var(--gx-muted); }
+.gx-angle [data-band="lost"] { --band: var(--gx-bad); }
+.gx-angle-past { stroke: rgb(var(--band)); }
+
+.gx-angle-key {
+  width: var(--key);
+  height: var(--key);
+  border-radius: 999px;
+  border: 1px solid rgb(var(--gx-line));
+  background: rgb(var(--gx-surface-2));
+  color: rgb(var(--gx-text));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+  transition: transform 80ms, filter 120ms;
+}
+.gx-angle-key:hover:not(:disabled) { filter: brightness(1.15); }
+.gx-angle-key:active:not(:disabled) { transform: scale(0.94); }
+.gx-angle-key:disabled { opacity: 0.4; }
+.gx-angle-value {
+  min-width: 3.6ch;
+  text-align: center;
+  font-family: var(--gx-font-mono);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1;
+  color: rgb(var(--gx-text));
+}
+.gx-angle-go { height: var(--key); padding-top: 0; padding-bottom: 0; margin-left: 4px; }
+
+.gx-angle-status {
+  min-height: 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: center;
+  color: rgb(var(--band, var(--gx-muted)));
+}
+.gx-angle-status:not([data-band]),
+.gx-angle-status[data-band=""] { color: rgb(var(--gx-muted)); font-weight: 600; }
+
+.gx-angle-history {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+  width: var(--dial);
+  max-width: 100%;
+}
+.gx-angle-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 62px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-family: var(--gx-font-mono);
+  font-weight: 700;
+  font-size: 13px;
+  color: rgb(var(--band));
+  background: rgb(var(--band) / 0.14);
+  border: 1px solid rgb(var(--band) / 0.55);
+}
+.gx-angle-chip[data-empty="true"] {
+  background: transparent;
+  border: 1px dashed rgb(var(--gx-line));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gx-angle[data-motion="ok"] .gx-angle-arc { stroke-dasharray: 60; stroke-dashoffset: 60; animation: gx-angle-draw 500ms ease-out forwards; }
+}
+@keyframes gx-angle-draw { to { stroke-dashoffset: 0; } }
+[data-motion="reduce"] .gx-angle-key { transition: none; }
+[data-motion="reduce"] .gx-angle-key:active { transform: none; }
