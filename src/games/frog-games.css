@@ -1,0 +1,115 @@
+/* Shared bits for the frog games: sliders, pop-ins, clap rain and move badges. */
+
+.frog-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f5d37a, #78e6dc);
+  opacity: 0.9;
+  outline: none;
+}
+.frog-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff6d8;
+  border: 2px solid #f5d37a;
+  box-shadow: 0 0 10px rgba(245, 211, 122, 0.7);
+  cursor: pointer;
+}
+.frog-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #fff6d8;
+  border: 2px solid #f5d37a;
+  cursor: pointer;
+}
+
+.frog-pop { animation: frog-pop 0.22s cubic-bezier(0.2, 1.4, 0.4, 1) both; transform-origin: bottom right; }
+@keyframes frog-pop { from { opacity: 0; transform: scale(0.85) translateY(8px); } to { opacity: 1; transform: none; } }
+
+.frog-clap { animation: frog-clap 2.1s ease-out forwards; }
+@keyframes frog-clap {
+  0% { transform: translateY(20px) scale(0.6) rotate(-12deg); opacity: 0; }
+  15% { opacity: 1; transform: translateY(-12vh) scale(1.15) rotate(8deg); }
+  100% { transform: translateY(-75vh) scale(0.9) rotate(-6deg); opacity: 0; }
+}
+
+/* Move badges, chess-site style: !! ! ?! ? ?? */
+.frog-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.1em;
+  height: 2.1em;
+  padding: 0 0.35em;
+  border-radius: 999px;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  font-family: "Exo 2", sans-serif;
+}
+.frog-badge-blunder { background: #ca3431; }
+.frog-badge-mistake { background: #e58f2a; }
+.frog-badge-dubious { background: #f7c631; color: #3a2a00; }
+.frog-badge-great { background: #5c8bb0; }
+.frog-badge-brilliant { background: #1baca6; }
+
+.frog-mark { animation: frog-mark 2.6s cubic-bezier(0.2, 1.3, 0.4, 1) forwards; }
+@keyframes frog-mark {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2) rotate(-25deg); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.25) rotate(6deg); }
+  22% { transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+  80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -60%) scale(0.9); }
+}
+.frog-shake { animation: frog-shake 0.5s ease-in-out; }
+@keyframes frog-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px) rotate(-1deg); }
+  40% { transform: translateX(6px) rotate(1deg); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+/* A card landing on a pile. */
+.frog-land { animation: frog-land 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
+@keyframes frog-land { from { transform: translateY(-18px) scale(1.12); } to { transform: none; } }
+
+/* The turn clock at the top. */
+.frog-clock-bar { transition: width 0.25s linear, background-color 0.4s; }
+.frog-urgent { animation: frog-urgent 0.6s ease-in-out infinite alternate; }
+@keyframes frog-urgent { from { opacity: 1; } to { opacity: 0.55; } }
+
+.frog-turn-glow { animation: frog-turn-glow 1.6s ease-in-out infinite; }
+@keyframes frog-turn-glow {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(245, 211, 122, 0.6), 0 0 14px rgba(245, 211, 122, 0.25); }
+  50% { box-shadow: 0 0 0 2px rgba(245, 211, 122, 0.95), 0 0 26px rgba(245, 211, 122, 0.45); }
+}
+
+.frog-confetti { animation: frog-confetti 2.4s ease-in forwards; }
+@keyframes frog-confetti {
+  from { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
+  to { transform: translateY(105vh) rotate(720deg); opacity: 0.8; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frog-pop, .frog-clap, .frog-mark, .frog-shake, .frog-land, .frog-urgent, .frog-turn-glow, .frog-confetti {
+    animation-duration: 0.01s !important;
+    animation-iteration-count: 1 !important;
+  }
+  .frog-mark, .frog-clap { animation: none; opacity: 1; transform: translate(-50%, -50%); }
+}
+
+/* The forest look swaps the lime frog-game accent for the site's firefly gold. */
+.frog-forest .bg-\[\#b7f27a\] { background-color: #f5d37a; color: #1b1604; box-shadow: 0 8px 30px -12px rgb(245 211 122 / 0.8); }
+.frog-forest .text-\[\#b7f27a\] { color: #f5d37a; }
+.frog-forest .border-\[\#b7f27a\]\/50,
+.frog-forest .border-\[\#b7f27a\]\/40 { border-color: rgb(245 211 122 / 0.45); }
+.frog-forest .focus\:border-\[\#b7f27a\]:focus { border-color: #f5d37a; }
+.frog-forest .text-\[\#d9f5bd\] { color: #fff1c4; }

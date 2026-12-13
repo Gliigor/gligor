@@ -16,6 +16,12 @@
 // - End your turn by discarding one hand card onto one of your discard piles.
 // - If the deck runs dry and a whole round passes with nobody able to move,
 //   the smallest stock pile wins.
+// - Every turn has a 45 second clock. When it runs out, a hand card is
+//   discarded for you and the turn moves on.
+// - Moves get a chess-style mark for everyone to see: a combo onto the stock
+//   card is great (!) or brilliant (!!); playing over your own stock card or
+//   ending the turn while it fits is a blunder (??); handing the next player
+//   their stock card is a mistake (?); throwing a Pepe away is dubious (?!).
 
 import { BasePlayer } from "@/games/net";
 
@@ -26,6 +32,7 @@ export const HAND_SIZE = 5;
 export const PILES = 4;
 export const MAX_PLAYERS = 4;
 export const STOCK_SIZES = [10, 20, 30];
+export const TURN_SECONDS = 45;
 
 export interface Player extends BasePlayer {
   /** Stock pile, top card last. */
@@ -40,6 +47,27 @@ export type Phase = "lobby" | "playing" | "over";
 export interface LogEntry {
   id: number;
   text: string;
+}
+
+export type MarkKind = "brilliant" | "great" | "dubious" | "mistake" | "blunder" | "timeout";
+
+export const MARK_SYMBOL: Record<MarkKind, string> = {
+  brilliant: "!!",
+  great: "!",
+  dubious: "?!",
+  mistake: "?",
+  blunder: "??",
+  timeout: "⏰",
+};
+
+/** A chess-style verdict on the last notable move, shown to the whole table. */
+export interface Mark {
+  id: number;
+  by: string;
+  kind: MarkKind;
+  text: string;
+  /** Where to show the badge: over a build pile, or over the player's seat. */
+  at: { build: number } | { seat: string };
 }
 
 export interface GameState {
@@ -59,6 +87,12 @@ export interface GameState {
   last: { by: string; to: number } | null;
   log: LogEntry[];
   logSeq: number;
+  /** Host clock (ms) when the current turn started; the turn clock counts from here. */
+  turnAt: number | null;
+  /** Cards played this turn from hand or discards since the last stock card. */
+  combo: number;
+  mark: Mark | null;
+  markSeq: number;
 }
 
 export type Source = { from: "hand"; i: number } | { from: "stock" } | { from: "discard"; i: number };
@@ -69,6 +103,7 @@ export type Action =
   | ({ type: "play"; to: number } & Source)
   | { type: "discard"; i: number; to: number }
   | { type: "pass" }
+  | { type: "timeout" }
   | { type: "rematch" };
 
 export const newGame = (): GameState => ({
@@ -84,6 +119,10 @@ export const newGame = (): GameState => ({
   last: null,
   log: [],
   logSeq: 0,
+  turnAt: null,
+  combo: 0,
+  mark: null,
+  markSeq: 0,
 });
 
 export const cardName = (c: number) => (c === WILD ? "a Pepe" : `a ${c}`);
@@ -113,6 +152,12 @@ function freshDeck(): number[] {
 function log(s: GameState, text: string): GameState {
   const entry = { id: s.logSeq + 1, text };
   return { ...s, logSeq: entry.id, log: [...s.log, entry].slice(-40) };
+}
+
+function mark(s: GameState, by: string, kind: MarkKind, text: string, at: Mark["at"]): GameState {
+  const id = s.markSeq + 1;
+  const next = { ...s, markSeq: id, mark: { id, by, kind, text, at } };
+  return kind === "timeout" ? next : log(next, `${MARK_SYMBOL[kind]} ${playerName(s, by)}: ${text}`);
 }
 
 const patch = (s: GameState, id: string, f: (p: Player) => Player): GameState => ({
@@ -158,6 +203,9 @@ function deal(s: GameState): GameState {
     idle: 0,
     last: null,
     log: [],
+    turnAt: Date.now(),
+    combo: 0,
+    mark: null,
   };
   return refill(log(next, `${playerName(next, starter)} starts.`), starter);
 }
@@ -177,7 +225,43 @@ export function removePlayer(s: GameState, id: string): GameState {
 function endTurn(s: GameState, pid: string): GameState {
   const i = s.players.findIndex((p) => p.id === pid);
   const next = s.players[(i + 1) % s.players.length].id;
-  return refill({ ...s, turn: next }, next);
+  return refill({ ...s, turn: next, turnAt: Date.now(), combo: 0 }, next);
+}
+
+/** The next player in turn order after `pid`. */
+export const nextPlayer = (s: GameState, pid: string) => {
+  const i = s.players.findIndex((p) => p.id === pid);
+  return s.players[(i + 1) % s.players.length];
+};
+
+/** Build piles the player's stock card could go on right now. */
+export function stockTargets(s: GameState, pid: string): number[] {
+  const me = s.players.find((p) => p.id === pid);
+  const card = me && top(me.stock);
+  if (card === undefined || card === HIDDEN) return [];
+  return s.builds.map((b, i) => (fits(card, b.length + 1, top(b)) ? i : -1)).filter((i) => i >= 0);
+}
+
+/**
+ * A sensible discard: keep Pepes, stack equal numbers, otherwise keep each
+ * discard pile going down so the lower cards stay on top.
+ */
+export function pickDiscard(hand: number[], discards: number[][]): { i: number; to: number } {
+  let pick = { i: 0, to: 0, score: -Infinity };
+  hand.forEach((card, i) => {
+    discards.forEach((pile, to) => {
+      const t = top(pile);
+      let score = card === WILD ? -100 : card / 10; // rather throw high cards, never a Pepe
+      if (t === undefined) score += 3;
+      else if (t === card) score += 5;
+      else if (t === card + 1) score += 4;
+      else if (t === WILD) score -= 2;
+      else if (t > card) score += 2 - (t - card) / 12;
+      else score -= (card - t) / 4; // buries a lower card we'd need first
+      if (score > pick.score) pick = { i, to, score };
+    });
+  });
+  return { i: pick.i, to: pick.to };
 }
 
 export function apply(s: GameState, pid: string, a: Action): GameState {
@@ -207,6 +291,7 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       const need = build.length + 1;
       if (card === WILD && top(build) === WILD) throw new Error("A Pepe can't go on another Pepe.");
       if (!fits(card, need, top(build))) throw new Error(`That pile needs ${cardName(need)}.`);
+      const verdict = judgePlay(s, pid, a, card);
 
       let next = patch(s, pid, (p) => {
         if (a.from === "hand") return { ...p, hand: p.hand.filter((_, i) => i !== a.i) };
@@ -222,6 +307,8 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
         idle: 0,
         last: { by: pid, to: a.to },
       };
+      next = { ...next, combo: a.from === "stock" ? 0 : s.combo + 1 };
+      if (verdict) next = mark(next, pid, verdict.kind, verdict.text, { build: a.to });
       if (a.from === "stock") next = log(next, `${me.name} played ${cardName(need)} from their stock pile.`);
       if (finished) next = log(next, `${me.name} finished a pile.`);
 
@@ -239,11 +326,13 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       const me = s.players.find((p) => p.id === pid)!;
       const card = me.hand[a.i];
       if (card === undefined || !me.discards[a.to]) throw new Error("You can only discard a card from your hand.");
-      const next = patch(s, pid, (p) => ({
+      const verdict = judgeDiscard(s, pid, a.i, a.to);
+      let next = patch(s, pid, (p) => ({
         ...p,
         hand: p.hand.filter((_, i) => i !== a.i),
         discards: p.discards.map((d, i) => (i === a.to ? [...d, card] : d)),
       }));
+      if (verdict) next = mark(next, pid, verdict.kind, verdict.text, { seat: pid });
       return endTurn({ ...next, idle: 0 }, pid);
     }
     case "pass": {
@@ -260,7 +349,71 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       }
       return endTurn({ ...s, idle }, pid);
     }
+    case "timeout": {
+      if (s.phase !== "playing" || s.turn !== pid) throw new Error("It's not your turn.");
+      const me = s.players.find((p) => p.id === pid)!;
+      let next = log(s, `⏰ ${me.name} ran out of time.`);
+      next = mark(next, pid, "timeout", "Out of time", { seat: pid });
+      if (me.hand.length === 0) {
+        const idle = s.idle + 1;
+        if (idle >= s.players.length) return apply({ ...next, idle: idle - 1 }, pid, { type: "pass" });
+        return endTurn({ ...next, idle }, pid);
+      }
+      const d = pickDiscard(me.hand, me.discards);
+      const card = me.hand[d.i];
+      next = patch(next, pid, (p) => ({
+        ...p,
+        hand: p.hand.filter((_, i) => i !== d.i),
+        discards: p.discards.map((pile, i) => (i === d.to ? [...pile, card] : pile)),
+      }));
+      return endTurn({ ...next, idle: 0 }, pid);
+    }
   }
+}
+
+// ------------------------------------------------------------------ move marks
+
+type Verdict = { kind: MarkKind; text: string } | null;
+
+/** Judges a play onto a build pile, looking at the table just before it. */
+export function judgePlay(s: GameState, pid: string, a: Source & { to: number }, card: number): Verdict {
+  const me = s.players.find((p) => p.id === pid)!;
+  const stock = top(me.stock);
+  if (a.from === "stock") {
+    if (me.stock.length === 1) return { kind: "brilliant", text: "Last stock card!" };
+    if (s.combo >= 3) return { kind: "brilliant", text: `${s.combo}-card combo onto the stock card` };
+    if (s.combo >= 1) return { kind: "great", text: s.combo === 1 ? "Set up the stock card" : "Combo onto the stock card" };
+    return null;
+  }
+  // Played over your own stock card: it fit right there.
+  const build = s.builds[a.to];
+  const stockFitsHere = stock !== undefined && fits(stock, build.length + 1, top(build));
+  if (stockFitsHere && (stock !== WILD || card === WILD)) {
+    return { kind: "blunder", text: a.from === "hand" ? "The stock card fit there!" : "Played a discard over the stock card" };
+  }
+  // Raised a pile to exactly the next player's stock card.
+  const rival = nextPlayer(s, pid);
+  const theirs = rival.id !== pid ? top(rival.stock) : undefined;
+  if (theirs !== undefined && theirs !== WILD && theirs === build.length + 2 && build.length + 1 < TOP) {
+    const alreadyOpen = s.builds.some((b) => b.length + 1 === theirs);
+    const helpsMe = stock === theirs;
+    if (!alreadyOpen && !helpsMe) return { kind: "mistake", text: `Handed ${rival.name} their stock card` };
+  }
+  return null;
+}
+
+/** Judges ending the turn with a discard. */
+export function judgeDiscard(s: GameState, pid: string, handIndex: number, to: number): Verdict {
+  const me = s.players.find((p) => p.id === pid)!;
+  if (stockTargets(s, pid).length > 0) return { kind: "blunder", text: "Ended the turn with a playable stock card" };
+  const card = me.hand[handIndex];
+  if (card === WILD && me.hand.some((c) => c !== WILD)) return { kind: "dubious", text: "Threw a Pepe away" };
+  const t = top(me.discards[to]);
+  const better = me.discards.some((d) => d.length === 0 || (top(d) !== WILD && top(d)! >= card));
+  if (card !== WILD && t !== undefined && t !== WILD && t < card && better) {
+    return { kind: "dubious", text: `Buried a ${t} under a ${card}` };
+  }
+  return null;
 }
 
 /** What a player may see: their own hand, and only the top card of every stock pile. */

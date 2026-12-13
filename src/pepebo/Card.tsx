@@ -1,25 +1,28 @@
-// Cards for Pepebo. Numbers 1–12 in three pond colours; the wild card is a Pepe.
-import { FrogHead } from "@/pepudo/Die";
+// Cards for Pepebo: every number has its own frog, the wild card is the golden frog.
+import FrogArt, { LOOK_NAME, lookFor } from "./FrogArt";
 import { HIDDEN, WILD } from "./engine";
 
 const SIZES = {
-  sm: { w: 30, h: 42, num: 17, corner: 0, frog: 22, radius: 6 },
-  md: { w: 48, h: 68, num: 28, corner: 11, frog: 34, radius: 9 },
-  lg: { w: 58, h: 82, num: 34, corner: 12, frog: 42, radius: 10 },
+  xs: { w: 30, h: 42, num: 11, frog: 26, radius: 5, name: false },
+  sm: { w: 38, h: 53, num: 12, frog: 32, radius: 6, name: false },
+  md: { w: 52, h: 73, num: 15, frog: 44, radius: 8, name: false },
+  lg: { w: 66, h: 93, num: 18, frog: 56, radius: 10, name: true },
 };
 export type CardSize = keyof typeof SIZES;
+export const cardSize = (s: CardSize) => SIZES[s];
 
+// Three bands, like the old pond colours: lily 1–4, reed 5–8, lotus 9–12.
 const tone = (n: number) =>
   n <= 4
-    ? { bg: "#eaf7cd", ink: "#3d6f14", edge: "#9fc65f" } // lily green
+    ? { bg: "#f3f8df", ink: "#2f6b16", edge: "#8cc45a", wash: "#e1f0c2" }
     : n <= 8
-      ? { bg: "#fdefc4", ink: "#8a5b00", edge: "#dcae45" } // reed gold
-      : { bg: "#fbdbe4", ink: "#a02a4c", edge: "#e08aa2" }; // lotus pink
+      ? { bg: "#fdf4d9", ink: "#86580a", edge: "#dcae45", wash: "#f8e6b2" }
+      : { bg: "#fde8ee", ink: "#9e2a4c", edge: "#e690aa", wash: "#f8d1dc" };
 
 interface CardProps {
   /** A number 1–12, WILD, HIDDEN (face down), or undefined for an empty slot. */
   card?: number;
-  /** For a Pepe lying on a build pile: the number it stands for. */
+  /** For a wild lying on a build pile: the number it stands for. */
   as?: number;
   size?: CardSize;
   selected?: boolean;
@@ -28,21 +31,22 @@ interface CardProps {
   empty?: string;
   onClick?: () => void;
   label?: string;
+  className?: string;
 }
 
-export const Card = ({ card, as, size = "md", selected, glow, empty, onClick, label }: CardProps) => {
+export const Card = ({ card, as, size = "md", selected, glow, empty, onClick, label, className = "" }: CardProps) => {
   const z = SIZES[size];
-  const frame = `relative inline-flex shrink-0 select-none items-center justify-center font-black transition-all duration-150 ${
-    selected ? "-translate-y-2 ring-[3px] ring-[#ffd54a]" : glow ? "ring-[3px] ring-[#b7f27a]" : ""
-  } ${onClick ? "cursor-pointer active:scale-95" : ""}`;
+  const frame = `relative inline-flex shrink-0 select-none flex-col items-center justify-center overflow-hidden font-black transition-all duration-150 ${
+    selected ? "-translate-y-2 ring-[3px] ring-[#f5d37a] shadow-[0_0_18px_rgba(245,211,122,0.7)]" : glow ? "ring-[3px] ring-[#9be86c]" : ""
+  } ${onClick ? "cursor-pointer hover:-translate-y-0.5 active:scale-95" : ""} ${className}`;
   const style: React.CSSProperties = { width: z.w, height: z.h, borderRadius: z.radius };
   const Tag = onClick ? "button" : "span";
   const common = { onClick, "aria-label": label, type: onClick ? ("button" as const) : undefined };
 
   if (card === undefined) {
     return (
-      <Tag {...common} className={`${frame} border-2 border-dashed border-white/25 bg-black/15 text-white/30`} style={style}>
-        <span style={{ fontSize: z.num * 0.7 }}>{empty}</span>
+      <Tag {...common} className={`${frame} border-2 border-dashed border-[#f5d37a]/25 bg-black/20 text-[#f5d37a]/40`} style={style}>
+        <span style={{ fontSize: z.num * 1.1 }}>{empty}</span>
       </Tag>
     );
   }
@@ -50,10 +54,16 @@ export const Card = ({ card, as, size = "md", selected, glow, empty, onClick, la
     return (
       <Tag
         {...common}
-        className={`${frame} border-2 border-[#7fbf5a] shadow-[0_2px_0_rgba(0,0,0,0.35)]`}
-        style={{ ...style, background: "repeating-linear-gradient(45deg, #1f5a32 0 6px, #24683a 6px 12px)" }}
+        className={`${frame} border-2 border-[#3f7a5a] shadow-[0_2px_0_rgba(0,0,0,0.35)]`}
+        style={{
+          ...style,
+          background:
+            "radial-gradient(circle at 50% 38%, rgba(245,211,122,0.35) 0 12%, transparent 13%), radial-gradient(circle at 22% 78%, rgba(245,211,122,0.5) 0 2.5%, transparent 3%), radial-gradient(circle at 76% 70%, rgba(120,230,220,0.5) 0 2%, transparent 2.5%), repeating-linear-gradient(45deg, #0f3328 0 5px, #133d30 5px 10px)",
+        }}
       >
-        <FrogHead size={z.frog * 0.8} className="opacity-60" />
+        <span className="text-[#f5d37a]/70" style={{ fontSize: z.num }}>
+          ✦
+        </span>
       </Tag>
     );
   }
@@ -61,19 +71,19 @@ export const Card = ({ card, as, size = "md", selected, glow, empty, onClick, la
     return (
       <Tag
         {...common}
-        className={`${frame} border-2 border-[#b7f27a] bg-[#16402a] shadow-[0_2px_0_rgba(0,0,0,0.35)]`}
-        style={style}
+        className={`${frame} border-2 border-[#f5d37a] shadow-[0_2px_0_rgba(0,0,0,0.35),0_0_12px_rgba(245,211,122,0.35)]`}
+        style={{ ...style, background: "radial-gradient(circle at 50% 45%, #2a5a3e, #0e2a20 75%)" }}
+        title={LOOK_NAME.golden}
       >
-        {z.corner > 0 && (
-          <span className="absolute left-1 top-0.5 leading-none text-[#b7f27a]" style={{ fontSize: z.corner }}>
-            P
-          </span>
-        )}
-        <FrogHead size={z.frog} />
+        <span className="absolute left-1 top-0.5 leading-none text-[#f5d37a]" style={{ fontSize: z.num }}>
+          ★
+        </span>
+        <FrogArt look="golden" size={z.frog} />
+        {z.name && <span className="-mt-0.5 text-[8px] font-bold uppercase tracking-widest text-[#f5d37a]">wild</span>}
         {as !== undefined && (
           <span
-            className="absolute right-0.5 top-0.5 rounded-md bg-[#b7f27a] px-1 leading-tight text-[#0d2b1b]"
-            style={{ fontSize: Math.max(10, z.num * 0.45) }}
+            className="absolute right-0.5 top-0.5 rounded-md bg-[#f5d37a] px-1 leading-tight text-[#1b1604]"
+            style={{ fontSize: Math.max(10, z.num * 0.85) }}
           >
             {as}
           </span>
@@ -82,26 +92,37 @@ export const Card = ({ card, as, size = "md", selected, glow, empty, onClick, la
     );
   }
   const t = tone(card);
+  const look = lookFor(card);
   return (
     <Tag
       {...common}
       className={`${frame} border-2 shadow-[0_2px_0_rgba(0,0,0,0.35)]`}
-      style={{ ...style, background: t.bg, borderColor: t.edge, color: t.ink }}
+      style={{ ...style, background: `radial-gradient(circle at 50% 55%, ${t.wash}, ${t.bg} 70%)`, borderColor: t.edge, color: t.ink }}
+      title={`${card} · ${LOOK_NAME[look]}`}
     >
-      {z.corner > 0 && (
-        <span className="absolute left-1 top-0.5 leading-none" style={{ fontSize: z.corner }}>
+      <span className="absolute left-1 top-0.5 leading-none" style={{ fontSize: z.num }}>
+        {card}
+      </span>
+      {size !== "xs" && (
+        <span className="absolute bottom-0.5 right-1 rotate-180 leading-none" style={{ fontSize: z.num * 0.8 }}>
           {card}
         </span>
       )}
-      <span style={{ fontSize: z.num, lineHeight: 1 }}>{card}</span>
+      <FrogArt look={look} size={z.frog} className={size === "xs" ? "mt-2" : "mt-1"} />
     </Tag>
   );
 };
 
-/** A discard pile: the top card in full, with the cards underneath peeking out above it. */
+/**
+ * A pile shown fanned out so every card in it can be read. `dir` picks which
+ * way it fans; the top card (last) is the one that can be played.
+ */
 export const Stack = ({
   pile,
   size = "md",
+  dir = "down",
+  max = 12,
+  peek,
   selected,
   glow,
   onClick,
@@ -109,22 +130,30 @@ export const Stack = ({
 }: {
   pile: number[];
   size?: CardSize;
+  dir?: "down" | "right" | "left";
+  max?: number;
+  peek?: number;
   selected?: boolean;
   glow?: boolean;
   onClick?: () => void;
   label?: string;
 }) => {
   const z = SIZES[size];
-  const peek = size === "sm" ? 0 : 15;
-  const shown = pile.slice(-5);
+  const step = peek ?? (dir === "down" ? Math.round(z.h * 0.24) : Math.round(z.w * 0.32));
+  const shown = pile.slice(-max);
   const hiddenCount = pile.length - shown.length;
   if (pile.length === 0) return <Card size={size} glow={glow} onClick={onClick} label={label} />;
+  const n = shown.length;
+  const w = dir === "down" ? z.w : z.w + step * (n - 1);
+  const h = dir === "down" ? z.h + step * (n - 1) : z.h;
   return (
-    <span className="relative inline-block shrink-0" style={{ width: z.w, height: z.h + peek * (shown.length - 1) }}>
+    <span className="relative inline-block shrink-0" style={{ width: w, height: h }}>
       {shown.map((card, i) => {
-        const isTop = i === shown.length - 1;
+        const isTop = i === n - 1;
+        const pos =
+          dir === "down" ? { top: i * step, left: 0 } : dir === "right" ? { left: i * step, top: 0 } : { right: i * step, top: 0 };
         return (
-          <span key={i} className="absolute left-0" style={{ top: i * peek, zIndex: i }}>
+          <span key={i} className="absolute" style={{ ...pos, zIndex: i }}>
             <Card
               card={card}
               size={size}
@@ -137,7 +166,7 @@ export const Stack = ({
         );
       })}
       {hiddenCount > 0 && (
-        <span className="absolute -right-1 -top-2 z-10 rounded-full bg-black/70 px-1.5 text-[10px] font-bold text-white">
+        <span className="absolute -right-1 -top-2 z-20 rounded-full bg-black/75 px-1.5 text-[10px] font-bold text-white">
           +{hiddenCount}
         </span>
       )}

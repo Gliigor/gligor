@@ -1,4 +1,4 @@
-import { Action, GameState, PILES, Source, WILD, fits, needs, top, tops } from "./engine";
+import { Action, GameState, PILES, Source, WILD, fits, needs, pickDiscard, top, tops } from "./engine";
 
 type Step = Source & { to: number };
 
@@ -98,20 +98,8 @@ export function botMove(s: GameState, id: string): Action {
 
   // 4. Discard: keep Pepes, stack equal numbers, otherwise keep piles in descending order.
   if (me.hand.length === 0) return { type: "pass" };
-  let pick = { i: 0, to: 0, score: -Infinity };
-  me.hand.forEach((card, i) => {
-    me.discards.forEach((pile, to) => {
-      const t = top(pile);
-      let score = card === WILD ? -100 : card / 10; // rather throw high cards, never a Pepe
-      if (t === undefined) score += 3;
-      else if (t === card) score += 5;
-      else if (t === card + 1) score += 4;
-      else if (t > card) score += 2 - (t - card) / 12;
-      else score -= (card - t) / 4; // buries a lower card we'd need first
-      if (score > pick.score) pick = { i, to, score };
-    });
-  });
-  return { type: "discard", i: pick.i, to: pick.to };
+  const d = pickDiscard(me.hand, me.discards);
+  return { type: "discard", i: d.i, to: d.to };
 }
 
 /** Always legal: used if a bot move is ever rejected. */
