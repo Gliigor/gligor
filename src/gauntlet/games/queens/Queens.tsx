@@ -41,6 +41,8 @@ export default function Queens({ seed, onComplete, onProgress, reducedMotion }: 
   });
 
   useGameKeys((e) => {
+    // Undo/Clear take Enter and Space themselves while focused; every other key goes back to the board.
+    if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement | null)?.closest?.(".gx-queens-tool")) return;
     const k = e.key.toLowerCase();
     let action: PlayAction | null = null;
     if (MOVES[e.key]) action = { type: "move", dr: MOVES[e.key][0], dc: MOVES[e.key][1] };
