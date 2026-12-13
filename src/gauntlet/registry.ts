@@ -32,7 +32,7 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   // slot: lightsout
 
-  // slot: pipes
+  pipes: () => import("./games/pipes"),
 
   // slot: memory-seq
 
