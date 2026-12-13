@@ -165,7 +165,7 @@ export default function Scene() {
     };
 
     let wheelLocked = false;
-    let wheelLast = { t: 0, abs: 0 };
+    let wheelLast = { t: 0, abs: 0, sign: 0 };
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return; // pinch-zoom
       const dy = e.deltaY;
@@ -178,9 +178,11 @@ export default function Scene() {
       const abs = Math.abs(d);
       const gap = now - wheelLast.t;
       const rising = abs > wheelLast.abs * 1.6 + 4;
-      wheelLast = { t: now, abs };
+      const sign = Math.sign(d);
+      const reversed = sign !== 0 && wheelLast.sign !== 0 && sign !== wheelLast.sign;
+      wheelLast = { t: now, abs, sign };
       if (wheelLocked) {
-        if (gap > MOMENTUM_GAP_MS || (rising && gap > 40)) wheelLocked = false;
+        if (gap > MOMENTUM_GAP_MS || reversed || (rising && gap > 40)) wheelLocked = false;
         else return;
       }
       nudge(d / WHEEL_PX_PER_SECTION);
