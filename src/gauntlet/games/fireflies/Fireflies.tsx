@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { GameProps } from "../../contract";
 import { useCompleteOnce, useGameKeys } from "../../kit";
 import {
-  CELLS,
   GAP_MS,
   LEAD_IN_MS,
   LIT_MS,
@@ -126,11 +125,13 @@ export default function Fireflies({ seed, onComplete, onProgress, reducedMotion 
       return true;
     }
     if (e.key === "Enter" || e.key === " ") {
+      if (e.repeat) return true;
       setKeyboard(true);
       tap(cursor);
       return true;
     }
     if (/^[1-9]$/.test(e.key)) {
+      if (e.repeat) return true;
       const cell = Number(e.key) - 1;
       setKeyboard(true);
       setCursor(cell);
@@ -194,7 +195,7 @@ export default function Fireflies({ seed, onComplete, onProgress, reducedMotion 
                   role="gridcell"
                   className="gx-fireflies-cell"
                   data-state={st}
-                  data-cursor={keyboard && cursor === i}
+                  data-cursor={keyboard && phase === "input" && cursor === i}
                   aria-disabled={phase !== "input"}
                   aria-label={`Firefly ${i + 1}, row ${rowOf(i) + 1} column ${colOf(i) + 1}${st === "lit" ? ", glowing" : st === "hint" ? ", the right one" : st === "bad" ? ", wrong" : ""}`}
                   onFocus={() => setCursor(i)}

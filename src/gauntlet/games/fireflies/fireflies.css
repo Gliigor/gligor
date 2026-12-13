@@ -49,6 +49,9 @@
   transform: rotate(45deg);
 }
 .gx-fireflies-miss[data-used="true"]::after { transform: rotate(-45deg); }
+@media (max-width: 349px) {
+  .gx-fireflies-label { display: none; }
+}
 
 .gx-fireflies-board {
   display: grid;
