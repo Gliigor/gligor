@@ -5,7 +5,7 @@ const game: GameModule = {
   meta: {
     id: "tango",
     title: "Tango",
-    howTo: "Fill with suns and moons: 3 of each per row and column, never 3 alike in a row. = means same, × means opposite.",
+    howTo: "3 suns and 3 moons in every row and column, never 3 alike in a row. = same, × opposite.",
     icon: "🌗",
     targetSeconds: 50,
   },

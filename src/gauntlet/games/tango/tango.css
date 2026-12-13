@@ -48,8 +48,8 @@
 .gx-tango-mark {
   position: absolute;
   z-index: 2;
-  width: 18px;
-  height: 18px;
+  width: clamp(15px, calc(var(--cell) * 0.36), 20px);
+  height: clamp(15px, calc(var(--cell) * 0.36), 20px);
   transform: translate(-50%, -50%);
   border-radius: 999px;
   background: rgb(var(--gx-surface));
@@ -57,7 +57,7 @@
   color: rgb(var(--gx-text));
   font-family: var(--gx-font-mono);
   font-weight: 700;
-  font-size: 13px;
+  font-size: clamp(11px, calc(var(--cell) * 0.26), 14px);
   line-height: 1;
   display: flex;
   align-items: center;
