@@ -32,7 +32,7 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   lightsout: () => import("./games/lightsout"),
 
-  // slot: pipes
+  pipes: () => import("./games/pipes"),
 
   fireflies: () => import("./games/fireflies"),
 
