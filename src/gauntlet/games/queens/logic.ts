@@ -316,3 +316,70 @@ export function isSolved(n: number, regions: number[], board: readonly CellState
 
 /** Tap cycle: empty -> X -> queen -> empty. */
 export const nextState = (s: CellState): CellState => (s === EMPTY ? MARK : s === MARK ? QUEEN : EMPTY);
+
+/** Everything the player changes during a round. Kept in a reducer so fast key presses never read stale state. */
+export interface PlayState {
+  board: CellState[];
+  history: CellState[][];
+  cursor: number;
+  won: boolean;
+  /** Whether the running drag already saved an undo step. */
+  dragSaved: boolean;
+}
+
+export type PlayAction =
+  | { type: "cycle"; i?: number }
+  | { type: "toggle"; to: typeof MARK | typeof QUEEN }
+  | { type: "erase" }
+  | { type: "move"; dr: number; dc: number }
+  | { type: "cursor"; i: number }
+  | { type: "paint"; cells: number[]; to: typeof EMPTY | typeof MARK; begin: boolean }
+  | { type: "undo" }
+  | { type: "clear" };
+
+const UNDO_LIMIT = 200;
+
+export const newPlay = (n: number): PlayState => ({ board: new Array(n * n).fill(EMPTY), history: [], cursor: 0, won: false, dragSaved: false });
+
+export function play(p: Puzzle, s: PlayState, a: PlayAction): PlayState {
+  const n = p.size;
+  if (a.type === "cursor") return a.i === s.cursor ? s : { ...s, cursor: a.i };
+  if (a.type === "move") {
+    const r = Math.min(n - 1, Math.max(0, Math.floor(s.cursor / n) + a.dr));
+    const c = Math.min(n - 1, Math.max(0, (s.cursor % n) + a.dc));
+    return { ...s, cursor: r * n + c };
+  }
+  if (s.won) return s;
+  const commit = (board: CellState[], cursor = s.cursor, saveUndo = true, dragSaved = s.dragSaved): PlayState => {
+    if (board.every((x, i) => x === s.board[i])) return cursor === s.cursor ? s : { ...s, cursor };
+    const history = saveUndo ? [...s.history.slice(1 - UNDO_LIMIT), s.board] : s.history;
+    return { board, history, cursor, won: isSolved(n, p.regions, board), dragSaved };
+  };
+  const withCell = (i: number, to: CellState) => {
+    const board = s.board.slice();
+    board[i] = to;
+    return board;
+  };
+  switch (a.type) {
+    case "cycle": {
+      const i = a.i ?? s.cursor;
+      return commit(withCell(i, nextState(s.board[i])), i);
+    }
+    case "toggle":
+      return commit(withCell(s.cursor, s.board[s.cursor] === a.to ? EMPTY : a.to));
+    case "erase":
+      return commit(withCell(s.cursor, EMPTY));
+    case "paint": {
+      const from = a.to === MARK ? EMPTY : MARK;
+      const board = s.board.map((x, i) => (x === from && a.cells.includes(i) ? a.to : x));
+      const saved = a.begin ? false : s.dragSaved;
+      const next = commit(board, s.cursor, !saved, true);
+      return next === s && a.begin ? { ...s, dragSaved: false } : next;
+    }
+    case "undo":
+      if (!s.history.length) return s;
+      return { ...s, board: s.history[s.history.length - 1], history: s.history.slice(0, -1) };
+    case "clear":
+      return commit(new Array(n * n).fill(EMPTY));
+  }
+}

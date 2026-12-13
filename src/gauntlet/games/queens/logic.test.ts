@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY, MARK, QUEEN, SIZE, type CellState, conflicts, countSolutions, isSolved, logicSolve, makePuzzle, nextState } from "./logic";
+import { EMPTY, MARK, QUEEN, SIZE, type CellState, type PlayAction, conflicts, countSolutions, isSolved, logicSolve, makePuzzle, newPlay, nextState, play } from "./logic";
 
 const seeds = Array.from({ length: 600 }, (_, i) => `${String.fromCharCode(65 + (i % 26))}Q${i}:${i % 9}:queens`);
 
@@ -98,5 +98,44 @@ describe("queens board rules", () => {
     const partial = board.slice();
     partial[solution[0]] = MARK;
     expect(isSolved(size, regs, partial)).toBe(false);
+  });
+});
+
+describe("queens play reducer", () => {
+  const p = makePuzzle("PLAY:1:queens");
+  const n = p.size;
+  const run = (actions: PlayAction[]) => actions.reduce((s, a) => play(p, s, a), newPlay(n));
+
+  it("applies fast key presses in order", () => {
+    const s = run([{ type: "toggle", to: QUEEN }, { type: "erase" }, { type: "toggle", to: QUEEN }, { type: "move", dr: 0, dc: 1 }, { type: "move", dr: 0, dc: 1 }, { type: "cycle" }]);
+    expect(s.board[0]).toBe(QUEEN);
+    expect(s.cursor).toBe(2);
+    expect(s.board[2]).toBe(MARK);
+    expect(run([{ type: "move", dr: -1, dc: -1 }]).cursor).toBe(0);
+  });
+
+  it("makes one drag a single undo step", () => {
+    let s = run([{ type: "cycle", i: 5 }]);
+    s = play(p, s, { type: "paint", cells: [0, 1], to: MARK, begin: true });
+    s = play(p, s, { type: "paint", cells: [2], to: MARK, begin: false });
+    s = play(p, s, { type: "paint", cells: [3], to: MARK, begin: false });
+    expect(s.board.slice(0, 6)).toEqual([MARK, MARK, MARK, MARK, EMPTY, MARK]);
+    s = play(p, s, { type: "undo" });
+    expect(s.board.slice(0, 6)).toEqual([EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, MARK]);
+    s = play(p, s, { type: "undo" });
+    expect(s.board.every((x) => x === EMPTY)).toBe(true);
+  });
+
+  it("drags only paint over matching cells, never over queens", () => {
+    let s = run([{ type: "toggle", to: QUEEN }]);
+    s = play(p, s, { type: "paint", cells: [0, 1], to: MARK, begin: true });
+    expect(s.board.slice(0, 2)).toEqual([QUEEN, MARK]);
+  });
+
+  it("wins on the solution and then ignores edits", () => {
+    const actions: PlayAction[] = p.solution.flatMap((c, r) => [{ type: "cycle", i: r * n + c } as PlayAction, { type: "cycle", i: r * n + c } as PlayAction]);
+    const s = run(actions);
+    expect(s.won).toBe(true);
+    expect(play(p, s, { type: "clear" })).toBe(s);
   });
 });

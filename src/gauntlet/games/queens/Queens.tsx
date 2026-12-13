@@ -1,23 +1,24 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useReducer, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Crown, Undo2, Eraser } from "lucide-react";
 import type { GameProps } from "../../contract";
 import { useCompleteOnce, useGameKeys } from "../../kit";
-import { EMPTY, MARK, QUEEN, type CellState, conflicts, isSolved, makePuzzle, nextState } from "./logic";
+import { EMPTY, MARK, QUEEN, type CellState, type PlayAction, conflicts, makePuzzle, newPlay, play } from "./logic";
 import "./queens.css";
 
-/** Region names for screen readers; colour and pattern live in queens.css (gx-queens-r0..6). */
+/** Region names for screen readers; colour and pattern live in queens.css (gx-queens-r0..7). */
 const REGION_NAMES = ["sand", "clay", "rose", "lilac", "sky", "teal", "moss", "slate"];
 const STATE_NAMES = ["empty", "crossed out", "queen"];
+const MOVES: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
 export default function Queens({ seed, onComplete, onProgress, reducedMotion }: GameProps) {
-  const { size: n, regions, solution } = useMemo(() => makePuzzle(seed), [seed]);
-  const [board, setBoard] = useState<CellState[]>(() => new Array(n * n).fill(EMPTY));
-  const [history, setHistory] = useState<CellState[][]>([]);
-  const [cursor, setCursor] = useState(0);
-  const [won, setWon] = useState(false);
+  const puzzle = useMemo(() => makePuzzle(seed), [seed]);
+  const { size: n, regions, solution } = puzzle;
+  const [state, dispatch] = useReducer((s: ReturnType<typeof newPlay>, a: PlayAction) => play(puzzle, s, a), n, newPlay);
+  const { board, cursor, won, history } = state;
   const complete = useCompleteOnce(onComplete);
   const cells = useRef<(HTMLButtonElement | null)[]>([]);
-  const drag = useRef<{ start: number; paint: CellState; moved: boolean } | null>(null);
+  const drag = useRef<{ start: number; to: typeof EMPTY | typeof MARK; moved: boolean } | null>(null);
+  const keyboardFocus = useRef(false);
 
   const clash = useMemo(() => conflicts(n, regions, board), [n, regions, board]);
   const queens = board.filter((s) => s === QUEEN).length;
@@ -29,57 +30,29 @@ export default function Queens({ seed, onComplete, onProgress, reducedMotion }: 
     progress.current?.(clash.size ? Math.max(0, right - 1) / n : right / n);
   }, [board, clash, n, solution]);
 
-  const commit = (next: CellState[], saveUndo = true) => {
-    if (won) return;
-    if (saveUndo) setHistory((h) => [...h.slice(-199), board]);
-    setBoard(next);
-    if (isSolved(n, regions, next)) {
-      setWon(true);
-      complete({ success: true }, reducedMotion ? 350 : 900);
-    }
-  };
+  useEffect(() => {
+    if (won) complete({ success: true }, reducedMotion ? 350 : 900);
+  }, [won, complete, reducedMotion]);
 
-  const setCell = (i: number, s: CellState) => {
-    if (board[i] === s) return;
-    const next = board.slice();
-    next[i] = s;
-    commit(next);
-  };
-
-  const undo = () => {
-    if (won || !history.length) return;
-    setBoard(history[history.length - 1]);
-    setHistory((h) => h.slice(0, -1));
-  };
-
-  const clear = () => {
-    if (board.some((s) => s !== EMPTY)) commit(new Array(n * n).fill(EMPTY));
-  };
-
-  const focusCell = (i: number) => {
-    setCursor(i);
-    cells.current[i]?.focus({ preventScroll: true });
-  };
+  useEffect(() => {
+    if (!keyboardFocus.current) return;
+    keyboardFocus.current = false;
+    cells.current[cursor]?.focus({ preventScroll: true });
+  });
 
   useGameKeys((e) => {
-    const r = Math.floor(cursor / n);
-    const c = cursor % n;
-    const move: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-    if (move[e.key]) {
-      const [dr, dc] = move[e.key];
-      focusCell(Math.min(n - 1, Math.max(0, r + dr)) * n + Math.min(n - 1, Math.max(0, c + dc)));
-      return true;
-    }
     const k = e.key.toLowerCase();
-    if (e.key === "Enter" || e.key === " ") {
-      focusCell(cursor);
-      setCell(cursor, nextState(board[cursor]));
-      return true;
-    }
-    if (k === "q") return setCell(cursor, board[cursor] === QUEEN ? EMPTY : QUEEN), true;
-    if (k === "x") return setCell(cursor, board[cursor] === MARK ? EMPTY : MARK), true;
-    if (e.key === "Backspace" || e.key === "Delete") return setCell(cursor, EMPTY), true;
-    if (k === "z" || k === "u") return undo(), true;
+    let action: PlayAction | null = null;
+    if (MOVES[e.key]) action = { type: "move", dr: MOVES[e.key][0], dc: MOVES[e.key][1] };
+    else if (e.key === "Enter" || e.key === " ") action = { type: "cycle" };
+    else if (k === "q") action = { type: "toggle", to: QUEEN };
+    else if (k === "x") action = { type: "toggle", to: MARK };
+    else if (e.key === "Backspace" || e.key === "Delete") action = { type: "erase" };
+    else if (k === "z" || k === "u") action = { type: "undo" };
+    if (!action) return;
+    keyboardFocus.current = true;
+    dispatch(action);
+    return true;
   }, !won);
 
   const cellAt = (x: number, y: number) => {
@@ -89,7 +62,7 @@ export default function Queens({ seed, onComplete, onProgress, reducedMotion }: 
 
   const onPointerDown = (e: ReactPointerEvent, i: number) => {
     if (won || e.button !== 0) return;
-    drag.current = { start: i, paint: board[i] === MARK ? EMPTY : MARK, moved: false };
+    drag.current = { start: i, to: board[i] === MARK ? EMPTY : MARK, moved: false };
   };
 
   const onPointerMove = (e: ReactPointerEvent) => {
@@ -97,33 +70,20 @@ export default function Queens({ seed, onComplete, onProgress, reducedMotion }: 
     if (!d) return;
     const i = cellAt(e.clientX, e.clientY);
     if (i < 0 || (i === d.start && !d.moved)) return;
-    const next = board.slice();
-    const paint = (j: number) => {
-      if (d.paint === MARK ? next[j] === EMPTY : next[j] === MARK) next[j] = d.paint;
-    };
-    const first = !d.moved;
-    if (first) {
-      d.moved = true;
-      paint(d.start);
-    }
-    paint(i);
-    if (next.some((s, j) => s !== board[j])) commit(next, first);
-    else if (first) setHistory((h) => [...h.slice(-199), board]);
-  };
-
-  const tap = (i: number) => {
-    setCursor(i);
-    setCell(i, nextState(board[i]));
+    const begin = !d.moved;
+    d.moved = true;
+    dispatch({ type: "paint", cells: begin ? [d.start, i] : [i], to: d.to, begin });
   };
 
   const endDrag = (e?: ReactPointerEvent) => {
     const d = drag.current;
     drag.current = null;
-    if (e && d && !d.moved && cellAt(e.clientX, e.clientY) === d.start) tap(d.start);
+    if (e && d && !d.moved && cellAt(e.clientX, e.clientY) === d.start) dispatch({ type: "cycle", i: d.start });
   };
 
+  /** Pointer taps are handled on pointerup (reliable on touch, and drags don't count as taps); detail 0 = keyboard or assistive tech. */
   const onClick = (e: ReactMouseEvent, i: number) => {
-    if (e.detail === 0) tap(i);
+    if (e.detail === 0) dispatch({ type: "cycle", i });
   };
 
   const edge = (i: number, j: number | null) => (j === null || regions[j] !== regions[i] ? "1" : "0");
@@ -140,7 +100,7 @@ export default function Queens({ seed, onComplete, onProgress, reducedMotion }: 
         onPointerCancel={() => endDrag()}
         onPointerLeave={() => endDrag()}
       >
-        {board.map((s, i) => {
+        {board.map((s: CellState, i) => {
           const r = Math.floor(i / n);
           const c = i % n;
           const bad = clash.has(i);
@@ -158,7 +118,7 @@ export default function Queens({ seed, onComplete, onProgress, reducedMotion }: 
               data-r={edge(i, c < n - 1 ? i + 1 : null)}
               aria-label={`Row ${r + 1}, column ${c + 1}, ${REGION_NAMES[regions[i]]} region, ${STATE_NAMES[s]}${bad ? ", clashes" : ""}`}
               onPointerDown={(e) => onPointerDown(e, i)}
-              onFocus={() => setCursor(i)}
+              onFocus={() => dispatch({ type: "cursor", i })}
               onClick={(e) => onClick(e, i)}
             >
               {s === QUEEN && <Crown className="gx-queens-crown" aria-hidden strokeWidth={2.2} />}
@@ -173,10 +133,10 @@ export default function Queens({ seed, onComplete, onProgress, reducedMotion }: 
       </p>
 
       <div className="flex gap-2">
-        <button type="button" className="gx-btn gx-btn-ghost gx-queens-tool" onClick={undo} disabled={won || !history.length}>
+        <button type="button" className="gx-btn gx-btn-ghost gx-queens-tool" onClick={() => dispatch({ type: "undo" })} disabled={won || !history.length}>
           <Undo2 size={16} aria-hidden /> Undo
         </button>
-        <button type="button" className="gx-btn gx-btn-ghost gx-queens-tool" onClick={clear} disabled={won || board.every((s) => s === EMPTY)}>
+        <button type="button" className="gx-btn gx-btn-ghost gx-queens-tool" onClick={() => dispatch({ type: "clear" })} disabled={won || board.every((s) => s === EMPTY)}>
           <Eraser size={16} aria-hidden /> Clear
         </button>
       </div>
