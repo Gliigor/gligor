@@ -1,0 +1,147 @@
+.gx-nonogram {
+  --cell: min(
+    34px,
+    calc((100vw - 58px) / (10 + 0.62 * var(--mr))),
+    calc((100dvh - 330px) / (10 + 0.72 * var(--mc)))
+  );
+  --clue: max(10px, calc(var(--cell) * 0.5));
+}
+
+.gx-nonogram-frame {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  gap: 3px;
+}
+
+.gx-nonogram-cols,
+.gx-nonogram-rows,
+.gx-nonogram-board {
+  display: grid;
+  gap: 1px;
+  padding: 2px;
+}
+.gx-nonogram-cols { min-height: calc(var(--mc) * var(--cell) * 0.72); }
+.gx-nonogram-rows { min-width: calc(var(--mr) * var(--cell) * 0.62); }
+
+.gx-nonogram-colclue,
+.gx-nonogram-rowclue {
+  display: flex;
+  align-items: center;
+  font-family: var(--gx-font-mono);
+  font-weight: 700;
+  font-size: var(--clue);
+  line-height: 1;
+  color: rgb(var(--gx-text));
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.gx-nonogram-colclue {
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: calc(var(--cell) * 0.16);
+  padding-bottom: 3px;
+}
+.gx-nonogram-rowclue {
+  justify-content: flex-end;
+  gap: calc(var(--cell) * 0.2);
+  padding: 0 4px 0 2px;
+  letter-spacing: -0.04em;
+}
+.gx-nonogram-colclue:nth-child(even),
+.gx-nonogram-rowclue:nth-child(even) { background: rgb(var(--gx-surface-2) / 0.35); }
+.gx-nonogram-colclue[data-done="true"],
+.gx-nonogram-rowclue[data-done="true"] { color: rgb(var(--gx-muted) / 0.45); }
+.gx-nonogram-colclue[data-hot="true"],
+.gx-nonogram-rowclue[data-hot="true"] { background: rgb(var(--gx-water) / 0.16); }
+
+.gx-nonogram-board {
+  background: rgb(var(--gx-line));
+  border-radius: 8px;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+.gx-nonogram-cell {
+  position: relative;
+  width: var(--cell);
+  height: var(--cell);
+  background: rgb(var(--gx-surface));
+  border-radius: 2px;
+  touch-action: none;
+  cursor: pointer;
+  transition: background-color 90ms;
+}
+[data-motion="reduce"] .gx-nonogram-cell { transition: none; }
+@media (hover: hover) {
+  .gx-nonogram-cell[data-mark="0"]:hover,
+  .gx-nonogram-cell[data-mark="2"]:hover { background: rgb(var(--gx-surface-2)); }
+}
+.gx-nonogram-cell[data-mark="1"] { background: rgb(var(--gx-text)); }
+.gx-nonogram-cell[data-mark="2"]::before,
+.gx-nonogram-cell[data-mark="2"]::after {
+  content: "";
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  top: calc(50% - 1px);
+  height: 2px;
+  border-radius: 1px;
+  background: rgb(var(--gx-muted) / 0.75);
+  transform: rotate(45deg);
+}
+.gx-nonogram-cell[data-mark="2"]::after { transform: rotate(-45deg); }
+.gx-nonogram-cell[data-cursor="true"] {
+  outline: 2px solid rgb(var(--gx-water));
+  outline-offset: -2px;
+  z-index: 1;
+}
+.gx-nonogram-cell:focus-visible { outline-offset: -2px; }
+
+.gx-nonogram[data-done="true"] .gx-nonogram-board { pointer-events: none; }
+.gx-nonogram[data-done="true"] .gx-nonogram-cell[data-mark="2"]::before,
+.gx-nonogram[data-done="true"] .gx-nonogram-cell[data-mark="2"]::after { opacity: 0; }
+.gx-nonogram-cell[data-tint="good"][data-mark="1"] { background: rgb(var(--gx-good)); }
+.gx-nonogram-cell[data-tint="accent"][data-mark="1"] { background: rgb(var(--gx-accent)); }
+.gx-nonogram-cell[data-tint="warn"][data-mark="1"] { background: rgb(var(--gx-warn)); }
+.gx-nonogram-cell[data-tint="bad"][data-mark="1"] { background: rgb(var(--gx-bad)); }
+.gx-nonogram-cell[data-tint="water"][data-mark="1"] { background: rgb(var(--gx-water)); }
+[data-motion="ok"] .gx-nonogram-cell[data-tint] { transition: background-color 500ms ease; }
+
+.gx-nonogram-modes {
+  display: inline-flex;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 12px;
+  border: 1px solid rgb(var(--gx-line));
+  background: rgb(var(--gx-bg) / 0.4);
+}
+.gx-nonogram-mode,
+.gx-nonogram-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-weight: 700;
+  font-size: 14px;
+  color: rgb(var(--gx-muted));
+  touch-action: manipulation;
+}
+.gx-nonogram-mode[aria-checked="true"] {
+  background: rgb(var(--gx-surface-2));
+  color: rgb(var(--gx-text));
+  box-shadow: inset 0 0 0 1px rgb(var(--gx-accent) / 0.6);
+}
+.gx-nonogram-tool {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgb(var(--gx-line));
+  background: rgb(var(--gx-surface-2) / 0.6);
+  color: rgb(var(--gx-text));
+}
+.gx-nonogram-tool:disabled,
+.gx-nonogram-mode:disabled { opacity: 0.45; }

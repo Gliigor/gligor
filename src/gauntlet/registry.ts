@@ -26,7 +26,7 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   tango: () => import("./games/tango"),
 
-  // slot: nonogram
+  nonogram: () => import("./games/nonogram"),
 
   // slot: slide
 
