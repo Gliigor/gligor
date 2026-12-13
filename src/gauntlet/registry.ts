@@ -34,7 +34,7 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   // slot: pipes
 
-  // slot: memory-seq
+  fireflies: () => import("./games/fireflies"),
 
   // slot: extra-1
 
