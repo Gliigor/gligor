@@ -150,6 +150,8 @@ export default function Nonogram({ seed, onComplete, onProgress, reducedMotion }
   };
 
   useGameKeys((e) => {
+    const control = e.target instanceof Element && e.target.closest("button, a, summary, [role='button']");
+    if (control && !board.current?.contains(control)) return;
     const k = e.key;
     if (k === "ArrowUp") return moveCursor(-1, 0), true;
     if (k === "ArrowDown") return moveCursor(1, 0), true;
