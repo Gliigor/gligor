@@ -7,7 +7,7 @@ import "./pipes.css";
 const directions = ["north", "east", "south", "west"];
 const walls = ["20 0", "40 20", "20 40", "0 20"];
 
-export default function Pipes({ seed, onComplete, onProgress }: GameProps) {
+export default function Pipes({ seed, onComplete, onProgress, reducedMotion }: GameProps) {
   const [puzzle] = useState(() => generatePuzzle(seed));
   const [board, setBoard] = useState(puzzle.board);
   const [cursor, setCursor] = useState(0);
@@ -43,7 +43,7 @@ export default function Pipes({ seed, onComplete, onProgress }: GameProps) {
     }
   });
 
-  return <div className="gx-pipes-wrap">
+  return <div className="gx-pipes-wrap" data-motion={!reducedMotion}>
     <div className="gx-pipes-key"><span><Droplet />Spring</span><b>{wet.size} / {board.length}</b><span><Waves />Pool</span></div>
     <div className="gx-pipes-board" role="group" aria-label="Aqueduct">
       {board.map((mask, i) => {
