@@ -30,7 +30,9 @@
 .gx-queens-cell[data-b="1"] { border-bottom-width: 1.5px; }
 .gx-queens-cell[data-l="1"] { border-left-width: 1.5px; }
 .gx-queens-cell[data-r="1"] { border-right-width: 1.5px; }
-.gx-queens-cell:hover { filter: brightness(1.08); }
+@media (hover: hover) {
+  .gx-queens-cell:hover { filter: brightness(1.08); }
+}
 .gx-queens-cell:focus-visible { z-index: 1; box-shadow: inset 0 0 0 3px rgb(var(--gx-water)), 0 0 0 2px rgb(var(--ink)); }
 
 /* Seven calm, distinct fills that stay readable on the dark card, each with its own faint pattern

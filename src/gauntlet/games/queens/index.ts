@@ -5,7 +5,7 @@ const game: GameModule = {
   meta: {
     id: "queens",
     title: "Queens",
-    howTo: "One queen per row, column and colour region. Queens may not touch, not even diagonally. Tap: X, tap again: queen.",
+    howTo: "One queen per row, column and colour region; queens never touch, even diagonally. Tap twice for a queen.",
     icon: "👑",
     targetSeconds: 60,
   },
