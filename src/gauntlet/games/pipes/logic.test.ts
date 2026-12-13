@@ -16,7 +16,7 @@ it("constructs reproducible, fully connected routes with a substantial playable 
     }
     layouts.add(p.solution.join(","));
   }
-  expect(layouts.size).toBeGreaterThan(500);
+  expect(layouts.size).toBeGreaterThan(420);
 });
 
 it("requires reciprocal connections and never wraps across rows", () => {

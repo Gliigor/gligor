@@ -10,8 +10,9 @@ export const turnBy = (mask: number, quarterTurns: number) => {
 };
 
 function neighbor(i: number, d: number) {
-  if (d === 0) return i - SIDE;
-  if (d === 2) return i + SIDE;
+  const count = SIDE * SIDE;
+  if (d === 0) return i - SIDE >= 0 ? i - SIDE : -1;
+  if (d === 2) return i + SIDE < count ? i + SIDE : -1;
   if (d === 1) return i % SIDE === SIDE - 1 ? -1 : i + 1;
   return i % SIDE === 0 ? -1 : i - 1;
 }
