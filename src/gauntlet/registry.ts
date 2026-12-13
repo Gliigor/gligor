@@ -16,7 +16,7 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   // slot: minesweeper
 
-  // slot: angle
+  angle: () => import("./games/angle"),
 
   // slot: pairs
 
