@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bird,
   Clover,
@@ -16,6 +16,7 @@ import {
   TreePine,
   Turtle,
   Waves,
+  type LucideIcon,
 } from "lucide-react";
 import type { GameProps } from "../../contract";
 import { useCompleteOnce, useGameKeys } from "../../kit";
@@ -37,7 +38,7 @@ import "./pairs.css";
 
 type Tone = "good" | "water" | "accent" | "warn" | "bad" | "text";
 
-const LOOK: Record<SymbolId, { Icon: ComponentType<{ size?: number | string; strokeWidth?: number }>; name: string; tone: Tone }> = {
+const LOOK: Record<SymbolId, { Icon: LucideIcon; name: string; tone: Tone }> = {
   pine: { Icon: TreePine, name: "Pine", tone: "good" },
   leaf: { Icon: Leaf, name: "Leaf", tone: "warn" },
   sprout: { Icon: Sprout, name: "Sprout", tone: "good" },
