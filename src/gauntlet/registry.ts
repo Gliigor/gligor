@@ -14,7 +14,7 @@ import type { GameModule } from "./contract";
 export const registry: Record<string, () => Promise<{ default: GameModule }>> = {
   wordle: () => import("./games/wordle"),
 
-  // slot: minesweeper
+  minesweeper: () => import("./games/minesweeper"),
 
   // slot: angle
 
