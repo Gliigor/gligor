@@ -28,7 +28,7 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   // slot: nonogram
 
-  // slot: slide
+  slide: () => import("./games/slide"),
 
   // slot: lightsout
 
