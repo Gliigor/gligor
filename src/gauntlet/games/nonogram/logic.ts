@@ -441,7 +441,10 @@ export function cluesOf(line: boolean[]): number[] {
   let run = 0;
   for (const f of line) {
     if (f) run++;
-    else if (run) out.push(run), (run = 0);
+    else if (run) {
+      out.push(run);
+      run = 0;
+    }
   }
   if (run) out.push(run);
   return out;
