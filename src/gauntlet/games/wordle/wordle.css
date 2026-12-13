@@ -27,6 +27,18 @@
   touch-action: manipulation;
   transition: transform 80ms, filter 120ms;
 }
+.gx-wordle {
+  --w-hit: 96 190 100;
+  --w-near: 242 140 40;
+  --w-miss: 70 78 76;
+}
+.gx-wordle .gx-wordle-hit,
+.gx-wordle .gx-wordle-near,
+.gx-wordle .gx-wordle-miss { border-width: 2px; }
+.gx-wordle .gx-wordle-hit { background: rgb(var(--w-hit)); border-color: rgb(var(--w-hit)); color: #06120f; }
+.gx-wordle .gx-wordle-near { background: rgb(var(--w-near)); border-color: rgb(var(--w-near)); color: #1a0d00; }
+.gx-wordle .gx-wordle-miss { background: rgb(var(--w-miss)); border-color: rgb(var(--w-miss)); color: rgb(var(--gx-text) / 0.55); }
+.gx-wordle .gx-wordle-key.gx-wordle-miss { background: rgb(var(--w-miss) / 0.55); border-color: rgb(var(--w-miss) / 0.55); color: rgb(var(--gx-text) / 0.4); }
 .gx-wordle-key:hover { filter: brightness(1.15); }
 .gx-wordle-key:active { transform: scale(0.94); }
 .gx-wordle-key:focus-visible { outline: 2px solid rgb(var(--gx-water)); outline-offset: 2px; }

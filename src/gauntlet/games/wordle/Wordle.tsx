@@ -8,9 +8,9 @@ import "./wordle.css";
 const ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
 
 const markClass: Record<Mark, string> = {
-  hit: "bg-gx-good text-gx-bg border-gx-good",
-  near: "bg-gx-accent text-gx-bg border-gx-accent",
-  miss: "bg-gx-surface-2 text-gx-muted border-gx-surface-2",
+  hit: "gx-wordle-hit",
+  near: "gx-wordle-near",
+  miss: "gx-wordle-miss",
 };
 
 export default function Wordle({ seed, onComplete, onProgress, reducedMotion }: GameProps) {
@@ -134,6 +134,8 @@ export default function Wordle({ seed, onComplete, onProgress, reducedMotion }: 
                 type="button"
                 key={ch}
                 className={`gx-wordle-key ${keys[ch] ? markClass[keys[ch]] : ""}`}
+                data-state={keys[ch] ?? "untried"}
+                aria-label={`${ch.toUpperCase()} ${keys[ch] === "hit" ? "correct" : keys[ch] === "near" ? "wrong spot" : keys[ch] === "miss" ? "not in word" : "untried"}`}
                 onClick={() => type(ch)}
               >
                 {ch}
