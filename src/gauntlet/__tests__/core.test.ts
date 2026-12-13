@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { createRng, hashString } from "../rng";
-import { MAX_ROUNDS, MIN_ROUNDS, RUN_BUDGET_SECONDS, buildPlan, roundSeed } from "../plan";
+import { buildPlan, roundSeed } from "../plan";
 import {
   RUN_COUNT,
   RunResult,
   cleanCode,
   codeOf,
+  ActiveRun,
+  clockOf,
   dailyCode,
+  dailyIndex,
+  dayOf,
   decodeResult,
+  isPlayableDay,
   encodeResult,
   formatTime,
   indexOf,
@@ -53,32 +58,47 @@ describe("plan", () => {
     expect(buildPlan("ABCD", games)).not.toEqual(buildPlan("WXYZ", games));
   });
 
-  it("uses every game once before repeating and never twice in a row", () => {
+  it("plays every game exactly once", () => {
     for (const code of ["ABCD", "QRST", "MNPQ", "KKKK"]) {
       const plan = buildPlan(code, games);
-      expect(new Set(plan.slice(0, games.length)).size).toBe(games.length);
-      for (let i = 1; i < plan.length; i++) expect(plan[i]).not.toBe(plan[i - 1]);
+      expect(plan).toHaveLength(games.length);
+      expect(new Set(plan)).toEqual(new Set(games.map((g) => g.id)));
     }
-  });
-
-  it("fits the 5-10 minute budget", () => {
-    const plan = buildPlan("ABCD", games);
-    const total = plan.reduce((a, id) => a + games.find((g) => g.id === id)!.targetSeconds, 0);
-    expect(plan.length).toBeGreaterThanOrEqual(MIN_ROUNDS);
-    expect(plan.length).toBeLessThanOrEqual(MAX_ROUNDS);
-    expect(total).toBeGreaterThanOrEqual(RUN_BUDGET_SECONDS);
-    expect(total).toBeLessThanOrEqual(600);
-  });
-
-  it("works with a single game", () => {
-    const plan = buildPlan("ABCD", [{ id: "wordle", targetSeconds: 60 }]);
-    expect(plan.length).toBe(6);
-    expect(new Set(plan)).toEqual(new Set(["wordle"]));
+    expect(buildPlan("ABCD", [{ id: "wordle", targetSeconds: 60 }])).toEqual(["wordle"]);
     expect(buildPlan("ABCD", [])).toEqual([]);
   });
 
   it("gives each round its own seed", () => {
     expect(roundSeed("ABCD", 0, "wordle")).not.toBe(roundSeed("ABCD", 1, "wordle"));
+  });
+});
+
+describe("daily", () => {
+  it("numbers days from the first daily and maps them back to dates", () => {
+    const today = new Date(2026, 11, 13, 9);
+    const i = dailyIndex(today);
+    expect(i).toBe(13);
+    expect(dayOf(i).getDate()).toBe(13);
+    expect(dayOf(i).getMonth()).toBe(11);
+    expect(dailyCode(today)).toBe(codeOf(13));
+  });
+
+  it("only opens days that have started", () => {
+    const today = new Date(2026, 11, 13, 9);
+    expect(isPlayableDay(codeOf(13), today)).toBe(true);
+    expect(isPlayableDay(codeOf(2), today)).toBe(true);
+    expect(isPlayableDay(codeOf(14), today)).toBe(false);
+  });
+
+  it("only counts time while a puzzle is being played", () => {
+    const run: ActiveRun = {
+      startedAt: 0,
+      roundStartedAt: 10_000,
+      splits: [{ id: "wordle", ms: 30_000, outcome: "solved", adj: -15_000 }],
+      stage: "break",
+    };
+    expect(clockOf(run, 99_000)).toBe(15_000);
+    expect(clockOf({ ...run, stage: "playing" }, 15_000)).toBe(20_000);
   });
 });
 
@@ -151,10 +171,10 @@ describe("race", () => {
   });
 
   it("points Today's run into the sequence, one step per day", () => {
-    expect(dailyCode(new Date(2026, 11, 12))).toBe("AAAA");
-    expect(dailyCode(new Date(2026, 11, 12, 23, 59))).toBe("AAAA");
-    expect(dailyCode(new Date(2026, 11, 13))).toBe("AAAB");
-    expect(dailyCode(new Date(2027, 0, 12))).toBe(codeOf(31));
+    expect(dailyCode(new Date(2026, 10, 30))).toBe("AAAA");
+    expect(dailyCode(new Date(2026, 10, 30, 23, 59))).toBe("AAAA");
+    expect(dailyCode(new Date(2026, 11, 1))).toBe("AAAB");
+    expect(dailyCode(new Date(2026, 11, 31))).toBe(codeOf(31));
     expect(dailyCode(new Date(2026, 0, 1))).toBe("AAAA");
   });
 });

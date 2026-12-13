@@ -13,7 +13,10 @@ import {
   Outcome,
   RunResult,
   cleanCode,
+  clockOf,
+  dayLabel,
   decodeResult,
+  isPlayableDay,
   encodeResult,
   formatTime,
   parsePlan,
@@ -21,6 +24,7 @@ import {
   indexOf,
   raceLink,
   runNumber,
+  dailyCode,
   storage,
   totalOf,
 } from "../race";
@@ -34,7 +38,8 @@ type Phase = "lobby" | "countdown" | "running" | "done";
 export default function RacePage() {
   const { code: rawCode = "" } = useParams();
   const code = cleanCode(rawCode);
-  if (code.length !== 4 || code !== rawCode) return <Navigate to={BASE_PATH} replace />;
+  // Only today's puzzle and earlier days can be played: no peeking ahead.
+  if (code.length !== 4 || code !== rawCode || !isPlayableDay(code)) return <Navigate to={BASE_PATH} replace />;
   return <Race key={code} code={code} />;
 }
 
@@ -125,7 +130,7 @@ function RaceReady({
       phase,
       round: run?.splits.length ?? (result ? plan.length : 0),
       total: plan.length,
-      clockMs: run ? Date.now() - run.startedAt + penaltyOf(run.splits) : result ? totalOf(result.splits) : 0,
+      clockMs: run ? clockOf(run) : result ? totalOf(result.splits) : 0,
       penaltyMs: run ? penaltyOf(run.splits) : 0,
       plan: planStr,
       result: result ? encodeResult(result) : undefined,
@@ -135,7 +140,7 @@ function RaceReady({
 
   const start = useCallback(() => {
     const now = Date.now();
-    const fresh: ActiveRun = { startedAt: now, roundStartedAt: now, splits: [] };
+    const fresh: ActiveRun = { startedAt: now, roundStartedAt: now, splits: [], stage: "playing" };
     storage.setCurrentIndex(indexOf(code));
     storage.setRun(fresh, code, plan);
     setRun(fresh);
@@ -166,6 +171,7 @@ function RaceReady({
     const next: ActiveRun = {
       ...run,
       roundStartedAt: now,
+      stage: "break",
       splits: [...run.splits, { id, ms: now - run.roundStartedAt, outcome, adj, ...(detail ? { detail } : {}) }],
     };
     progress.current = 0;
@@ -184,9 +190,17 @@ function RaceReady({
     }
   };
 
+  const onNextRound = () => {
+    if (!run) return;
+    const next: ActiveRun = { ...run, stage: "playing", roundStartedAt: Date.now() };
+    storage.setRun(next, code, plan);
+    setRun(next);
+    window.scrollTo({ top: 0 });
+  };
+
   const link = raceLink(code, plan);
   const share = async () => {
-    const text = `Race me in ${GAME_NAME}: run #${runNumber(code)} (${code}), ${plan.length} quick puzzles.`;
+    const text = `Race me in ${GAME_NAME} #${runNumber(code)} (${dayLabel(indexOf(code), { day: "numeric", month: "short" })}): ${plan.length} quick puzzles.`;
     if (navigator.share && matchMedia("(pointer: coarse)").matches) {
       try {
         await navigator.share({ title: GAME_NAME, text, url: link });
@@ -218,7 +232,7 @@ function RaceReady({
 
   if (phase === "done" && result)
     return (
-      <Frame right={liveBadge} title={`Run #${runNumber(code)} results`}>
+      <Frame right={liveBadge} title={`#${runNumber(code)} results`}>
         <div className="pt-1 sm:pt-4">
           <Results
             onReplay={() => {
@@ -256,11 +270,12 @@ function RaceReady({
             peers={samePlanPeers}
             reducedMotion={reducedMotion}
             onRoundEnd={onRoundEnd}
+            onNextRound={onNextRound}
             onProgress={(f) => (progress.current = f)}
           />
           <p className="mt-4 text-center text-xs text-gx-muted">
-            Clean solves take time off your clock (green), hints and misses add time (red). Skipping unlocks after{" "}
-            {SKIP_AFTER_MS / 1000}s and adds {SKIP_PENALTY_MS / 1000}s. The clock keeps running if you leave.
+            The clock only runs while you play and stops between games. Clean solves take time off (green); hints, slow solves
+            and misses add time (red). Skipping unlocks after {SKIP_AFTER_MS / 1000}s and adds {SKIP_PENALTY_MS / 1000}s.
           </p>
         </div>
       </Frame>
@@ -270,9 +285,10 @@ function RaceReady({
   const myBest = storage.best(code);
   const estimate = plan.reduce((a, id) => a + (modules[id]?.meta.targetSeconds ?? 45), 0) * 1000;
   const others = live.peers;
+  const isToday = code === dailyCode();
 
   return (
-    <Frame right={liveBadge} title={`Run #${runNumber(code)}`}>
+    <Frame right={liveBadge} title={`#${runNumber(code)}`}>
       <div className="flex flex-col gap-4 pt-4">
         {challenger && (
           <div className="gx-card border-gx-accent/50 px-5 py-4 text-center">
@@ -284,11 +300,14 @@ function RaceReady({
         )}
 
         <section className="gx-card px-5 py-6 text-center">
-          <p className="gx-eyebrow">Run #{runNumber(code).toLocaleString("en")}</p>
-          <p className="my-1 font-gx-mono text-5xl font-bold tracking-[0.3em] text-gx-accent">{code}</p>
-          {myBest && <p className="mb-1 text-sm text-gx-good">✓ Completed · best {formatTime(myBest.ms)}</p>}
-          <p className="text-sm text-gx-muted">
-            {plan.length} puzzles · about {Math.round(estimate / 60000)} min · Skip +90s
+          <p className="gx-eyebrow">{isToday ? "Today's puzzles" : "From the archive"}</p>
+          <p className="my-1 font-gx-display text-4xl italic text-gx-accent">
+            {GAME_NAME} #{runNumber(code).toLocaleString("en")}
+          </p>
+          <p className="text-sm text-gx-text">{dayLabel(indexOf(code))}</p>
+          {myBest && <p className="mt-1 text-sm text-gx-good">✓ Played · best {formatTime(myBest.ms)}</p>}
+          <p className="mt-1 text-sm text-gx-muted">
+            {plan.length} games · about {Math.round(estimate / 60000)} min of puzzling
           </p>
           <p className="mt-3 text-2xl tracking-[0.25em]" aria-label="Puzzles in this race">
             {icons.join("")}
@@ -361,15 +380,16 @@ function RaceReady({
               setPhase("countdown");
             }}
           >
-            {samePlanPeers.some((p) => p.phase === "lobby") ? "Start together" : "Start the run"}
+            {samePlanPeers.some((p) => p.phase === "lobby") ? "Start together" : "Start"}
           </button>
           <p className="mt-2 text-center text-xs text-gx-muted">
-            The clock starts after a 3-second countdown and doesn't pause. Results compare by total time incl. penalties.
+            Each game starts after a 3, 2, 1. The clock stops between games, and you see your time and bonus or penalty
+            before the next one.
           </p>
         </section>
 
         <button className="mx-auto text-sm text-gx-muted underline underline-offset-4" onClick={() => navigate(BASE_PATH)}>
-          All runs
+          Today & archive
         </button>
       </div>
     </Frame>

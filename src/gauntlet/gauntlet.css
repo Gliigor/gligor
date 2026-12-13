@@ -37,3 +37,12 @@
 @media (prefers-reduced-motion: reduce) {
   .gx-firefly-spin, .gx-seg-current, .gx-count, .gx-chip-in { animation: none; }
 }
+
+/* The break between two games */
+.gx-break { animation: gx-break-in 320ms ease-out both; }
+@keyframes gx-break-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.gx-adj-pop { animation: gx-adj-pop 600ms cubic-bezier(0.2, 1.5, 0.4, 1) 150ms both; }
+@keyframes gx-adj-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .gx-break, .gx-adj-pop { animation: none; }
+}
