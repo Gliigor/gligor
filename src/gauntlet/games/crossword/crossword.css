@@ -1,0 +1,67 @@
+.gx-crossword {
+  --cell: min(72px, calc((100vw - 64px) / 4.4), calc((100dvh - 470px) / 4.2));
+  --key-h: min(44px, 5.6dvh);
+}
+.gx-crossword-clue {
+  background: rgb(var(--gx-surface-2));
+  border: 1px solid rgb(var(--gx-line));
+  min-height: 2.6rem;
+  touch-action: manipulation;
+}
+.gx-crossword-grid {
+  display: grid;
+  grid-template-columns: repeat(4, var(--cell));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgb(var(--gx-line));
+}
+.gx-crossword-cell {
+  position: relative;
+  width: var(--cell);
+  height: var(--cell);
+  border-radius: 6px;
+  background: rgb(var(--gx-text) / 0.92);
+  color: #0b1f1a;
+  font-family: var(--gx-font-mono);
+  font-weight: 700;
+  font-size: calc(var(--cell) * 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+.gx-crossword-num {
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  font-size: calc(var(--cell) * 0.2);
+  line-height: 1;
+  color: #2d4a42;
+}
+.gx-crossword-cell[data-inclue="true"] { background: rgb(var(--gx-water) / 0.55); }
+.gx-crossword-cell[data-active="true"] { background: rgb(var(--gx-accent)); }
+.gx-crossword-cell[data-wrong="true"] { color: #b3261e; text-decoration: line-through 3px; }
+.gx-crossword-cell[data-shown="true"] { color: #2a5bb8; }
+.gx-crossword[data-done="true"] .gx-crossword-cell { background: rgb(var(--gx-good)); }
+.gx-crossword-cell:focus-visible { outline: 3px solid rgb(var(--gx-water)); outline-offset: 1px; }
+.gx-crossword-key {
+  flex: 1 1 0;
+  max-width: 40px;
+  min-width: 0;
+  height: var(--key-h);
+  border-radius: 7px;
+  border: 1px solid rgb(var(--gx-line));
+  background: rgb(var(--gx-surface-2));
+  color: rgb(var(--gx-text));
+  font-family: var(--gx-font-mono);
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+.gx-crossword-key:active { transform: scale(0.94); }
+.gx-crossword-wide { max-width: 60px; flex-grow: 1.5; }

@@ -1,0 +1,70 @@
+.gx-scramble-board {
+  position: relative;
+  width: min(360px, calc(100vw - 56px));
+  height: min(220px, calc(100dvh - 430px));
+  min-height: 150px;
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 50% 120%, rgb(var(--gx-water) / 0.18), transparent 60%),
+    radial-gradient(ellipse at 50% 0%, rgb(4 14 12), rgb(var(--gx-bg)));
+  border: 1px solid rgb(var(--gx-line));
+  overflow: hidden;
+}
+.gx-scramble-fly {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(0.6);
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--gx-font-mono);
+  font-weight: 800;
+  font-size: 26px;
+  text-transform: uppercase;
+  color: transparent;
+  opacity: 0;
+  transition: opacity 500ms ease, transform 500ms ease, color 300ms;
+}
+.gx-scramble-fly[data-on="true"] {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+  color: #2b1d00;
+  background: radial-gradient(circle, #fff6d0 0%, rgb(var(--gx-accent)) 45%, rgb(var(--gx-accent) / 0) 72%);
+  text-shadow: 0 0 6px #fff6d0;
+}
+[data-motion="reduce"] .gx-scramble-fly { transition: none; }
+.gx-scramble-dark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgb(var(--gx-muted));
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+.gx-scramble-input {
+  border-radius: 12px;
+  border: 1px solid rgb(var(--gx-line));
+  background: rgb(var(--gx-surface-2));
+  color: rgb(var(--gx-text));
+  font-family: var(--gx-font-mono);
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: 0.2em;
+  text-align: center;
+  padding: 8px 10px;
+  outline: none;
+}
+.gx-scramble-input:focus { border-color: rgb(var(--gx-accent)); }
+.gx-scramble-input::placeholder { letter-spacing: 0.02em; font-size: 14px; font-weight: 600; color: rgb(var(--gx-muted)); }
+.gx-scramble-shake { animation: gx-scramble-shake 380ms ease; }
+[data-motion="reduce"] .gx-scramble-shake { animation: none; }
+@keyframes gx-scramble-shake {
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}

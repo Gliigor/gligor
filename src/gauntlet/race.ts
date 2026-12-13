@@ -60,6 +60,8 @@ export interface Split {
   ms: number;
   outcome: Outcome;
   detail?: string;
+  /** Time bonus (negative) or penalty (positive) for this round, in ms. */
+  adj?: number;
 }
 
 export interface RunResult {
@@ -70,9 +72,15 @@ export interface RunResult {
   finishedAt: number;
 }
 
-export const penaltyOf = (splits: Split[]) => splits.filter((s) => s.outcome !== "solved").length * PENALTY_MS;
+/** A round's bonus (negative) or penalty (positive). Results from before bonuses existed used a flat minute. */
+export const adjOf = (s: Split) => (typeof s.adj === "number" ? s.adj : s.outcome === "solved" ? 0 : PENALTY_MS);
+/** Sum of all bonuses and penalties; negative when the bonuses win. */
+export const penaltyOf = (splits: Split[]) => splits.reduce((a, s) => a + adjOf(s), 0);
 export const rawOf = (splits: Split[]) => splits.reduce((a, s) => a + s.ms, 0);
-export const totalOf = (splits: Split[]) => rawOf(splits) + penaltyOf(splits);
+export const totalOf = (splits: Split[]) => Math.max(0, rawOf(splits) + penaltyOf(splits));
+
+/** "-0:15" / "+1:30" for a bonus or penalty. */
+export const formatAdj = (ms: number) => `${ms < 0 ? "−" : "+"}${formatTime(Math.abs(ms), false)}`;
 
 // ------------------------------------------------------------ links
 
@@ -85,11 +93,11 @@ const CHAR_OUTCOME: Record<string, Outcome> = { s: "solved", f: "failed", k: "sk
 /** Compact, URL-safe form of a finished run, for "beat my time" links. */
 export function encodeResult(r: RunResult): string {
   const body = {
-    v: 1,
+    v: 2,
     n: r.name.slice(0, 16),
     c: r.code,
     g: r.plan.join("."),
-    s: r.splits.map((s) => `${Math.round(s.ms / 100)}${OUTCOME_CHAR[s.outcome]}`).join(""),
+    s: r.splits.map((s) => `${Math.round(s.ms / 100)}${OUTCOME_CHAR[s.outcome]}${Math.round(adjOf(s) / 1000)}`).join(","),
     f: Math.round(r.finishedAt / 1000),
   };
   return b64url(JSON.stringify(body));
@@ -99,16 +107,22 @@ export function decodeResult(raw: string | null | undefined): RunResult | null {
   if (!raw) return null;
   try {
     const b = JSON.parse(unb64url(raw));
-    if (b?.v !== 1 || typeof b.n !== "string" || typeof b.c !== "string" || typeof b.g !== "string" || typeof b.s !== "string")
+    if ((b?.v !== 1 && b?.v !== 2) || typeof b.n !== "string" || typeof b.c !== "string" || typeof b.g !== "string" || typeof b.s !== "string")
       return null;
     const plan = b.g.split(".").filter(Boolean);
-    const parts = b.s.match(/\d+[sfk]/g) ?? [];
-    if (!isCode(b.c) || parts.length !== plan.length) return null;
-    const splits = parts.map((p: string, i: number) => ({
-      id: plan[i],
-      ms: Number(p.slice(0, -1)) * 100,
-      outcome: CHAR_OUTCOME[p.slice(-1)],
-    }));
+    let splits: Split[];
+    if (b.v === 1) {
+      const parts: string[] = b.s.match(/\d+[sfk]/g) ?? [];
+      splits = parts.map((p, i) => ({ id: plan[i], ms: Number(p.slice(0, -1)) * 100, outcome: CHAR_OUTCOME[p.slice(-1)] }));
+    } else {
+      const parts: string[] = b.s.split(",");
+      if (!parts.every((p) => /^\d+[sfk]-?\d+$/.test(p))) return null;
+      splits = parts.map((p, i) => {
+        const [, ms, o, adj] = p.match(/^(\d+)([sfk])(-?\d+)$/)!;
+        return { id: plan[i], ms: Number(ms) * 100, outcome: CHAR_OUTCOME[o], adj: Number(adj) * 1000 };
+      });
+    }
+    if (!isCode(b.c) || splits.length !== plan.length) return null;
     return { name: b.n.slice(0, 16) || "Friend", code: b.c, plan, splits, finishedAt: Number(b.f) * 1000 || 0 };
   } catch {
     return null;
@@ -143,11 +157,14 @@ export function formatTime(ms: number, tenths = true): string {
 
 export const OUTCOME_EMOJI: Record<Outcome, string> = { solved: "🟩", failed: "🟥", skipped: "⬛" };
 
+/** Green for a solve with a bonus, yellow for a solve that still cost time, red/black for misses and skips. */
+export const splitEmoji = (s: Split) => (s.outcome === "solved" && adjOf(s) > 0 ? "🟨" : OUTCOME_EMOJI[s.outcome]);
+
 export function shareText(r: RunResult, link: string): string {
-  const pen = penaltyOf(r.splits);
+  const adj = penaltyOf(r.splits);
   return [
-    `${GAME_NAME} #${runNumber(r.code)} (${r.code}) · ${formatTime(totalOf(r.splits))}${pen ? ` (incl. +${pen / 60000}:00 penalty)` : ""}`,
-    r.splits.map((s) => OUTCOME_EMOJI[s.outcome]).join(""),
+    `${GAME_NAME} #${runNumber(r.code)} (${r.code}) · ${formatTime(totalOf(r.splits))}${adj ? ` (incl. ${formatAdj(adj)} ${adj < 0 ? "bonus" : "penalty"})` : ""}`,
+    r.splits.map(splitEmoji).join(""),
     `Beat me: ${link}`,
   ].join("\n");
 }

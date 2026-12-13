@@ -71,7 +71,7 @@ export default function GauntletHome() {
             <Puzzle size={14} className="text-gx-water" aria-hidden /> {list.length || "…"} puzzle type{list.length === 1 ? "" : "s"}
           </li>
           <li className="inline-flex items-center gap-1.5 rounded-full border border-gx-line bg-gx-bg/50 px-3 py-1">
-            <SkipForward size={14} className="text-gx-bad" aria-hidden /> Skip = +60s
+            <SkipForward size={14} className="text-gx-bad" aria-hidden /> Skip = +90s
           </li>
         </ul>
       </section>
@@ -208,7 +208,10 @@ export default function GauntletHome() {
         <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-gx-muted">
           <li>Every 4-letter code is one run: AAAA is run #1, AAAB run #2, and so on up to ZZZZ.</li>
           <li>The same code gives everyone the same puzzles in the same order, so you can race a friend now or later.</li>
-          <li>Each puzzle you skip or miss adds a minute. Lowest total time wins; your best per run is remembered here.</li>
+          <li>
+            Clean solves take seconds off your clock; hints, slow solves and misses add some. Skipping unlocks after 45s and
+            adds 90s. Lowest total time wins; your best per run is remembered here.
+          </li>
           <li>Today's run moves one step along the sequence every day.</li>
         </ol>
       </section>
@@ -233,7 +236,7 @@ export default function GauntletHome() {
             </li>
           ))}
           <li className="rounded-[var(--gx-radius)] border border-dashed border-gx-line px-4 py-3 text-sm text-gx-muted">
-            More puzzles are on their way: Minesweeper, Angle, Pairs, Mini Sudoku…
+            More puzzles are on their way…
           </li>
         </ul>
       </section>

@@ -43,7 +43,7 @@ export default function Nonogram({ seed, onComplete, onProgress, reducedMotion }
     if (!done && isSolved(marks, puzzle)) {
       setDone(true);
       stroke.current = null;
-      complete({ success: true, detail: `The picture was a ${puzzle.name.toLowerCase()}` }, reducedMotion ? 600 : 1200);
+      complete({ success: true, detail: `The picture was a ${puzzle.name.toLowerCase()}`, adjustSeconds: -30 }, reducedMotion ? 600 : 1200);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marks]);

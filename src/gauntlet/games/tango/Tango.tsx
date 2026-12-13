@@ -47,7 +47,7 @@ export default function Tango({ seed, onComplete, onProgress, reducedMotion }: G
     onProgress?.(toFill ? right / toFill : 1);
     if (!done && isSolved(grid, puzzle)) {
       setDone(true);
-      complete({ success: true }, reducedMotion ? 150 : 700);
+      complete({ success: true, adjustSeconds: -10 }, reducedMotion ? 150 : 700);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grid]);

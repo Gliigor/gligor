@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-
 import { Copy, Flag, Share2, Users, Wifi, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
-import { PENALTY_MS } from "../contract";
+import { SKIP_AFTER_MS, SKIP_PENALTY_MS } from "../contract";
 import { buildPlan } from "../plan";
 import { registeredIds } from "../registry";
 import { useGames } from "../useGames";
@@ -159,14 +159,14 @@ function RaceReady({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [samePlanPeers.map((p) => p.result ?? "").join("|")]);
 
-  const onRoundEnd = (outcome: Outcome, detail?: string) => {
+  const onRoundEnd = (outcome: Outcome, detail: string | undefined, adj: number) => {
     if (!run) return;
     const now = Date.now();
     const id = plan[run.splits.length];
     const next: ActiveRun = {
       ...run,
       roundStartedAt: now,
-      splits: [...run.splits, { id, ms: now - run.roundStartedAt, outcome, ...(detail ? { detail } : {}) }],
+      splits: [...run.splits, { id, ms: now - run.roundStartedAt, outcome, adj, ...(detail ? { detail } : {}) }],
     };
     progress.current = 0;
     if (next.splits.length >= plan.length) {
@@ -259,7 +259,8 @@ function RaceReady({
             onProgress={(f) => (progress.current = f)}
           />
           <p className="mt-4 text-center text-xs text-gx-muted">
-            Skipping or missing a puzzle adds {PENALTY_MS / 1000}s. The clock keeps running if you leave.
+            Clean solves take time off your clock (green), hints and misses add time (red). Skipping unlocks after{" "}
+            {SKIP_AFTER_MS / 1000}s and adds {SKIP_PENALTY_MS / 1000}s. The clock keeps running if you leave.
           </p>
         </div>
       </Frame>
@@ -287,7 +288,7 @@ function RaceReady({
           <p className="my-1 font-gx-mono text-5xl font-bold tracking-[0.3em] text-gx-accent">{code}</p>
           {myBest && <p className="mb-1 text-sm text-gx-good">✓ Completed · best {formatTime(myBest.ms)}</p>}
           <p className="text-sm text-gx-muted">
-            {plan.length} puzzles · about {Math.round(estimate / 60000)} min · Skip +60s
+            {plan.length} puzzles · about {Math.round(estimate / 60000)} min · Skip +90s
           </p>
           <p className="mt-3 text-2xl tracking-[0.25em]" aria-label="Puzzles in this race">
             {icons.join("")}

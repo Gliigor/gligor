@@ -31,7 +31,7 @@ export default function Queens({ seed, onComplete, onProgress, reducedMotion }: 
   }, [board, clash, n, solution]);
 
   useEffect(() => {
-    if (won) complete({ success: true }, reducedMotion ? 350 : 900);
+    if (won) complete({ success: true, adjustSeconds: -5 }, reducedMotion ? 350 : 900);
   }, [won, complete, reducedMotion]);
 
   useEffect(() => {

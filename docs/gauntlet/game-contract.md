@@ -58,7 +58,7 @@ export default game;
 Rules the shell relies on:
 
 - **Determinism.** All puzzle content comes from `seed`. Use `createRng(seed)` from `src/gauntlet/kit` (`next`, `int`, `range`, `pick`, `shuffle`, `chance`). Never `Math.random()` or `Date` for anything the player sees. Prefix your own sub-seeds (`createRng(\`minesweeper:\${seed}\`)`) so games don't share streams. If generation can fail (e.g. unique-solution sudoku), retry with a derived seed (`\`\${seed}:\${attempt}\``) so it stays deterministic.
-- **Completion.** Call `onComplete` once. `success: false` when the player loses (mine hit, out of tries); the shell counts that like a skip (+60s). Wrap it with `useCompleteOnce(onComplete)` from the kit; pass a delay (`complete(result, 700)`) to show a short win/lose reveal, max ~1.5s. Decide yourself whether a mistake ends the round or lets the player continue (e.g. Minesweeper: a mine ends it with `success:false`).
+- **Completion.** Call `onComplete` once. `success: false` when the player loses (mine hit, out of tries); the shell adds 60s unless you say otherwise. Report bonuses and hint costs with `adjustSeconds` (negative = time off for a clean solve, positive = penalty), e.g. `complete({ success: true, adjustSeconds: hints ? hints * 30 : -10 })`. Wrap it with `useCompleteOnce(onComplete)` from the kit; pass a delay (`complete(result, 700)`) to show a short win/lose reveal, max ~1.5s. Decide yourself whether a mistake ends the round or lets the player continue (e.g. Minesweeper: a mine ends it with `success:false`).
 - **No timers of your own for scoring.** The shell times every round. You may show an internal countdown only if it's part of the game mechanic (avoid it).
 - **The component is remounted for every round** (new `key`). Keep all state inside it; no module-level mutable state.
 - **No sound-based mechanics.** Everything must be fully playable muted; audio is optional flavour at most (and off by default).
@@ -140,7 +140,7 @@ To try it in a run: open `/#/pepetle`, start a race; with few games registered t
 ## 7. Good to know
 
 - Runs are numbered: the 4-letter code is a run index (AAAA = run #1, AAAB = #2 … ZZZZ), and each code seeds its own run; Today's run is a pointer into that sequence.
-- Penalty: a skipped or failed round adds 60s (`PENALTY_MS`). The run targets ~6 minutes of puzzles (`RUN_BUDGET_SECONDS = 360`, 5-12 rounds), picks every registered game once before repeating, and never repeats a game back to back.
+- Scoring: each round's `adjustSeconds` is added to the clock (bonuses are negative). A failed round without one adds 60s (`FAIL_PENALTY_S`); skipping unlocks after 45s (`SKIP_AFTER_MS`) and adds 90s (`SKIP_PENALTY_MS`). The run targets ~6 minutes of puzzles (`RUN_BUDGET_SECONDS = 360`, 5-12 rounds), picks every registered game once before repeating, and never repeats a game back to back.
 - Race links pin the exact puzzle list (`?g=wordle.minesweeper…`), so adding a game never changes an existing race. A friend on an older cached build gets a "reload" prompt if a race uses a game they don't have.
 - Live racing (optional, best effort) runs over the existing free games relay; games don't need to do anything for it except optionally calling `onProgress`.
 - Round seeds look like `<CODE>:<roundIndex>:<id>`. Treat them as opaque strings.

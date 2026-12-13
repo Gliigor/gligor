@@ -10,7 +10,7 @@ export function Clock({ startedAt, penaltyMs, className = "" }: { startedAt: num
   }, []);
   return (
     <span className={`font-gx-mono tabular-nums ${className}`} aria-label="Race time" role="timer">
-      {formatTime(Math.max(0, now - startedAt) + penaltyMs)}
+      {formatTime(Math.max(0, Math.max(0, now - startedAt) + penaltyMs))}
     </span>
   );
 }

@@ -47,8 +47,12 @@ export default function Minesweeper({ seed, onComplete, onProgress, reducedMotio
     if (next === play) return;
     setPlay(next);
     onProgress?.(progress(puzzle, next));
-    if (next.status === "won") complete({ success: true }, reducedMotion ? 150 : 700);
-    else if (next.status === "lost") complete({ success: false, detail: "Stepped on a mine" }, reducedMotion ? 500 : 1300);
+    if (next.status === "won") complete({ success: true, adjustSeconds: -15 }, reducedMotion ? 150 : 700);
+    else if (next.status === "lost") {
+      // The further you got, the smaller the penalty for the mine.
+      const cleared = progress(puzzle, next);
+      complete({ success: false, detail: `Stepped on a mine at ${Math.round(cleared * 100)}% cleared`, adjustSeconds: Math.round(60 * (1 - cleared)) }, reducedMotion ? 500 : 1300);
+    }
   };
 
   const press = (i: number, flag: boolean) => {

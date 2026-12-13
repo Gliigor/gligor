@@ -1,15 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { SkipForward } from "lucide-react";
 import type { GameModule, GameResult } from "../contract";
-import { PENALTY_MS } from "../contract";
+import { SKIP_AFTER_MS, SKIP_PENALTY_MS, adjustOf } from "../contract";
 import { roundSeed } from "../plan";
-import { ActiveRun, Outcome, Split, formatTime, penaltyOf } from "../race";
+import { ActiveRun, Outcome, Split, adjOf, formatAdj, formatTime, penaltyOf } from "../race";
 import type { Peer } from "../live";
 import { Clock } from "../ui/Clock";
 import { Progress } from "../ui/Progress";
 import { GameErrorBoundary } from "../ui/GameErrorBoundary";
 
-const OUTCOME_LABEL: Record<Outcome, string> = { solved: "Solved", failed: "Missed · +1:00", skipped: "Skipped · +1:00" };
+const OUTCOME_LABEL: Record<Outcome, string> = { solved: "Solved", failed: "Missed", skipped: "Skipped" };
+
+/** Seconds until skipping unlocks this round (0 once it's open). */
+function useSkipWait(roundStartedAt: number) {
+  const [now, setNow] = useState(Date.now());
+  const left = Math.max(0, Math.ceil((roundStartedAt + SKIP_AFTER_MS - now) / 1000));
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = setTimeout(() => setNow(Date.now()), 250);
+    return () => clearTimeout(t);
+  }, [left, now]);
+  return left;
+}
 
 export function RunView({
   code,
@@ -27,7 +39,7 @@ export function RunView({
   run: ActiveRun;
   peers: Peer[];
   reducedMotion: boolean;
-  onRoundEnd: (outcome: Outcome, detail?: string) => void;
+  onRoundEnd: (outcome: Outcome, detail: string | undefined, adj: number) => void;
   onProgress?: (f: number) => void;
 }) {
   const index = run.splits.length;
@@ -47,12 +59,13 @@ export function RunView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
-  const end = (outcome: Outcome, detail?: string) => {
+  const end = (outcome: Outcome, detail: string | undefined, adj: number) => {
     if (ended.current === index) return;
     ended.current = index;
-    onRoundEnd(outcome, detail);
+    onRoundEnd(outcome, detail, adj);
   };
-  const complete = (r: GameResult) => end(r.success ? "solved" : "failed", r.detail);
+  const complete = (r: GameResult) => end(r.success ? "solved" : "failed", r.detail, adjustOf(r));
+  const skipWait = useSkipWait(run.roundStartedAt);
 
   const penalty = penaltyOf(run.splits);
   const racing = peers.filter((p) => p.phase === "running" || p.phase === "done");
@@ -69,16 +82,28 @@ export function RunView({
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 text-sm text-gx-muted">
             <span className="font-gx-mono text-gx-text">{index + 1}</span>/{plan.length}
-            {penalty > 0 && <span className="ml-2 text-gx-bad">+{formatTime(penalty, false)}</span>}
+            {penalty !== 0 && (
+              <span className={`ml-2 ${penalty < 0 ? "text-gx-good" : "text-gx-bad"}`}>{formatAdj(penalty)}</span>
+            )}
           </div>
           <Clock startedAt={run.startedAt} penaltyMs={penalty} className="text-2xl font-bold text-gx-text" />
           <button
             type="button"
             className="gx-btn gx-btn-ghost !px-3 !py-2 text-sm"
-            onClick={() => end("skipped")}
-            aria-label={`Skip this puzzle, adds ${PENALTY_MS / 1000} seconds`}
+            onClick={() => end("skipped", undefined, SKIP_PENALTY_MS)}
+            disabled={skipWait > 0}
+            aria-label={
+              skipWait > 0 ? `Skipping unlocks in ${skipWait} seconds` : `Skip this puzzle, adds ${SKIP_PENALTY_MS / 1000} seconds`
+            }
           >
-            <SkipForward size={16} aria-hidden /> Skip <span className="text-gx-bad">+60s</span>
+            <SkipForward size={16} aria-hidden />{" "}
+            {skipWait > 0 ? (
+              <span className="font-gx-mono tabular-nums">Skip in {skipWait}s</span>
+            ) : (
+              <>
+                Skip <span className="text-gx-bad">+{SKIP_PENALTY_MS / 1000}s</span>
+              </>
+            )}
           </button>
         </div>
         {racing.length > 0 && (
@@ -109,6 +134,7 @@ export function RunView({
             role="status"
           >
             {OUTCOME_LABEL[flash.outcome]} · {formatTime(flash.ms)}
+            {adjOf(flash) !== 0 && ` · ${formatAdj(adjOf(flash))}`}
           </div>
         )}
         {mod ? (
@@ -122,7 +148,7 @@ export function RunView({
               </h2>
               <p className="mt-0.5 text-xs text-gx-muted sm:text-sm">{mod.meta.howTo}</p>
             </header>
-            <GameErrorBoundary key={index} onCrash={() => end("skipped", "Puzzle crashed")}>
+            <GameErrorBoundary key={index} onCrash={() => end("skipped", "Puzzle crashed", 0)}>
               <mod.Component
                 key={`${code}:${index}`}
                 seed={roundSeed(code, index, id)}

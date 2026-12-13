@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { GameResult } from "./contract";
 
 export { createRng } from "./rng";
 export type { Rng } from "./rng";
@@ -31,13 +32,13 @@ export function useGameKeys(handler: (e: KeyboardEvent) => boolean | void, activ
 }
 
 /** Wraps onComplete so a game can't report twice (e.g. a double tap on the last move). */
-export function useCompleteOnce(onComplete: (r: { success: boolean; detail?: string }) => void) {
+export function useCompleteOnce(onComplete: (r: GameResult) => void) {
   const done = useRef(false);
   const cb = useRef(onComplete);
   cb.current = onComplete;
   const timer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(timer.current), []);
-  return (result: { success: boolean; detail?: string }, delayMs = 0) => {
+  return (result: GameResult, delayMs = 0) => {
     if (done.current) return;
     done.current = true;
     if (delayMs > 0) timer.current = setTimeout(() => cb.current(result), delayMs);

@@ -27,7 +27,7 @@ export default function Sudoku6({ seed, onComplete, onProgress, reducedMotion }:
     onProgress?.(totalEmpty ? good / totalEmpty : 1);
     if (!done && isSolved(grid)) {
       setDone(true);
-      complete({ success: true }, reducedMotion ? 150 : 600);
+      complete({ success: true, adjustSeconds: -15 }, reducedMotion ? 150 : 600);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grid]);
