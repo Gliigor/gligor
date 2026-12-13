@@ -6,7 +6,12 @@ import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft, Bot, Copy, Share2, Users, X } from "lucide-react";
 import { FrogHead } from "@/pepudo/Die";
+import ForestBackdrop from "@/forest/ForestBackdrop";
+import Fireflies from "@/forest/Fireflies";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { BaseState, Controller, GameDef, useGuestGame, useHostGame } from "./net";
+import "@/styles/forest-theme.css";
+import "./frog-games.css";
 
 export interface GameMeta {
   /** Display name, e.g. "Pepudo". */
@@ -17,6 +22,14 @@ export interface GameMeta {
   /** CSS background for the page. */
   background: string;
   rules: ReactNode;
+  /** Use the gligor.xyz forest look: night forest behind, fireflies, gold type. */
+  forest?: boolean;
+  /** Let the table (not the home screen or lobby) use the full page width. */
+  wide?: boolean;
+  /** Replaces the frog head next to the title. */
+  logo?: ReactNode;
+  /** Extra buttons for the top bar, e.g. sound settings. */
+  toolbar?: ReactNode;
 }
 
 type Mode = { kind: "home" } | { kind: "host"; online: boolean } | { kind: "guest"; code: string };
@@ -40,21 +53,58 @@ const saveName = (n: string) => {
 export const btn =
   "rounded-xl px-4 py-3 font-bold tracking-wide transition active:scale-[0.97] disabled:opacity-40 disabled:active:scale-100";
 
-export const Felt = ({ children, background }: { children: ReactNode; background: string }) => (
+const ForestLayer = () => {
+  const still = useReducedMotion();
+  return (
+    <>
+      <ForestBackdrop variant="calm" />
+      <div aria-hidden className="pointer-events-none fixed inset-0 z-0">
+        <Fireflies getCamera={() => 0} depth={0} still={still} />
+      </div>
+    </>
+  );
+};
+
+export const Felt = ({
+  children,
+  background,
+  forest = false,
+  wide = false,
+}: {
+  children: ReactNode;
+  background: string;
+  forest?: boolean;
+  wide?: boolean;
+}) => (
   <div
-    className="min-h-screen px-4 py-5 pb-16 text-[#eef3e6]"
-    style={{ background, fontFamily: "'Exo 2', sans-serif" }}
+    className={`relative min-h-screen px-3 py-4 pb-24 text-[#eef3e6] sm:px-4 sm:py-5 ${forest ? "gx frog-forest" : ""}`}
+    style={{ background, fontFamily: forest ? undefined : "'Exo 2', sans-serif" }}
   >
-    <div className="mx-auto w-full max-w-md">{children}</div>
+    {forest && <ForestLayer />}
+    <div className={`relative z-10 mx-auto w-full ${wide ? "max-w-6xl" : "max-w-md"}`}>{children}</div>
   </div>
 );
 
-export const Title = ({ name, small = false }: { name: string; small?: boolean }) => (
+export const Title = ({
+  name,
+  small = false,
+  logo,
+  forest = false,
+}: {
+  name: string;
+  small?: boolean;
+  logo?: ReactNode;
+  forest?: boolean;
+}) => (
   <div className={`flex items-center justify-center gap-2 ${small ? "" : "mt-6 mb-2"}`}>
-    <FrogHead size={small ? 30 : 56} />
+    {logo ?? <FrogHead size={small ? 30 : 56} />}
     <h1
-      className={`${small ? "text-xl" : "text-4xl"} font-black uppercase tracking-widest text-[#b7f27a]`}
-      style={{ fontFamily: "'Orbitron', sans-serif", textShadow: "0 2px 0 #0a2117" }}
+      className={`${small ? "text-xl" : "text-4xl"} font-black uppercase tracking-widest ${forest ? "text-[#f5d37a]" : "text-[#b7f27a]"}`}
+      style={
+        forest
+          ? { fontFamily: "var(--gx-font-display)", textShadow: "0 0 24px rgba(245,211,122,0.35)", letterSpacing: "0.12em" }
+          : { fontFamily: "'Orbitron', sans-serif", textShadow: "0 2px 0 #0a2117" }
+      }
     >
       {name}
     </h1>
@@ -92,11 +142,14 @@ const Home = ({
   };
 
   return (
-    <Felt background={meta.background}>
-      <Link to="/" className="inline-flex items-center gap-1 text-sm text-[#9fc79a] hover:text-white">
-        <ArrowLeft size={16} /> gligor.xyz
-      </Link>
-      <Title name={meta.name} />
+    <Felt background={meta.background} forest={meta.forest}>
+      <div className="flex items-center justify-between">
+        <Link to="/" className="inline-flex items-center gap-1 text-sm text-[#9fc79a] hover:text-white">
+          <ArrowLeft size={16} /> gligor.xyz
+        </Link>
+        {meta.toolbar}
+      </div>
+      <Title name={meta.name} logo={meta.logo && <span className="inline-flex scale-[1.6]">{meta.logo}</span>} forest={meta.forest} />
       <p className="text-center text-sm text-[#a9c7a0]">{meta.tagline}</p>
 
       <label className="mt-8 block text-xs font-semibold uppercase tracking-widest text-[#9fc79a]">Your name</label>
@@ -338,8 +391,8 @@ function Table<S extends BaseState, A extends AnyAction>({
 
   if (!v) {
     return (
-      <Felt background={meta.background}>
-        <Title name={meta.name} small />
+      <Felt background={meta.background} forest={meta.forest}>
+        <Title name={meta.name} small logo={meta.logo} forest={meta.forest} />
         <div className="mt-8 space-y-3">
           {statusBar ?? <p className="animate-pulse text-center">Joining room {c.code}…</p>}
           <button className="w-full text-center text-sm text-[#9fc79a] underline" onClick={onLeave}>
@@ -351,13 +404,16 @@ function Table<S extends BaseState, A extends AnyAction>({
   }
 
   return (
-    <Felt background={meta.background}>
-      <div className="mb-4 flex items-center justify-between">
-        <button onClick={onLeave} className="w-12 rounded-lg p-1 text-left text-[#9fc79a] hover:text-white" aria-label="Leave">
+    <Felt background={meta.background} forest={meta.forest} wide={meta.wide && v.phase !== "lobby"}>
+      <div className={`mb-4 flex items-center justify-between ${meta.wide && v.phase !== "lobby" ? "" : ""}`}>
+        <button onClick={onLeave} className="w-20 rounded-lg p-1 text-left text-[#9fc79a] hover:text-white" aria-label="Leave">
           <ArrowLeft size={20} />
         </button>
-        <Title name={meta.name} small />
-        <span className="w-12 text-right text-xs font-bold tracking-wider text-[#9fc79a]">{c.code ?? ""}</span>
+        <Title name={meta.name} small logo={meta.logo} forest={meta.forest} />
+        <span className="flex w-20 items-center justify-end gap-2 text-xs font-bold tracking-wider text-[#9fc79a]">
+          {c.code ?? ""}
+          {meta.toolbar}
+        </span>
       </div>
       {statusBar && <div className="mb-3">{statusBar}</div>}
 

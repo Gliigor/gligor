@@ -119,10 +119,10 @@ export default function Angle({ seed, onComplete, onProgress, reducedMotion }: G
     const reveal = reducedMotion ? 300 : 900;
     if (f.hit) {
       setOver("won");
-      complete({ success: true, detail: `It was ${puzzle.target}°` }, reveal);
+      complete({ success: true, detail: `It was ${puzzle.target}°`, adjustSeconds: [-15, -10, -5, 0, 5][next.length - 1] }, reveal);
     } else if (next.length >= MAX_GUESSES) {
       setOver("lost");
-      complete({ success: false, detail: `The angle was ${puzzle.target}°` }, reveal + 600);
+      complete({ success: false, detail: `The angle was ${puzzle.target}°`, adjustSeconds: 45 }, reveal + 600);
     }
   };
 

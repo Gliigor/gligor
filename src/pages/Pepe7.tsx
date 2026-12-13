@@ -1,4 +1,5 @@
-import { Heart } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Heart, X } from "lucide-react";
 import { CardBack, PepeCard } from "@/pepe7/Card";
 import {
   Action,
@@ -19,8 +20,12 @@ import { pepe7 } from "@/pepe7/def";
 import { FrogHead } from "@/pepudo/Die";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
+import { SocialAction, WithSocial } from "@/games/social";
+import { ChatPanel, CheerRain, SoundControl, useCheers } from "@/games/TableTalk";
+import { playSfx, useSoundUnlock } from "@/games/audio";
 
-type Ctl = Controller<GameState, Action>;
+type View = WithSocial<GameState>;
+type Ctl = Controller<View, Action | SocialAction>;
 
 const rules = (
   <Rules>
@@ -61,12 +66,14 @@ const meta: GameMeta = {
   tagline: "Push your luck. Seven different numbers wins the round — the 7 is a Pepe.",
   background: "radial-gradient(ellipse at top, #3b5a1c 0%, #22391a 55%, #101c0d 100%)",
   rules,
+  toolbar: <SoundControl music={false} />,
 };
 
 const LENGTHS: Record<number, string> = { 100: "Quick", 200: "Normal", 300: "Long" };
 
-const LobbyOptions = ({ c, v }: { c: Ctl; v: GameState }) => (
+const LobbyOptions = ({ c, v }: { c: Ctl; v: View }) => (
   <div>
+    <ChatPanel social={v.social} me={c.me} send={(text) => c.act({ type: "chat", text })} />
     <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">Play to</p>
     <div className="grid grid-cols-3 gap-2">
       {GOAL_OPTIONS.map((n) => (
@@ -95,7 +102,7 @@ const STATUS: Record<Player["status"], { text: string; cls: string } | null> = {
 };
 
 /** The cards in front of a player: numbers, then + cards, then a Second Chance. */
-const Hand = ({ v, p, size }: { v: GameState; p: Player; size: "sm" | "md" }) => {
+const Hand = ({ v, p, size }: { v: View; p: Player; size: "sm" | "md" }) => {
   const flash = v.flash?.pid === p.id && v.phase === "playing" ? v.flash.card : null;
   const freshNum = flash !== null && isNumber(flash) ? p.nums.length - 1 : -1;
   const freshMod = flash !== null && isModifier(flash) ? p.mods.lastIndexOf(flash) : -1;
@@ -122,7 +129,7 @@ const Bar = ({ value, goal }: { value: number; goal: number }) => (
   </div>
 );
 
-const Seat = ({ v, p, active, dealer }: { v: GameState; p: Player; active: boolean; dealer: boolean }) => {
+const Seat = ({ v, p, active, dealer }: { v: View; p: Player; active: boolean; dealer: boolean }) => {
   const chip = STATUS[p.status];
   return (
     <div
@@ -151,7 +158,64 @@ const Seat = ({ v, p, active, dealer }: { v: GameState; p: Player; active: boole
   );
 };
 
-const Game = ({ c, v }: { c: Ctl; v: GameState }) => {
+/**
+ * Someone made a Pepe 7: everybody at the table gets a big Clap button, and
+ * every clap is heard by everyone. The hero sees the claps roll in.
+ */
+export const ClapBanner = ({ c, v }: { c: Ctl; v: View }) => {
+  const hero = v.phase !== "lobby" ? v.players.find((p) => p.status === "pepe7") : undefined;
+  const key = hero ? `${v.round}:${hero.id}` : "";
+  const since = useRef<{ key: string; seq: number }>({ key: "", seq: 0 });
+  const [closed, setClosed] = useState("");
+  useEffect(() => {
+    if (!key || since.current.key === key) return;
+    since.current = { key, seq: v.social?.seq ?? 0 };
+    playSfx("brilliant");
+  }, [key, v.social?.seq]);
+  if (!hero || closed === key) return null;
+  const claps = (v.social?.cheers ?? []).filter((x) => x.for === hero.id && x.id > since.current.seq);
+  const clappers = [...new Set(claps.map((x) => x.name))];
+  const mine = hero.id === c.me;
+  return (
+    <div className="frog-pop fixed inset-x-0 bottom-24 z-40 mx-auto w-[min(22rem,calc(100vw-2rem))] rounded-3xl border-2 border-[#ffd54a] bg-[#1d2d12]/95 p-4 text-center shadow-[0_0_40px_rgba(255,213,74,0.35)] backdrop-blur">
+      <button
+        type="button"
+        onClick={() => setClosed(key)}
+        className="absolute right-2 top-2 rounded-full p-1 text-[#a9c7a0] hover:bg-white/10"
+        aria-label="Close"
+      >
+        <X size={16} />
+      </button>
+      <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#ffd54a]">Pepe 7!</p>
+      <p className="mt-1 text-lg font-black text-[#eef3e6]">
+        {mine ? "You made a Pepe 7! 🎉" : `${hero.name} made a Pepe 7! 🎉`}
+      </p>
+      {mine ? (
+        <p className="mt-2 text-sm text-[#cfe0c4]">
+          {claps.length ? (
+            <>
+              <b className="text-2xl text-[#ffd54a]">{claps.length}</b> 👏 from {clappers.join(", ")}
+            </>
+          ) : (
+            "Waiting for the applause…"
+          )}
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={() => c.act({ type: "cheer", kind: "clap", for: hero.id })}
+          className={`${btn} mt-3 w-full bg-[#ffd54a] text-2xl text-[#3a2a00] shadow-[0_6px_0_#b8901c] active:translate-y-1 active:shadow-[0_2px_0_#b8901c]`}
+        >
+          👏 Clap
+          {claps.length > 0 && <span className="ml-2 align-middle text-sm font-bold opacity-80">{claps.length}</span>}
+        </button>
+      )}
+    </div>
+  );
+};
+
+const Game = ({ c, v }: { c: Ctl; v: View }) => {
+  const cheers = useCheers(v.social);
   const me = v.players.find((p) => p.id === c.me);
   const others = v.players.filter((p) => p.id !== c.me);
   const waiting = waitingOn(v);
@@ -346,14 +410,20 @@ const Game = ({ c, v }: { c: Ctl; v: GameState }) => {
         <FrogHead size={18} /> 7 different numbers = Pepe 7 (+{BONUS})
       </div>
       {rules}
+      <ClapBanner c={c} v={v} />
+      <ChatPanel social={v.social} me={c.me} send={(text) => c.act({ type: "chat", text })} />
+      <CheerRain cheers={cheers} />
     </div>
   );
 };
 
-const Pepe7 = () => (
-  <GamePage def={pepe7} meta={meta} lobbyExtra={(c, v) => <LobbyOptions c={c} v={v} />}>
-    {(c, v) => <Game c={c} v={v} />}
-  </GamePage>
-);
+const Pepe7 = () => {
+  useSoundUnlock();
+  return (
+    <GamePage def={pepe7} meta={meta} lobbyExtra={(c, v) => <LobbyOptions c={c} v={v} />}>
+      {(c, v) => <Game c={c} v={v} />}
+    </GamePage>
+  );
+};
 
 export default Pepe7;

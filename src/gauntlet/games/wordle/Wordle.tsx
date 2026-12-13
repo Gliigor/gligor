@@ -67,11 +67,12 @@ export default function Wordle({ seed, onComplete, onProgress, reducedMotion }: 
     if (current === answer) {
       setOver("won");
       flash(["Genius", "Magnificent", "Impressive", "Splendid", "Great", "Phew"][next.length - 1]);
-      complete({ success: true }, reveal);
+      // Bonus for a quick solve, a little time added for a slow one.
+      complete({ success: true, adjustSeconds: [-15, -15, -15, -5, 5, 15][next.length - 1] }, reveal);
     } else if (next.length >= MAX_TRIES) {
       setOver("lost");
       flash(`The word was ${answer.toUpperCase()}`);
-      complete({ success: false, detail: `The word was ${answer.toUpperCase()}` }, reveal + 1300);
+      complete({ success: false, detail: `The word was ${answer.toUpperCase()}`, adjustSeconds: 60 }, reveal + 1300);
     }
   };
 

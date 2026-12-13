@@ -93,7 +93,7 @@ export function PepetleSection() {
         </p>
         <h2 className="fx-h2 mt-2">Pepetle</h2>
         <p className="fx-lead">
-          Numbered runs of tiny puzzles: words, mines, angles, pairs, mini sudoku and more. Work through run #1, #2, #3… or send a
+          Numbered runs of tiny puzzles: words, a mini crossword, mines, angles, queens, mini sudoku and more. Work through run #1, #2, #3… or send a
           friend the link: same puzzles, same order, best time wins.
         </p>
         <ul className="mt-5 flex flex-wrap justify-center gap-2 text-sm">
@@ -103,7 +103,7 @@ export function PepetleSection() {
           <li className="fx-pill">
             <Users size={14} aria-hidden /> Race a friend
           </li>
-          <li className="fx-pill">Skip = +60s</li>
+          <li className="fx-pill">Clean solve = time off</li>
         </ul>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <a href="#/pepetle" className="gx-btn gx-btn-primary">

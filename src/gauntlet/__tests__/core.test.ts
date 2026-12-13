@@ -109,6 +109,25 @@ describe("race", () => {
     expect(formatTime(totalOf(result.splits))).toBe("3:42.3");
   });
 
+  it("keeps bonuses and penalties through a link", () => {
+    const withAdj: RunResult = {
+      ...result,
+      splits: [
+        { id: "wordle", ms: 41_200, outcome: "solved", adj: -15_000 },
+        { id: "angle", ms: 46_100, outcome: "skipped", adj: 90_000 },
+        { id: "wordle", ms: 58_000, outcome: "failed", adj: 60_000 },
+      ],
+    };
+    const back = decodeResult(encodeResult(withAdj))!;
+    expect(back.splits.map((s) => s.adj)).toEqual([-15_000, 90_000, 60_000]);
+    expect(penaltyOf(back.splits)).toBe(135_000);
+    expect(totalOf(back.splits)).toBe(totalOf(withAdj.splits));
+  });
+
+  it("never lets bonuses push a total below zero", () => {
+    expect(totalOf([{ id: "wordle", ms: 5_000, outcome: "solved", adj: -15_000 }])).toBe(0);
+  });
+
   it("rejects junk", () => {
     expect(decodeResult("not-base64!!")).toBeNull();
     expect(decodeResult(null)).toBeNull();

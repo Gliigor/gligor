@@ -45,6 +45,15 @@ export interface GameDef<S extends BaseState, A extends { type: string }> {
   botName: (taken: string[]) => string;
   /** How long a bot "thinks", in ms. Gets the state so it can wait for an animation to finish. */
   botDelay: (s: S) => number;
+  /**
+   * Optional turn clock. The host plays `timeout` for whoever is to move once
+   * `ms` have passed since `since(s)` (a host Date.now() stamp; null = no clock).
+   */
+  turnLimit?: {
+    ms: number;
+    since: (s: S) => number | null;
+    timeout: (s: S, pid: string) => A;
+  };
 }
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -310,6 +319,25 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
       takenOver.current = p.id;
       if (run(p.id, def.botMove(s, p.id))) run(p.id, def.safeMove(s, p.id));
     }, delay);
+    return () => clearTimeout(t);
+  }, [state, run, def]);
+
+  // The turn clock: when time runs out the host plays the game's timeout move for that player.
+  useEffect(() => {
+    const limit = def.turnLimit;
+    if (!limit || state.phase === "lobby") return;
+    const turn = def.toMove(state);
+    const since = limit.since(state);
+    if (!turn || since == null) return;
+    const t = setTimeout(
+      () => {
+        const s = stateRef.current;
+        if (def.toMove(s) !== turn || limit.since(s) !== since) return;
+        const err = run(turn, limit.timeout(s, turn));
+        if (err) run(turn, def.safeMove(s, turn));
+      },
+      Math.max(0, since + limit.ms - Date.now()),
+    );
     return () => clearTimeout(t);
   }, [state, run, def]);
 

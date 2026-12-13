@@ -18,8 +18,6 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   angle: () => import("./games/angle"),
 
-  pairs: () => import("./games/pairs"),
-
   sudoku6: () => import("./games/sudoku6"),
 
   queens: () => import("./games/queens"),
@@ -28,21 +26,17 @@ export const registry: Record<string, () => Promise<{ default: GameModule }>> = 
 
   nonogram: () => import("./games/nonogram"),
 
-  slide: () => import("./games/slide"),
+  crossword: () => import("./games/crossword"),
 
-  lightsout: () => import("./games/lightsout"),
+  ratio: () => import("./games/ratio"),
 
-  pipes: () => import("./games/pipes"),
+  scramble: () => import("./games/scramble"),
 
-  fireflies: () => import("./games/fireflies"),
+  flow: () => import("./games/flow"),
 
   // slot: extra-1
 
   // slot: extra-2
-
-  // slot: extra-3
-
-  // slot: extra-4
 };
 
 export const registeredIds = (): string[] => Object.keys(registry).sort();

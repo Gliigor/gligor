@@ -1,0 +1,22 @@
+.gx-ratio-board {
+  width: min(380px, calc(100vw - 48px), calc(100dvh - 330px));
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 18px;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  border: 1px solid rgb(var(--gx-line));
+}
+.gx-ratio-water { fill: rgb(16 52 58); }
+.gx-ratio-hole { fill: rgb(16 52 58); }
+.gx-ratio-pct {
+  font-family: var(--gx-font-mono);
+  font-weight: 800;
+  font-size: 7px;
+  fill: #06120f;
+  paint-order: stroke;
+  stroke: rgb(255 255 255 / 0.6);
+  stroke-width: 1.4px;
+  pointer-events: none;
+}

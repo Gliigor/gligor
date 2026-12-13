@@ -12,6 +12,12 @@ export interface GameResult {
   success: boolean;
   /** Optional short note shown on the results screen, e.g. "The word was CRANE". */
   detail?: string;
+  /**
+   * Seconds to take off (negative, a bonus) or add (positive, a penalty) for how
+   * the round went, e.g. -15 for a word in three guesses or +8 per letter revealed.
+   * Leave it out for the default: 0 when solved, +FAIL_PENALTY_S when failed.
+   */
+  adjustSeconds?: number;
 }
 
 export interface GameProps {
@@ -51,5 +57,17 @@ export interface GameModule {
 export const TARGET_SECONDS_MIN = 20;
 export const TARGET_SECONDS_MAX = 120;
 
-/** Time added for a skipped or failed round. */
+/** Time added for a failed round, unless the game says otherwise. */
+export const FAIL_PENALTY_S = 60;
+/** Time added for skipping a round. */
+export const SKIP_PENALTY_MS = 90_000;
+/** Skipping unlocks this long into a round. */
+export const SKIP_AFTER_MS = 45_000;
+/** Old flat penalty, used to read results saved before bonuses existed. */
 export const PENALTY_MS = 60_000;
+
+/** The time adjustment (ms) a finished round's result asks for. */
+export function adjustOf(r: GameResult): number {
+  const s = typeof r.adjustSeconds === "number" && Number.isFinite(r.adjustSeconds) ? r.adjustSeconds : r.success ? 0 : FAIL_PENALTY_S;
+  return Math.round(Math.max(-120, Math.min(300, s))) * 1000;
+}

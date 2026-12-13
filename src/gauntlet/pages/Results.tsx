@@ -4,8 +4,10 @@ import { ChevronRight, Copy, RotateCcw, Share2, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import type { GameModule } from "../contract";
 import {
-  OUTCOME_EMOJI,
   RunResult,
+  adjOf,
+  formatAdj,
+  splitEmoji,
   codeOf,
   formatTime,
   indexOf,
@@ -74,10 +76,12 @@ export function Results({
         <p className="mt-2 font-gx-mono text-5xl font-bold tabular-nums text-gx-text">{formatTime(total)}</p>
         <p className="mt-2 text-sm text-gx-muted">
           {formatTime(rawOf(me.splits))} puzzling
-          {pen > 0 && (
+          {pen !== 0 && (
             <>
               {" "}
-              + <span className="text-gx-bad">{formatTime(pen, false)} penalties</span>
+              <span className={pen < 0 ? "text-gx-good" : "text-gx-bad"}>
+                {formatAdj(pen)} {pen < 0 ? "in bonuses" : "in penalties"}
+              </span>
             </>
           )}
         </p>
@@ -87,7 +91,7 @@ export function Results({
           </p>
         )}
         <p className="mt-3 text-2xl tracking-[0.2em]" aria-label="Round results">
-          {me.splits.map((s) => OUTCOME_EMOJI[s.outcome]).join("")}
+          {me.splits.map(splitEmoji).join("")}
         </p>
         {rivals.length > 0 && (
           <p className={`mt-3 font-gx-display text-xl italic ${won ? "text-gx-accent" : "text-gx-text"}`}>
@@ -131,7 +135,11 @@ export function Results({
                 </span>
                 <span className="font-gx-mono tabular-nums">
                   {formatTime(totalOf(r.splits))}
-                  {penaltyOf(r.splits) > 0 && <span className="ml-2 text-xs text-gx-bad">+{penaltyOf(r.splits) / 60000}m</span>}
+                  {penaltyOf(r.splits) !== 0 && (
+                    <span className={`ml-2 text-xs ${penaltyOf(r.splits) < 0 ? "text-gx-good" : "text-gx-bad"}`}>
+                      {formatAdj(penaltyOf(r.splits))}
+                    </span>
+                  )}
                 </span>
               </li>
             ))}
@@ -176,8 +184,8 @@ export function Results({
             {me.splits.map((s, i) => {
               const m = modules[s.id]?.meta;
               const o = vs?.splits[i];
-              const mine = s.ms + (s.outcome === "solved" ? 0 : 60000);
-              const theirs = o ? o.ms + (o.outcome === "solved" ? 0 : 60000) : null;
+              const mine = s.ms + adjOf(s);
+              const theirs = o ? o.ms + adjOf(o) : null;
               return (
                 <tr key={i} className="border-t border-gx-line/60">
                   <td className="py-2 pr-2">
@@ -193,7 +201,9 @@ export function Results({
                     </span>
                     <span className={`block text-xs ${s.outcome === "solved" ? "text-gx-muted" : "text-gx-bad"}`}>
                       {OUTCOME_TEXT[s.outcome]}
-                      {s.outcome !== "solved" && " +1:00"}
+                      {adjOf(s) !== 0 && (
+                        <span className={adjOf(s) < 0 ? "text-gx-good" : "text-gx-bad"}> {formatAdj(adjOf(s))}</span>
+                      )}
                     </span>
                   </td>
                   {vs && (
@@ -203,6 +213,9 @@ export function Results({
                           <span className={`font-gx-mono tabular-nums ${theirs! < mine ? "text-gx-good" : ""}`}>{formatTime(o.ms)}</span>
                           <span className={`block text-xs ${o.outcome === "solved" ? "text-gx-muted" : "text-gx-bad"}`}>
                             {OUTCOME_TEXT[o.outcome]}
+                            {adjOf(o) !== 0 && (
+                              <span className={adjOf(o) < 0 ? "text-gx-good" : "text-gx-bad"}> {formatAdj(adjOf(o))}</span>
+                            )}
                           </span>
                         </>
                       ) : (
