@@ -1,74 +1,53 @@
-import { KeyboardEvent, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Play, Puzzle, SkipForward, Timer } from "lucide-react";
+import { Archive, Check, Play, Puzzle, SkipForward, Timer } from "lucide-react";
 import { BASE_PATH, GAME_NAME } from "../brand";
 import { buildPlan } from "../plan";
-import { RUN_COUNT, cleanCode, codeOf, dailyIndex, formatTime, indexOf, storage } from "../race";
+import { ARCHIVE_DAYS, codeOf, dailyIndex, dayLabel, formatTime, splitEmoji, storage } from "../race";
 import { useGames } from "../useGames";
 import { Frame } from "../ui/Frame";
-
-const STRIP = 7;
-
-/** "AAAB", "aaab", "#2" or "2" → run index; null if it isn't one. */
-function parseJump(raw: string): number | null {
-  const t = raw.trim();
-  const num = t.replace(/^#/, "");
-  if (/^\d{1,6}$/.test(num)) {
-    const n = Number(num);
-    return n >= 1 && n <= RUN_COUNT ? n - 1 : null;
-  }
-  const code = cleanCode(t);
-  return code.length === 4 && /^[a-z]{4}$/i.test(t) ? indexOf(code) : null;
-}
 
 export default function GauntletHome() {
   const navigate = useNavigate();
   const [name, setName] = useState(storage.name);
-  const [index, setIndex] = useState(() => storage.currentIndex());
-  const [jump, setJump] = useState("");
   const games = useGames();
   const list = games.modules ? Object.values(games.modules).sort((a, b) => a.meta.title.localeCompare(b.meta.title)) : [];
   const today = dailyIndex();
-  const code = codeOf(index);
-  const best = storage.best(code);
+  const code = codeOf(today);
   const plan = useMemo(
     () => (games.modules ? buildPlan(code, Object.values(games.modules).map((m) => m.meta)) : []),
     [games.modules, code],
   );
+  const best = storage.best(code);
+  const result = plan.length ? storage.result(code, plan) : null;
+  const inProgress = plan.length ? storage.run(code, plan) : null;
   const minutes = games.modules
     ? Math.round(plan.reduce((a, id) => a + (games.modules![id]?.meta.targetSeconds ?? 45), 0) / 60)
     : null;
 
-  const select = (i: number) => setIndex(Math.min(RUN_COUNT - 1, Math.max(0, i)));
   const open = (i: number) => {
     storage.setName(name.trim().slice(0, 16));
     navigate(`${BASE_PATH}/race/${codeOf(i)}`);
   };
-  const onCardKey = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement).tagName === "INPUT") return;
-    if (e.key === "ArrowLeft") select(index - 1);
-    else if (e.key === "ArrowRight") select(index + 1);
-    else return;
-    e.preventDefault();
-  };
-  const jumpTo = parseJump(jump);
-  const stripStart = Math.min(Math.max(0, index - Math.floor(STRIP / 2)), RUN_COUNT - STRIP);
+
+  const archive = Array.from({ length: Math.min(ARCHIVE_DAYS, today) }, (_, k) => today - 1 - k);
 
   return (
     <Frame>
       <section className="pt-8 pb-6 text-center">
-        <p className="gx-eyebrow">A puzzle race through the forest</p>
-        <h1 className="mt-2 text-5xl italic sm:text-6xl">{GAME_NAME}</h1>
+        <p className="gx-eyebrow">Today's puzzles · {dayLabel(today)}</p>
+        <h1 className="mt-2 text-5xl italic sm:text-6xl">
+          {GAME_NAME} <span className="text-gx-accent">#{today + 1}</span>
+        </h1>
         <p className="mx-auto mt-4 max-w-md text-gx-muted">
-          Numbered runs of tiny puzzles, 30 to 60 seconds each. Work through them one by one, or send a friend the link: same
-          run, same puzzles, fastest total wins.
+          Every game once, back to back, the same for everyone today. The lower your total time, the better.
         </p>
         <ul className="mt-5 flex flex-wrap justify-center gap-2 text-sm">
           <li className="inline-flex items-center gap-1.5 rounded-full border border-gx-line bg-gx-bg/50 px-3 py-1">
-            <Timer size={14} className="text-gx-water" aria-hidden /> 5–10 minutes
+            <Puzzle size={14} className="text-gx-water" aria-hidden /> {plan.length || "…"} games
           </li>
           <li className="inline-flex items-center gap-1.5 rounded-full border border-gx-line bg-gx-bg/50 px-3 py-1">
-            <Puzzle size={14} className="text-gx-water" aria-hidden /> {list.length || "…"} puzzle type{list.length === 1 ? "" : "s"}
+            <Timer size={14} className="text-gx-water" aria-hidden /> about {minutes ?? "…"} min
           </li>
           <li className="inline-flex items-center gap-1.5 rounded-full border border-gx-line bg-gx-bg/50 px-3 py-1">
             <SkipForward size={14} className="text-gx-bad" aria-hidden /> Skip = +90s
@@ -76,82 +55,23 @@ export default function GauntletHome() {
         </ul>
       </section>
 
-      <section className="gx-card px-4 py-5 sm:px-5" aria-label="Choose a run" onKeyDown={onCardKey}>
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            className="gx-btn gx-btn-ghost !h-12 !w-12 !p-0"
-            onClick={() => select(index - 1)}
-            disabled={index === 0}
-            aria-label="Previous run"
-          >
-            <ChevronLeft size={22} aria-hidden />
-          </button>
-          <div className="min-w-0 text-center" aria-live="polite">
-            <p className="gx-eyebrow">
-              Run #{(index + 1).toLocaleString("en")}
-              {index === today && <span className="ml-2 text-gx-accent">· today</span>}
-            </p>
-            <p className="mt-1 font-gx-mono text-5xl font-bold tracking-[0.3em] text-gx-accent">{code}</p>
-            <p className={`mt-1 text-sm ${best ? "text-gx-good" : "text-gx-muted"}`}>
-              {best ? (
-                <>
-                  <Check size={14} className="mr-1 inline" aria-hidden />
-                  Completed · best {formatTime(best.ms)}
-                </>
-              ) : (
-                "Not played yet"
-              )}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="gx-btn gx-btn-ghost !h-12 !w-12 !p-0"
-            onClick={() => select(index + 1)}
-            disabled={index === RUN_COUNT - 1}
-            aria-label="Next run"
-          >
-            <ChevronRight size={22} aria-hidden />
-          </button>
-        </div>
-
-        <p className="mt-3 text-center text-2xl tracking-[0.25em]" aria-label="Puzzles in this run">
+      <section className="gx-card px-5 py-6 text-center">
+        <p className="text-2xl tracking-[0.25em]" aria-label="Today's games in order">
           {plan.map((id) => games.modules?.[id]?.meta.icon ?? "•").join("") || "…"}
         </p>
-        {minutes !== null && (
-          <p className="text-center text-xs text-gx-muted">
-            {plan.length} puzzles · about {minutes} min
-          </p>
-        )}
+        {result ? (
+          <div className="mt-3">
+            <p className="text-sm text-gx-good">
+              <Check size={14} className="mr-1 inline" aria-hidden /> Done for today
+            </p>
+            <p className="mt-1 font-gx-mono text-4xl font-bold tabular-nums">{formatTime(best?.ms ?? 0)}</p>
+            <p className="mt-1 text-xl tracking-[0.2em]">{result.splits.map(splitEmoji).join("")}</p>
+          </div>
+        ) : best ? (
+          <p className="mt-3 text-sm text-gx-good">Best today: {formatTime(best.ms)}</p>
+        ) : null}
 
-        <ol className="mt-4 grid grid-cols-7 gap-1" aria-label="Nearby runs">
-          {Array.from({ length: STRIP }, (_, k) => {
-            const i = stripStart + k;
-            const done = !!storage.best(codeOf(i));
-            const on = i === index;
-            return (
-              <li key={i}>
-                <button
-                  type="button"
-                  onClick={() => select(i)}
-                  aria-current={on ? "true" : undefined}
-                  aria-label={`Run ${i + 1}, ${codeOf(i)}${done ? ", completed" : ""}`}
-                  className={[
-                    "flex w-full flex-col items-center rounded-lg border px-0.5 py-1.5 font-gx-mono text-[10px] leading-tight transition sm:text-xs",
-                    on ? "border-gx-accent bg-gx-accent/15 text-gx-text" : "border-gx-line bg-gx-bg/40 text-gx-muted hover:border-gx-water/60",
-                  ].join(" ")}
-                >
-                  <span className="font-bold">{codeOf(i)}</span>
-                  <span className={done ? "text-gx-good" : i === today ? "text-gx-accent" : "opacity-50"} aria-hidden>
-                    {done ? "✓" : i === today ? "★" : "·"}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-
-        <label htmlFor="gx-home-name" className="gx-eyebrow mt-5 block">
+        <label htmlFor="gx-home-name" className="gx-eyebrow mt-5 block text-left">
           Your name
         </label>
         <input
@@ -163,61 +83,58 @@ export default function GauntletHome() {
           autoComplete="nickname"
           onChange={(e) => setName(e.target.value)}
         />
-
-        <button className="gx-btn gx-btn-primary mt-4 w-full !py-3 text-base" onClick={() => open(index)}>
-          <Play size={18} aria-hidden /> {best ? "Play" : "Start"} run #{(index + 1).toLocaleString("en")}
+        <button className="gx-btn gx-btn-primary mt-4 w-full !py-3 text-base" onClick={() => open(today)}>
+          <Play size={18} aria-hidden />
+          {result ? "See today's results" : inProgress ? "Continue today's run" : `Play #${today + 1}`}
         </button>
-        <p className="mt-2 text-center text-xs text-gx-muted">Racing a friend? Open the run and send them the link or the code.</p>
-
-        <div className="mt-4 grid gap-2 sm:grid-cols-[auto_1fr]">
-          <button className="gx-btn gx-btn-ghost" onClick={() => select(today)}>
-            <CalendarDays size={16} aria-hidden /> Today's run · #{today + 1}
-          </button>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (jumpTo !== null) {
-                select(jumpTo);
-                setJump("");
-              }
-            }}
-          >
-            <label htmlFor="gx-jump" className="sr-only">
-              Run code or number
-            </label>
-            <input
-              id="gx-jump"
-              className="gx-input !py-2 text-center font-gx-mono uppercase"
-              value={jump}
-              placeholder="Code or #"
-              autoComplete="off"
-              autoCapitalize="characters"
-              maxLength={7}
-              onChange={(e) => setJump(e.target.value)}
-            />
-            <button type="submit" className="gx-btn gx-btn-ghost" disabled={jumpTo === null}>
-              Go
-            </button>
-          </form>
-        </div>
+        <p className="mt-2 text-xs text-gx-muted">A new set of puzzles every day at midnight.</p>
       </section>
 
       <section className="mt-6 px-1">
         <h2 className="text-xl">How it works</h2>
         <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-gx-muted">
-          <li>Every 4-letter code is one run: AAAA is run #1, AAAB run #2, and so on up to ZZZZ.</li>
-          <li>The same code gives everyone the same puzzles in the same order, so you can race a friend now or later.</li>
+          <li>Each game starts with a 3, 2, 1. The clock runs while you play and stops between games.</li>
           <li>
-            Clean solves take seconds off your clock; hints, slow solves and misses add some. Skipping unlocks after 45s and
-            adds 90s. Lowest total time wins; your best per run is remembered here.
+            After each game you see your time for it and what it did to your total: green time off for a clean or quick
+            solve, red time added for hints, slow solves and misses.
           </li>
-          <li>Today's run moves one step along the sequence every day.</li>
+          <li>Stuck? Skipping unlocks after 45 seconds and adds 90 seconds.</li>
+          <li>Send a friend your result: they get the same puzzles and see your time when they finish.</li>
         </ol>
       </section>
 
+      {archive.length > 0 && (
+        <section className="mt-6 px-1">
+          <h2 className="flex items-center gap-2 text-xl">
+            <Archive size={18} className="text-gx-water" aria-hidden /> Archive
+          </h2>
+          <ul className="mt-3 grid gap-1.5">
+            {archive.map((i) => {
+              const b = storage.best(codeOf(i));
+              return (
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => open(i)}
+                    className="gx-card flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:border-gx-water/60"
+                  >
+                    <span className="flex items-baseline gap-3">
+                      <span className="w-10 font-gx-mono text-sm text-gx-accent">#{i + 1}</span>
+                      <span className="text-sm">{dayLabel(i, { weekday: "short", day: "numeric", month: "short" })}</span>
+                    </span>
+                    <span className={`font-gx-mono text-sm tabular-nums ${b ? "text-gx-good" : "text-gx-muted"}`}>
+                      {b ? `✓ ${formatTime(b.ms)}` : "Play"}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       <section className="mt-6 px-1">
-        <h2 className="text-xl">Practice a single puzzle</h2>
+        <h2 className="text-xl">Practice a single game</h2>
         <ul className="mt-3 grid gap-2 sm:grid-cols-2">
           {list.map((m) => (
             <li key={m.meta.id}>
@@ -235,9 +152,6 @@ export default function GauntletHome() {
               </Link>
             </li>
           ))}
-          <li className="rounded-[var(--gx-radius)] border border-dashed border-gx-line px-4 py-3 text-sm text-gx-muted">
-            More puzzles are on their way…
-          </li>
         </ul>
       </section>
     </Frame>

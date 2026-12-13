@@ -32,15 +32,30 @@ export function indexOf(code: string): number {
 /** Human run number: AAAA is #1. */
 export const runNumber = (code: string) => indexOf(code) + 1;
 
-/** Day 0 of the daily pointer: on this date Today's run is AAAA. */
-const DAILY_EPOCH = Date.UTC(2026, 11, 12);
+/** Day #1 of the daily puzzle (its run code is AAAA). One new run per local calendar day after that. */
+const DAILY_EPOCH = Date.UTC(2026, 10, 30);
+/** How many past days the archive offers. */
+export const ARCHIVE_DAYS = 30;
 
-/** Today's run is a pointer into the numbered sequence: one step per (local) calendar day. */
+/** Index (0-based) of the day's run; today is the highest playable one. */
 export function dailyIndex(date = new Date()): number {
   const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
   return Math.max(0, Math.round((day - DAILY_EPOCH) / 86_400_000)) % RUN_COUNT;
 }
 export const dailyCode = (date = new Date()) => codeOf(dailyIndex(date));
+
+/** The calendar day of a run index (local date, at noon so time zones can't shift it). */
+export function dayOf(index: number): Date {
+  const d = new Date(DAILY_EPOCH + index * 86_400_000);
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12);
+}
+
+/** "Sunday 13 December" */
+export const dayLabel = (index: number, opts: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" }) =>
+  dayOf(index).toLocaleDateString("en-GB", opts);
+
+/** Is this code a day that has already started (today or earlier)? */
+export const isPlayableDay = (code: string, now = new Date()) => indexOf(code) <= dailyIndex(now);
 
 export const cleanCode = (raw: string) =>
   raw
@@ -163,7 +178,7 @@ export const splitEmoji = (s: Split) => (s.outcome === "solved" && adjOf(s) > 0 
 export function shareText(r: RunResult, link: string): string {
   const adj = penaltyOf(r.splits);
   return [
-    `${GAME_NAME} #${runNumber(r.code)} (${r.code}) · ${formatTime(totalOf(r.splits))}${adj ? ` (incl. ${formatAdj(adj)} ${adj < 0 ? "bonus" : "penalty"})` : ""}`,
+    `${GAME_NAME} #${runNumber(r.code)} · ${dayLabel(indexOf(r.code), { day: "numeric", month: "short" })} · ${formatTime(totalOf(r.splits))}${adj ? ` (incl. ${formatAdj(adj)} ${adj < 0 ? "bonus" : "penalty"})` : ""}`,
     r.splits.map(splitEmoji).join(""),
     `Beat me: ${link}`,
   ].join("\n");
@@ -233,9 +248,17 @@ export interface RunBest {
   plays: number;
 }
 
-/** A run in progress, saved so a reload resumes it (the clock keeps running). */
+/**
+ * A run in progress, saved so a reload resumes it. The clock only runs while a
+ * puzzle is being played ("playing"); between puzzles ("break") it stops.
+ */
 export interface ActiveRun {
   startedAt: number;
   roundStartedAt: number;
   splits: Split[];
+  stage?: "playing" | "break";
 }
+
+/** Time on the clock so far: finished rounds, bonuses/penalties, and the puzzle being played now. */
+export const clockOf = (run: ActiveRun, now = Date.now()) =>
+  Math.max(0, rawOf(run.splits) + penaltyOf(run.splits) + (run.stage === "break" ? 0 : Math.max(0, now - run.roundStartedAt)));
