@@ -1,6 +1,6 @@
 .gx-angle {
-  --fig: clamp(96px, calc(100dvh - 500px), 230px);
-  --dial: min(320px, calc(100vw - 48px), max(200px, calc((100dvh - 300px) * 0.95)));
+  --fig: clamp(96px, calc(100dvh - 530px), 240px);
+  --dial: min(320px, calc(100vw - 48px), max(220px, calc(100dvh - 360px)));
   --key: min(44px, 6.4dvh);
 }
 .gx-angle-figure {
@@ -11,7 +11,7 @@
     radial-gradient(circle at 50% 45%, rgb(var(--gx-water) / 0.07), transparent 70%),
     rgb(var(--gx-surface) / 0.7);
   border: 1px solid rgb(var(--gx-line) / 0.7);
-  overflow: visible;
+  overflow: hidden;
 }
 .gx-angle-bark { fill: rgb(var(--gx-text) / 0.92); }
 .gx-angle-leaf { fill: rgb(var(--gx-good) / 0.85); }

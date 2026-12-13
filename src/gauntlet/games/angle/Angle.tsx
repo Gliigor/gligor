@@ -190,7 +190,7 @@ export default function Angle({ seed, onComplete, onProgress, reducedMotion }: G
   const left = MAX_GUESSES - feedback.length;
 
   return (
-    <div className="gx-angle flex flex-col items-center gap-2 select-none" data-motion={reducedMotion ? "reduce" : "ok"} data-over={over ?? ""}>
+    <div className="gx-angle flex flex-col items-center gap-1.5 select-none" data-motion={reducedMotion ? "reduce" : "ok"} data-over={over ?? ""}>
       <svg
         className="gx-angle-figure"
         viewBox="0 0 100 100"
@@ -242,7 +242,7 @@ export default function Angle({ seed, onComplete, onProgress, reducedMotion }: G
           return <line key={d} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={major ? "gx-angle-tick gx-angle-major" : "gx-angle-tick"} />;
         })}
         {[0, 30, 60, 90, 120, 150, 180].map((d) => {
-          const p = onDial(d, R - 17);
+          const p = onDial(d, R - 24);
           return (
             <text key={d} x={p.x} y={Math.min(p.y, CY - 5)} className="gx-angle-num" textAnchor="middle" dominantBaseline="central">
               {d}
