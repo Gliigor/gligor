@@ -86,13 +86,14 @@ export const TEMPLATE_KEYS = {
 export type GiftType = "kaart" | "cadeau" | "diner";
 export const GIFT_TYPE_LABEL: Record<GiftType, string> = { kaart: "Kaart", cadeau: "Cadeau", diner: "Diner" };
 
-export type LeadSource = "handmatig" | "website" | "cal" | "email" | "intakelink";
+export type LeadSource = "handmatig" | "website" | "cal" | "email" | "intakelink" | "whitepaper";
 export const LEAD_SOURCE_LABEL: Record<LeadSource, string> = {
   handmatig: "Handmatig",
   website: "Website",
   cal: "Cal.com",
   email: "E-mail",
   intakelink: "Intakelink",
+  whitepaper: "Whitepaper",
 };
 
 /** Intakelinks zijn zoveel dagen geldig. */

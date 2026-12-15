@@ -151,7 +151,8 @@
     @apply flex flex-col gap-1.5 text-sm font-semibold text-navy;
   }
   .field input,
-  .field textarea {
+  .field textarea,
+  .field select {
     @apply w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-base font-normal text-ink outline-none transition focus:border-accent focus:ring-4 focus:ring-accent/15;
   }
   .icon-tile {

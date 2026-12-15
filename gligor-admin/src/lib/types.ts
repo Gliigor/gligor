@@ -98,7 +98,7 @@ export interface EmailRow {
   client_id: string | null;
   ticket_id: string | null;
   template_key: string | null;
-  kind: "sjabloon" | "ticket" | "herinnering" | "nieuwsbrief" | "digest" | "los" | "mijlpaal" | "intakelink";
+  kind: "sjabloon" | "ticket" | "herinnering" | "nieuwsbrief" | "digest" | "los" | "mijlpaal" | "intakelink" | "whitepaper";
   from_email: string | null;
   to_email: string;
   subject: string;

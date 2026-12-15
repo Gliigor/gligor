@@ -71,14 +71,14 @@ export async function sendEmail(
   q: Query,
   emailId: string,
   thread?: { inReplyTo: string | null; references: string[] },
-  opts?: { html?: string | null },
+  opts?: { html?: string | null; listUnsubscribe?: string | null },
 ): Promise<EmailRow> {
   const [email] = await q<EmailRow>("select * from emails where id = $1 for update", [emailId]);
   if (!email) throw new Error("E-mail niet gevonden.");
   if (email.status === "verzonden") return email;
   try {
     const html = opts?.html ?? (email.template_key === TEMPLATE_KEYS.verjaardag ? await birthdayHtml(q, email) : null);
-    const sent = await deliver({ to: email.to_email, from: email.from_email, html, subject: email.subject, text: email.body, ...thread });
+    const sent = await deliver({ to: email.to_email, from: email.from_email, html, subject: email.subject, text: email.body, listUnsubscribe: opts?.listUnsubscribe, ...thread });
     const [updated] = await q<EmailRow>(
       `update emails set status = 'verzonden', sent_at = now(), message_id = $2, provider_id = $3, error = null
        where id = $1 returning *`,
@@ -105,7 +105,7 @@ export async function sendEmail(
 export async function processDueEmails(q: Query, now: Date): Promise<{ sent: number; drafted: number; failed: number }> {
   const due = await q<EmailRow & { auto_send: boolean | null }>(
     `select e.*, t.auto_send from emails e left join email_templates t on t.key = e.template_key
-     where e.status = 'gepland' and e.scheduled_for <= $1`,
+     where e.status = 'gepland' and e.scheduled_for <= $1 and e.kind <> 'whitepaper'`,
     [now.toISOString()],
   );
   let sent = 0;
@@ -135,25 +135,6 @@ export async function createLooseEmail(q: Query, client: ClientRow, subject: str
     [client.id, client.email, subject, body],
   );
   return row;
-}
-
-/** Nieuwsbrief naar alle actieve klanten; komt in ieders logboek. */
-export async function sendNewsletter(q: Query, subject: string, body: string): Promise<number> {
-  const clients = await q<ClientRow>(
-    `select * from clients where stage in ('inrichting','training','checkin','doorlopend') and coalesce(email, '') <> ''`,
-  );
-  let count = 0;
-  for (const c of clients) {
-    const vars = clientVariables(c);
-    const [row] = await q<EmailRow>(
-      `insert into emails (client_id, kind, to_email, subject, body, status) values ($1, 'nieuwsbrief', $2, $3, $4, 'concept') returning *`,
-      [c.id, c.email, renderTemplate(subject, vars), renderTemplate(body, vars)],
-    );
-    await sendEmail(q, row.id);
-    count++;
-  }
-  await q("insert into newsletters (subject, body, recipients) values ($1, $2, $3)", [subject, body, count]);
-  return count;
 }
 
 export function todayFor(now: Date): string {

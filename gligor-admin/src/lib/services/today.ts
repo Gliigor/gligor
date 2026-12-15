@@ -5,6 +5,8 @@ import { buildToday, summarize, type TodayItem, type TodaySummary } from "../dom
 import { ACTIVE_STAGES } from "../config";
 import { ensureQuarterly, syncPayments } from "./clients";
 import { processDueEmails } from "./emails";
+import { processWhitepaperFollowUps } from "./whitepaper";
+import { siteUrl } from "../env";
 import { runLoyalty } from "./loyalty";
 
 export async function loadToday(q: Query, now: Date): Promise<{ items: TodayItem[]; summary: TodaySummary; today: string }> {
@@ -103,7 +105,8 @@ export async function runDaily(q: Query, now: Date) {
   await q("delete from snoozes where until <= $1", [today]);
   await q("delete from form_hits where created_at < now() - interval '2 days'");
   const emails = await processDueEmails(q, now);
-  return { today, paymentsCreated: payments, ...loyalty, ...emails };
+  const whitepaper = await processWhitepaperFollowUps(q, now, siteUrl());
+  return { today, paymentsCreated: payments, ...loyalty, ...emails, whitepaperFollowUps: whitepaper };
 }
 
 /**

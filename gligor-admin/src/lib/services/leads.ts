@@ -23,7 +23,7 @@ import { createTemplateEmail, sendEmail } from "./emails";
 import { runMilestones } from "./loyalty";
 
 /** Bestaande klant op e-mailadres, of een nieuwe lead. */
-async function findOrCreateLead(
+export async function findOrCreateLead(
   q: Query,
   input: { name: string; email: string; company: string; phone?: string | null; source: LeadSource },
   today: string,

@@ -1,0 +1,22 @@
+---
+import Base from "../../layouts/Base.astro";
+import Header from "../../components/Header.astro";
+import Whitepaper from "../../components/Whitepaper.astro";
+import Footer from "../../components/Footer.astro";
+import { WHITEPAPER } from "../../config";
+---
+<Base
+  title={`${WHITEPAPER.title} · Gratis whitepaper · Gligor.ai`}
+  description="Gratis whitepaper van 2 pagina's: waarom de belangrijkste verbeteringen in je bedrijf altijd blijven liggen, en hoe AI daar elke week uren voor vrijmaakt."
+>
+  <Header />
+  <main id="main">
+    <Whitepaper standalone />
+  </main>
+  <Footer />
+</Base>
+
+<script>
+  import { initReveal } from "../../scripts/reveal";
+  initReveal();
+</script>

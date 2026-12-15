@@ -11,6 +11,17 @@ Per workflow een gids voor Gligor (inrichten in Claude én Microsoft 365 Copilot
 | `pdf/04-social-media-reviews.pdf` | Weekritme voor posts en reviews beantwoorden |
 | `pdf/*-spiekbriefje.pdf` | Alleen het spiekbriefje, om te printen of naar de klant te sturen |
 
+## Whitepaper (lead magnet)
+
+`whitepaper.mjs` maakt de whitepaper "Het werk dat altijd blijft liggen": twee pagina's A4 in de huisstijl, met figuren en een QR-code naar de kennismaking. De tekst staat in het script zelf.
+
+```bash
+npm run whitepaper             # pdf/whitepaper-werk-dat-blijft-liggen.pdf
+node whitepaper.mjs --preview  # plus PNG's in pdf/preview/
+```
+
+Het script zet ook een kopie in `../gligor-ai/public/downloads/` (daar linkt de mail naartoe) en de voorkant in `../gligor-ai/src/assets/whitepaper-cover.png`. Past de tekst niet meer op twee pagina's, dan meldt het script dat en stopt het met een fout.
+
 ## Aanpassen
 
 De tekst staat in `content/*.md` (gewone Markdown). Alles na `<!-- spiekbriefje -->` wordt de klantpagina. Prompts staan in een blok met ```` ```prompt ````; `{velden}` worden groen.
