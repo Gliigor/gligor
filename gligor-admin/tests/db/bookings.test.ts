@@ -138,7 +138,7 @@ test("synchroniseren: gemiste boekingen erbij, bestaande bijwerken, geen dubbele
     assert.equal(headers["cal-api-version"], "2024-08-13");
     assert.match(headers.Authorization, /^Bearer /);
     const skip = Number(url.searchParams.get("skip"));
-    const data = skip === 0 ? [apiRow("s1", inDays(1)), apiRow("s2", inDays(-3))] : [apiRow("s3", inDays(2), { status: "cancelled" })];
+    const data = skip === 0 ? [apiRow("s1", inDays(3)), apiRow("s2", inDays(-3))] : [apiRow("s3", inDays(2), { status: "cancelled" })];
     return new Response(JSON.stringify({ status: "success", data, pagination: { hasNextPage: skip === 0 } }), { status: 200 });
   }) as typeof fetch;
 

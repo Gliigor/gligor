@@ -253,17 +253,17 @@ export async function seedDemo(q: Query, now: Date): Promise<void> {
   // Bedankmail na de boeking van vandaag, en het antwoord van Sanne op de drie vragen.
   await q(
     `insert into emails (client_id, kind, to_email, subject, body, status, sent_at, message_id, automation_key, from_email)
-     values ($1, 'los', 'sanne@kapsalon-testlaan.example', 'Bedankt voor je afspraak, alvast 3 vragen', 'Hoi Sanne, ...', 'verzonden', $2,
-             '<demo-bedankt@gligor.ai>', 'kennismaking-bedankt:demo-c1', 'Gligor <gligor@gligor.ai>')`,
+     values ($1, 'los', 'sanne@kapsalon-testlaan.example', 'Afspraakbevestiging gligor.ai', 'Hoi Sanne, ...', 'verzonden', $2,
+             '<demo-bedankt@gligor.ai>', 'kennismaking-bedankt:demo-c1', '"gligor.ai" <gligor@gligor.ai>')`,
     [c.id, ts(-1, 9)],
   );
   const [reply] = await q<{ id: string }>(
-    "insert into tickets (client_id, subject, status, awaiting_since, created_at) values ($1, 'Re: Bedankt voor je afspraak, alvast 3 vragen', 'nieuw', $2, $2) returning id",
+    "insert into tickets (client_id, subject, status, awaiting_since, created_at) values ($1, 'Re: Afspraakbevestiging gligor.ai', 'nieuw', $2, $2) returning id",
     [c.id, ts(-1, 20)],
   );
   await q(
     `insert into ticket_messages (ticket_id, direction, from_email, to_email, subject, body_text, message_id, in_reply_to, created_at)
-     values ($1, 'in', 'sanne@kapsalon-testlaan.example', 'gligor@gligor.ai', 'Re: Bedankt voor je afspraak, alvast 3 vragen', $2,
+     values ($1, 'in', 'sanne@kapsalon-testlaan.example', 'gligor@gligor.ai', 'Re: Afspraakbevestiging gligor.ai', $2,
              '<demo-antwoord@kapsalon-testlaan.example>', '<demo-bedankt@gligor.ai>', $3)`,
     [
       reply.id,

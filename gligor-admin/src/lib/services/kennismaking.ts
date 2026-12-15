@@ -14,7 +14,8 @@ import { sendEmail } from "./emails";
 export const thanksKey = (uid: string) => `kennismaking-bedankt:${uid}`;
 export const movedKey = (uid: string) => `kennismaking-verplaatst:${uid}`;
 
-const sender = () => `${KENNISMAKING_AFZENDER.naam} <${KENNISMAKING_AFZENDER.email}>`;
+/** "gligor.ai" <gligor@gligor.ai>: de naam tussen aanhalingstekens, want een punt mag niet los in een afzendernaam. */
+const sender = () => `"${KENNISMAKING_AFZENDER.naam.replace(/"/g, "")}" <${KENNISMAKING_AFZENDER.email}>`;
 
 export type BookingMailResult = "bedankmail" | "verplaatsmail" | "al-verstuurd" | "geen" | "mislukt";
 
@@ -42,7 +43,7 @@ async function sendOnce(q: Query, clientId: string, to: string, key: string, mai
 /** Verstuurt de juiste mail bij een webhook-event (hooguit één keer per boeking). */
 export async function sendBookingMail(q: Query, b: CalBooking, clientId: string | null): Promise<BookingMailResult> {
   if (b.event === "cancelled" || !clientId || !b.email) return "geen";
-  const info = { name: b.name, startAt: b.startTime, location: b.location, meetingUrl: b.meetingUrl };
+  const info = { name: b.name, startAt: b.startTime, location: b.location, meetingUrl: b.meetingUrl, uid: b.uid, bookerUrl: b.bookerUrl };
   const rescheduled = b.event === "rescheduled" || Boolean(b.previousUid);
   if (rescheduled) return sendOnce(q, clientId, b.email, movedKey(b.uid), movedMail(info));
   return sendOnce(q, clientId, b.email, thanksKey(b.uid), thanksMail(info));

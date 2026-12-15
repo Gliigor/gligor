@@ -3,7 +3,7 @@
  * verjaardagsmail: wit kaartje, DM Sans, groen accent. De tekst komt uit
  * src/lib/content/kennismaking.ts.
  */
-import { Body, Container, Head, Html, Img, Preview, Section, Text } from "@react-email/components";
+import { Body, Container, Head, Html, Img, Link, Preview, Section, Text } from "@react-email/components";
 import { render } from "@react-email/render";
 import type { MailContent } from "../domain/kennismaking";
 
@@ -18,6 +18,17 @@ const COLORS = {
 const LOGO_URL = "https://gligor.ai/icon-192.png";
 const FONT = "'DM Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
 const P = { margin: "0 0 14px", fontSize: 15, lineHeight: "24px", color: COLORS.ink };
+/** Rustige knop met een dunne rand; werkt ook in Outlook (gewone link met padding). */
+const BUTTON = {
+  display: "inline-block",
+  padding: "8px 14px",
+  border: `1px solid ${COLORS.line}`,
+  borderRadius: 8,
+  fontSize: 14,
+  fontWeight: 600,
+  color: COLORS.navy,
+  textDecoration: "none",
+};
 
 export function KennismakingEmail({ mail }: { mail: MailContent }) {
   return (
@@ -50,6 +61,27 @@ export function KennismakingEmail({ mail }: { mail: MailContent }) {
             <Text style={{ ...P, margin: "0 0 2px" }}>{mail.closing}</Text>
             <Text style={{ ...P, fontWeight: 700, color: COLORS.navy }}>{mail.signature}</Text>
           </Section>
+          {mail.manage && (
+            <Section style={{ padding: "0 32px 20px" }}>
+              <Text style={{ margin: "0 0 10px", fontSize: 14, lineHeight: "21px", color: COLORS.muted }}>{mail.manage.text}</Text>
+              <table role="presentation" cellPadding={0} cellSpacing={0}>
+                <tbody>
+                  <tr>
+                    <td style={{ paddingRight: 8 }}>
+                      <Link href={mail.manage.reschedule.url} style={BUTTON}>
+                        {mail.manage.reschedule.label}
+                      </Link>
+                    </td>
+                    <td>
+                      <Link href={mail.manage.cancel.url} style={BUTTON}>
+                        {mail.manage.cancel.label}
+                      </Link>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </Section>
+          )}
           <Section style={{ padding: "4px 32px 24px", borderTop: `1px solid ${COLORS.line}` }}>
             <table role="presentation" cellPadding={0} cellSpacing={0} style={{ marginTop: 16 }}>
               <tbody>
