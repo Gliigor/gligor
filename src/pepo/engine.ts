@@ -1,12 +1,35 @@
 // Pepo: an original frog-pond shedding game. Match the colour or the symbol
 // of the top card, shout "Pepo!" when you're down to one card, and be first to
-// empty your hand. In Extreme mode there's no draw pile to pick from: you fire
-// the Lily Cannon, and it spits out anywhere from nothing to a pile of cards.
+// empty your hand. Three ways to play:
+// - Classic: can't play? Draw one card; play it if it fits.
+// - Extreme: no draw pile to pick from: you fire the Lily Cannon, and it spits
+//   out anywhere from nothing to a pile of cards.
+// - No Mercy: a 168-card deck full of nasty cards. Draw cards stack (equal or
+//   higher), you draw one card at a time until you can play, 0 passes every
+//   hand on, 7 swaps hands, and anyone holding 25 cards is knocked out.
 import { BasePlayer } from "@/games/net";
 
 export const COLORS = ["lily", "lotus", "sun", "dusk"] as const;
 export type Color = (typeof COLORS)[number];
-export type Kind = number | "hop" | "swirl" | "plus2" | "splash" | "wild" | "wild4";
+export type Kind =
+  | number
+  | "hop"
+  | "swirl"
+  | "plus2"
+  | "splash"
+  | "wild"
+  | "wild4"
+  // No Mercy only
+  | "plus4"
+  | "dump"
+  | "hopall"
+  | "wildswirl4"
+  | "wild6"
+  | "wild10"
+  | "roulette";
+
+export type Mode = "classic" | "extreme" | "nomercy";
+export const MODES: Mode[] = ["extreme", "nomercy", "classic"];
 
 export interface Card {
   id: number;
@@ -14,7 +37,7 @@ export interface Card {
   kind: Kind;
 }
 
-const BOOST_ORDER: Kind[] = ["hop", "swirl", "plus2", "splash", "wild", "wild4"];
+const BOOST_ORDER: Kind[] = ["hop", "hopall", "swirl", "plus2", "plus4", "dump", "splash", "wild", "roulette", "wild4", "wildswirl4", "wild6", "wild10"];
 
 /** How a hand is shown: colour by colour (Lily, Lotus, Sun, Dusk), numbers low
  *  to high with that colour's boosts at the end, and the Pepes last of all. */
@@ -30,6 +53,8 @@ export function sortHand(hand: Card[]): Card[] {
 export const HAND = 7;
 export const MAX_PLAYERS = 6;
 export const GOALS = [0, 200, 500];
+/** No Mercy: holding this many cards knocks you out. */
+export const MERCY = 25;
 /** How many cards one shot of the Lily Cannon fires, with how likely each is. */
 export const CANNON: [number, number][] = [
   [0, 0.42],
@@ -41,6 +66,10 @@ export const CANNON: [number, number][] = [
   [6, 0.02],
 ];
 
+/** How many cards a draw card makes the next player take. */
+export const DRAW_VALUE: Partial<Record<string, number>> = { plus2: 2, plus4: 4, wild4: 4, wildswirl4: 4, wild6: 6, wild10: 10 };
+export const drawValue = (c: Card) => DRAW_VALUE[String(c.kind)] ?? 0;
+
 export interface Player extends BasePlayer {
   /** Only your own hand is sent to you; others are empty with `count` set. */
   hand: Card[];
@@ -48,6 +77,8 @@ export interface Player extends BasePlayer {
   score: number;
   /** Shouted "Pepo!" in time for their last card. */
   called: boolean;
+  /** Knocked out this round by the Mercy rule. */
+  out: boolean;
 }
 
 export type Phase = "lobby" | "playing" | "roundEnd" | "over";
@@ -60,7 +91,7 @@ export interface LogEntry {
 export interface GameState {
   phase: Phase;
   players: Player[];
-  extreme: boolean;
+  mode: Mode;
   /** Points to win; 0 = a single round. */
   goal: number;
   round: number;
@@ -72,12 +103,18 @@ export interface GameState {
   color: Color;
   turn: string | null;
   dir: 1 | -1;
-  /** The player to move has drawn (or fired) this turn and may now play or pass. */
+  /** Classic/Extreme: drew (or fired) this turn and may now play or pass. No Mercy: dug up a card that fits and must play it. */
   drew: boolean;
+  /** No Mercy: cards waiting for the player to move, from stacked draw cards, and the smallest draw card that may go on top. */
+  stack: { total: number; min: number } | null;
+  /** No Mercy: a Pepe Roulette hit `victim`; they pick a colour, then turn cards over one at a time until it shows. */
+  roulette: { victim: string; color: Color | null; flipped: number } | null;
   /** Someone went down to one card without shouting Pepo; anyone can catch them until the next move. */
   exposed: string | null;
   /** The last cannon shot, for the animation. */
   shot: { by: string; n: number; seq: number } | null;
+  /** The last cards someone took by hand (No Mercy), for a small flash. */
+  took: { by: string; n: number; seq: number } | null;
   roundWinner: string | null;
   winner: string | null;
   log: LogEntry[];
@@ -85,11 +122,12 @@ export interface GameState {
 }
 
 export type Action =
-  | { type: "config"; extreme?: boolean; goal?: number }
+  | { type: "config"; mode?: Mode; goal?: number }
   | { type: "start" }
-  | { type: "play"; id: number; color?: Color }
+  | { type: "play"; id: number; color?: Color; target?: string }
   | { type: "draw" }
   | { type: "pass" }
+  | { type: "roulette"; color: Color }
   | { type: "pepo" }
   | { type: "catch"; who: string }
   | { type: "next" }
@@ -98,7 +136,7 @@ export type Action =
 export const newGame = (): GameState => ({
   phase: "lobby",
   players: [],
-  extreme: true,
+  mode: "extreme",
   goal: 200,
   round: 0,
   dealer: 0,
@@ -109,8 +147,11 @@ export const newGame = (): GameState => ({
   turn: null,
   dir: 1,
   drew: false,
+  stack: null,
+  roulette: null,
   exposed: null,
   shot: null,
+  took: null,
   roundWinner: null,
   winner: null,
   log: [],
@@ -121,27 +162,61 @@ export const newGame = (): GameState => ({
 
 export const COLOR_NAME: Record<Color, string> = { lily: "Lily", lotus: "Lotus", sun: "Sun", dusk: "Dusk" };
 
+export const KIND_NAME: Record<Exclude<Kind, number>, string> = {
+  hop: "Hop",
+  swirl: "Swirl",
+  plus2: "+2",
+  splash: "Splash",
+  wild: "Pepe",
+  wild4: "Pepe +4",
+  plus4: "+4",
+  dump: "Dump All",
+  hopall: "Hop All",
+  wildswirl4: "Pepe Swirl +4",
+  wild6: "Pepe +6",
+  wild10: "Pepe +10",
+  roulette: "Pepe Roulette",
+};
+
 export function cardName(c: Card): string {
   const col = c.color ? `${COLOR_NAME[c.color]} ` : "";
   if (typeof c.kind === "number") return `${col}${c.kind}`;
-  return (
-    col +
-    { hop: "Hop", swirl: "Swirl", plus2: "+2", splash: "Splash", wild: "Pepe", wild4: "Pepe +4" }[c.kind]
-  );
+  return col + KIND_NAME[c.kind];
 }
 
 /** Points a card is worth to the round's winner when it's left in someone's hand. */
-export const points = (c: Card) => (typeof c.kind === "number" ? c.kind : c.kind === "wild" || c.kind === "wild4" ? 50 : 20);
+export const points = (c: Card) => (typeof c.kind === "number" ? c.kind : c.color === null ? 50 : 20);
 
-export function fullDeck(extreme: boolean): Card[] {
+export function fullDeck(mode: Mode): Card[] {
   const cards: Omit<Card, "id">[] = [];
-  for (const color of COLORS) {
-    cards.push({ color, kind: 0 });
-    for (let n = 1; n <= 9; n++) cards.push({ color, kind: n }, { color, kind: n });
-    for (const k of ["hop", "swirl", "plus2"] as const) cards.push({ color, kind: k }, { color, kind: k });
-    if (extreme) cards.push({ color, kind: "splash" });
+  const add = (n: number, c: Omit<Card, "id">) => {
+    for (let i = 0; i < n; i++) cards.push(c);
+  };
+  if (mode === "nomercy") {
+    // 37 per colour + 20 Pepes = 168
+    for (const color of COLORS) {
+      for (let n = 0; n <= 9; n++) add(2, { color, kind: n });
+      add(3, { color, kind: "hop" });
+      add(4, { color, kind: "swirl" });
+      add(3, { color, kind: "plus2" });
+      add(2, { color, kind: "plus4" });
+      add(3, { color, kind: "dump" });
+      add(2, { color, kind: "hopall" });
+    }
+    add(8, { color: null, kind: "wildswirl4" });
+    add(4, { color: null, kind: "wild6" });
+    add(4, { color: null, kind: "wild10" });
+    add(4, { color: null, kind: "roulette" });
+  } else {
+    for (const color of COLORS) {
+      add(1, { color, kind: 0 });
+      for (let n = 1; n <= 9; n++) add(2, { color, kind: n });
+      for (const k of ["hop", "swirl", "plus2"] as const) add(2, { color, kind: k });
+      if (mode === "extreme") add(1, { color, kind: "splash" });
+    }
+    add(4, { color: null, kind: "wild" });
+    add(4, { color: null, kind: "wild4" });
   }
-  for (let i = 0; i < 4; i++) cards.push({ color: null, kind: "wild" }, { color: null, kind: "wild4" });
   return cards.map((c, id) => ({ ...c, id }));
 }
 
@@ -158,6 +233,8 @@ export const top = (s: GameState): Card | undefined => s.discard[s.discard.lengt
 
 /** Can this card go on the pile right now? */
 export function canPlay(s: GameState, c: Card): boolean {
+  if (s.roulette) return false;
+  if (s.stack) return drawValue(c) >= s.stack.min;
   if (c.color === null) return true;
   const t = top(s);
   return c.color === s.color || (!!t && t.kind === c.kind);
@@ -176,12 +253,18 @@ const log = (s: GameState, text: string): GameState => ({
   logSeq: s.logSeq + 1,
   log: [...s.log, { id: s.logSeq + 1, text }].slice(-40),
 });
+export const active = (s: GameState) => s.players.filter((p) => !p.out);
 
-/** The seat `steps` places after `id` in the current direction. */
+/** The seat `steps` places after `id` in the current direction, skipping knocked-out players. */
 export function seatAfter(s: GameState, id: string, steps = 1): string {
-  const i = s.players.findIndex((p) => p.id === id);
   const n = s.players.length;
-  return s.players[(((i + s.dir * steps) % n) + n) % n].id;
+  let i = s.players.findIndex((p) => p.id === id);
+  if (i < 0 || active(s).length === 0) return id;
+  for (let k = 0; k < steps; k++) {
+    do i = (((i + s.dir) % n) + n) % n;
+    while (s.players[i].out);
+  }
+  return s.players[i].id;
 }
 
 /** Takes `n` cards off the draw pile for `pid`, reshuffling the discards (minus the top) when it runs out. */
@@ -228,7 +311,7 @@ function fire(s: GameState, pid: string, shots: number, rnd = Math.random): Game
 
 /** A penalty: draw `n` (classic) or fire the cannon `shots` times (Extreme). */
 function punish(s: GameState, pid: string, n: number, shots: number): GameState {
-  if (s.extreme) return fire(s, pid, shots);
+  if (s.mode === "extreme") return fire(s, pid, shots);
   const [next] = take(s, pid, n);
   return log(next, `${playerName(s, pid)} draws ${n}.`);
 }
@@ -237,14 +320,38 @@ function nextTurn(s: GameState, steps = 1): GameState {
   return { ...s, turn: seatAfter(s, s.turn!, steps), drew: false };
 }
 
+const tookFlash = (s: GameState, pid: string, n: number): GameState => ({ ...s, took: { by: pid, n, seq: (s.took?.seq ?? 0) + 1 } });
+
+/**
+ * No Mercy: anyone holding 25 or more cards is out for the round. Their cards
+ * go to the bottom of the draw pile. Ends the round when one player is left.
+ */
+function mercy(s: GameState): GameState {
+  if (s.mode !== "nomercy" || s.phase !== "playing") return s;
+  for (const p of s.players) {
+    if (p.out || p.hand.length < MERCY) continue;
+    const turnWasTheirs = s.turn === p.id;
+    const after = turnWasTheirs ? seatAfter(s, p.id) : s.turn;
+    s = patch(s, p.id, (x) => ({ ...x, out: true, hand: [], count: 0, called: false }));
+    s = { ...s, draw: [...shuffle(p.hand), ...s.draw], deckLeft: s.draw.length + p.hand.length };
+    s = log(s, `💀 ${p.name} hits ${p.hand.length} cards — knocked out by the Mercy rule!`);
+    if (s.roulette?.victim === p.id) s = { ...s, roulette: null };
+    if (turnWasTheirs) s = { ...s, turn: after, drew: false };
+    if (s.exposed === p.id) s = { ...s, exposed: null };
+  }
+  const left = active(s);
+  if (left.length === 1) return endRound(s, left[0].id, true);
+  return s;
+}
+
 // ---------------------------------------------------------------- dealing
 
 function deal(s: GameState, dealer: number): GameState {
-  let draw = shuffle(fullDeck(s.extreme));
+  let draw = shuffle(fullDeck(s.mode));
   const players = s.players.map((p) => {
     const hand = draw.slice(0, HAND);
     draw = draw.slice(HAND);
-    return { ...p, hand, count: HAND, called: false };
+    return { ...p, hand, count: HAND, called: false, out: false };
   });
   // Turn over a number card to start the pile.
   let first = draw.findIndex((c) => typeof c.kind === "number");
@@ -263,8 +370,11 @@ function deal(s: GameState, dealer: number): GameState {
     color: start.color ?? "lily",
     dir: 1,
     drew: false,
+    stack: null,
+    roulette: null,
     exposed: null,
     shot: null,
+    took: null,
     roundWinner: null,
     winner: null,
     turn: players[(dealer + 1) % players.length].id,
@@ -281,7 +391,7 @@ export function addPlayer(s: GameState, p: { id: string; name: string; bot: bool
   if (s.phase !== "lobby") throw new Error("The game has already started.");
   if (s.players.length >= MAX_PLAYERS) throw new Error("The table is full.");
   if (s.players.some((x) => x.id === p.id)) return s;
-  return { ...s, players: [...s.players, { ...p, online: true, hand: [], count: 0, score: 0, called: false }] };
+  return { ...s, players: [...s.players, { ...p, online: true, hand: [], count: 0, score: 0, called: false, out: false }] };
 }
 
 export function removePlayer(s: GameState, id: string): GameState {
@@ -291,32 +401,102 @@ export function removePlayer(s: GameState, id: string): GameState {
 
 // ---------------------------------------------------------------- playing
 
-function endRound(s: GameState, winner: string): GameState {
+function endRound(s: GameState, winner: string, lastStanding = false): GameState {
   const gain = s.players.filter((p) => p.id !== winner).reduce((a, p) => a + p.hand.reduce((b, c) => b + points(c), 0), 0);
   let next = patch(s, winner, (p) => ({ ...p, score: p.score + gain }));
-  next = { ...next, turn: null, drew: false, exposed: null, roundWinner: winner };
+  next = { ...next, turn: null, drew: false, exposed: null, stack: null, roulette: null, roundWinner: winner };
   const w = find(next, winner);
-  next = log(next, `🐸 ${w.name} is out of cards and scores ${gain}!`);
+  next = log(next, lastStanding ? `🐸 ${w.name} is the last frog standing and scores ${gain}!` : `🐸 ${w.name} is out of cards and scores ${gain}!`);
   if (s.goal === 0 || w.score >= s.goal) return log({ ...next, phase: "over", winner }, `${w.name} wins the game! 👑`);
   return { ...next, phase: "roundEnd" };
 }
 
-function play(s: GameState, pid: string, id: number, chosen?: Color): GameState {
+/** No Mercy 0: every hand moves on to the next player in the direction of play. */
+function passHands(s: GameState): GameState {
+  const hands = new Map<string, Card[]>();
+  for (const p of active(s)) hands.set(seatAfter(s, p.id), p.hand);
+  s = { ...s, players: s.players.map((p) => (p.out ? p : { ...p, hand: hands.get(p.id)!, count: hands.get(p.id)!.length, called: false })) };
+  return log(s, "🔄 Every hand moves on to the next frog!");
+}
+
+function play(s: GameState, pid: string, id: number, chosen?: Color, target?: string): GameState {
   const me = find(s, pid);
   const card = me.hand.find((c) => c.id === id);
   if (!card) throw new Error("You don't have that card.");
-  if (!canPlay(s, card)) throw new Error(`That doesn't match — play a ${COLOR_NAME[s.color]} card or a ${cardName(top(s)!).replace(/^\w+ /, "")}.`);
-  if (card.color === null && (!chosen || !COLORS.includes(chosen))) throw new Error("Pick a colour for your Pepe.");
+  if (!canPlay(s, card)) {
+    if (s.stack) throw new Error(`Stack a draw card of +${s.stack.min} or more, or take the ${s.stack.total} cards.`);
+    throw new Error(`That doesn't match — play a ${COLOR_NAME[s.color]} card or a ${cardName(top(s)!).replace(/^\w+ /, "")}.`);
+  }
+  const needsColor = card.color === null && card.kind !== "roulette";
+  if (needsColor && (!chosen || !COLORS.includes(chosen))) throw new Error("Pick a colour for your Pepe.");
+  const mercyMode = s.mode === "nomercy";
+  const swaps = mercyMode && card.kind === 7 && active(s).length > 1 && me.hand.length > 1;
+  if (swaps) {
+    const t = s.players.find((p) => p.id === target);
+    if (!t || t.out || t.id === pid) throw new Error("Pick who to swap hands with.");
+  }
 
-  const hand = me.hand.filter((c) => c.id !== id);
+  let hand = me.hand.filter((c) => c.id !== id);
+  // Dump All: the rest of your cards in that colour go too (under the Dump card).
+  const dumped = mercyMode && card.kind === "dump" ? hand.filter((c) => c.color === card.color) : [];
+  if (dumped.length) hand = hand.filter((c) => c.color !== card.color);
   let next = patch(s, pid, (p) => ({ ...p, hand, count: hand.length, called: hand.length === 1 ? p.called : false }));
-  next = { ...next, discard: [...next.discard, card], color: card.color ?? chosen!, exposed: null };
-  next = log(next, `${me.name} plays ${cardName(card)}${card.color === null ? ` and picks ${COLOR_NAME[chosen!]}` : ""}.`);
+  next = {
+    ...next,
+    discard: [...next.discard, ...dumped, card],
+    color: card.color ?? chosen ?? next.color,
+    exposed: null,
+    drew: false,
+  };
+  next = log(next, `${me.name} plays ${cardName(card)}${needsColor ? ` and picks ${COLOR_NAME[chosen!]}` : ""}.`);
+  if (dumped.length) next = log(next, `🗑️ …and dumps ${dumped.length} more ${COLOR_NAME[card.color!]} card${dumped.length === 1 ? "" : "s"}!`);
 
   if (hand.length === 0) return endRound(next, pid);
   if (hand.length === 1 && !me.called) next = { ...next, exposed: pid };
 
-  const two = s.players.length === 2;
+  const two = active(next).length === 2;
+
+  if (mercyMode) {
+    const dv = drawValue(card);
+    if (card.kind === "wildswirl4") {
+      next = log({ ...next, dir: (next.dir * -1) as 1 | -1 }, "The pond swirls the other way.");
+    }
+    if (dv) {
+      const total = (s.stack?.total ?? 0) + dv;
+      next = { ...next, stack: { total, min: dv } };
+      next = log(next, `${playerName(next, seatAfter(next, pid))} faces ${total} cards — stack or take them!`);
+      return nextTurn(next);
+    }
+    switch (card.kind) {
+      case "hop":
+        next = log(next, `${playerName(next, seatAfter(next, pid))} is hopped over.`);
+        return nextTurn(next, 2);
+      case "hopall":
+        return log({ ...next, drew: false }, `Everyone is hopped over — ${me.name} goes again!`);
+      case "swirl":
+        next = log({ ...next, dir: (next.dir * -1) as 1 | -1 }, "The pond swirls the other way.");
+        return two ? nextTurn(next, 2) : nextTurn(next);
+      case "roulette": {
+        const victim = seatAfter(next, pid);
+        next = log(next, `🎰 ${playerName(next, victim)} must pick a colour and turn cards over until it shows!`);
+        return { ...next, roulette: { victim, color: null, flipped: 0 }, turn: victim, drew: false };
+      }
+      case 0:
+        return mercy(nextTurn(passHands(next)));
+      case 7: {
+        if (!swaps) return nextTurn(next);
+        const t = find(next, target!);
+        const mine = find(next, pid).hand;
+        next = patch(next, pid, (p) => ({ ...p, hand: t.hand, count: t.hand.length, called: false }));
+        next = patch(next, t.id, (p) => ({ ...p, hand: mine, count: mine.length, called: false }));
+        next = log(next, `🔁 ${me.name} swaps hands with ${t.name}!`);
+        return mercy(nextTurn(next));
+      }
+      default:
+        return nextTurn(next);
+    }
+  }
+
   switch (card.kind) {
     case "hop":
       next = log(next, `${playerName(next, seatAfter(next, pid))} is hopped over.`);
@@ -344,12 +524,52 @@ function play(s: GameState, pid: string, id: number, chosen?: Color): GameState 
   }
 }
 
+/** No Mercy "draw": take the stacked cards, flip one card for the roulette, or dig one card for a match. */
+function mercyDraw(s: GameState, pid: string): GameState {
+  const name = playerName(s, pid);
+  if (s.roulette) {
+    const want = s.roulette.color;
+    if (!want) throw new Error("Pick a colour first.");
+    const [next, got] = take(s, pid, 1);
+    const flipped = s.roulette.flipped + got.length;
+    let after = tookFlash(next, pid, got.length);
+    if (!got.length) {
+      after = log(after, `The pond is empty — ${name} stops turning cards over.`);
+      return mercy(nextTurn({ ...after, roulette: null, color: want }));
+    }
+    const c = got[0];
+    if (c.color === want) {
+      after = log(
+        { ...after, roulette: null, color: want },
+        `🎰 ${name} turns over ${cardName(c)} after ${flipped} card${flipped === 1 ? "" : "s"} — ${COLOR_NAME[want]} it is.`,
+      );
+      return mercy(nextTurn(after));
+    }
+    return mercy({ ...after, roulette: { ...s.roulette, flipped } });
+  }
+  if (s.stack) {
+    const [next, got] = take(s, pid, s.stack.total);
+    const after = log(tookFlash({ ...next, stack: null }, pid, got.length), `😵 ${name} takes ${got.length} card${got.length === 1 ? "" : "s"}.`);
+    return mercy(nextTurn(after));
+  }
+  if (s.drew) throw new Error("You found a card that fits — play it!");
+  if (find(s, pid).hand.some((c) => canPlay(s, c))) throw new Error("You have a card that fits — play it.");
+  const [next, got] = take(s, pid, 1);
+  let after = tookFlash(next, pid, got.length);
+  if (!got.length) return nextTurn(log(after, `The pond is empty — ${name} passes.`));
+  if (canPlay(after, got[0])) after = { ...after, drew: true };
+  return mercy(after);
+}
+
 export function apply(s: GameState, pid: string, a: Action): GameState {
   switch (a.type) {
     case "config": {
       if (s.phase !== "lobby") throw new Error("Already started.");
       let next = s;
-      if (a.extreme !== undefined) next = { ...next, extreme: !!a.extreme };
+      if (a.mode !== undefined) {
+        if (!MODES.includes(a.mode)) throw new Error("Unknown mode.");
+        next = { ...next, mode: a.mode };
+      }
       if (a.goal !== undefined) {
         if (!GOALS.includes(a.goal)) throw new Error("Unknown goal.");
         next = { ...next, goal: a.goal };
@@ -369,6 +589,7 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
     case "pepo": {
       if (s.phase !== "playing") throw new Error("Not now.");
       const me = find(s, pid);
+      if (me.out) throw new Error("You're out this round.");
       if (me.hand.length > 2) throw new Error("You can only shout Pepo with two cards or fewer.");
       if (me.called) return s;
       const next = patch(s, pid, (p) => ({ ...p, called: true }));
@@ -379,20 +600,36 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       if (a.who === pid) throw new Error("You can't catch yourself — shout Pepo!");
       const next = log({ ...s, exposed: null }, `🚨 ${playerName(s, pid)} caught ${playerName(s, a.who)} without a Pepo!`);
       const [after] = take(next, a.who, 2);
-      return log(after, `${playerName(s, a.who)} draws 2.`);
+      return mercy(log(after, `${playerName(s, a.who)} draws 2.`));
+    }
+    case "roulette": {
+      if (s.phase !== "playing" || !s.roulette || s.roulette.victim !== pid) throw new Error("Not now.");
+      if (s.roulette.color) throw new Error("You already picked a colour.");
+      if (!COLORS.includes(a.color)) throw new Error("Unknown colour.");
+      return log({ ...s, roulette: { ...s.roulette, color: a.color } }, `${playerName(s, pid)} hopes for ${COLOR_NAME[a.color]}…`);
     }
     case "play":
     case "draw":
     case "pass": {
       if (s.phase !== "playing" || s.turn !== pid) throw new Error("It's not your turn.");
       const cleared = s.exposed && s.exposed !== pid ? { ...s, exposed: null } : s;
-      if (a.type === "play") return play(cleared, pid, a.id, a.color);
+      if (s.mode === "nomercy") {
+        if (a.type === "pass") throw new Error(s.drew ? "You found a card that fits — play it!" : "No passing in No Mercy — draw until you can play.");
+        if (a.type === "draw") return mercyDraw(cleared, pid);
+        if (s.roulette) throw new Error("Turn cards over until your colour shows.");
+        if (s.drew) {
+          const hand = find(s, pid).hand;
+          if (hand[hand.length - 1]?.id !== a.id) throw new Error("Play the card you just found.");
+        }
+        return play(cleared, pid, a.id, a.color, a.target);
+      }
+      if (a.type === "play") return play(cleared, pid, a.id, a.color, a.target);
       if (a.type === "pass") {
-        if (!s.drew) throw new Error(s.extreme ? "Fire the cannon first." : "Draw a card first.");
+        if (!s.drew) throw new Error(s.mode === "extreme" ? "Fire the cannon first." : "Draw a card first.");
         return nextTurn(log(cleared, `${playerName(s, pid)} passes.`));
       }
       if (s.drew) throw new Error("You already drew this turn — play or pass.");
-      if (s.extreme) {
+      if (s.mode === "extreme") {
         let next = fire(cleared, pid, 1);
         const me = find(next, pid);
         if (next.shot!.n === 0 || !me.hand.some((c) => canPlay(next, c))) return nextTurn(next);

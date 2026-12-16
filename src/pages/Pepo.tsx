@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight } from "lucide-react";
 import { PepoBack, PepoCard, TONE } from "@/pepo/Card";
-import { COLORS, COLOR_NAME, Color, GOALS, GameState, Action, canPlay, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
+import { COLORS, COLOR_NAME, Color, GOALS, GameState, Action, MERCY, Mode, active, canPlay, cardName, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
 import { pepo } from "@/pepo/def";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
@@ -39,6 +39,23 @@ const rules = (
       six cards. +2 means one shot at the next player, Pepe +4 means two. <b>Splash ≈</b> fires the cannon once at everyone
       else.
     </li>
+    <li>
+      <b>No Mercy mode:</b> a 168-card deck, and no passing — can't play? Tap the pile to draw <b>one card at a time</b> until
+      one fits, then play it.
+    </li>
+    <li>
+      No Mercy draw cards (<b>+2, +4, Pepe Swirl +4, Pepe +6, Pepe +10</b>) <b>stack</b>: answer with a draw card of the same
+      size or bigger and the next player gets the lot. Can't? Take them all and your turn is over.
+    </li>
+    <li>
+      No Mercy specials: <b>Hop All</b> skips everyone so you go again. <b>Dump All</b> throws away every card of its colour
+      from your hand. <b>Pepe Roulette</b>: the next player picks a colour and turns cards over one by one until it shows,
+      keeping them all. <b>0</b> passes every hand on to the next player, <b>7</b> swaps your hand with someone you pick.
+    </li>
+    <li>
+      No Mercy <b>Mercy rule</b>: hold <b>{MERCY}</b> cards or more and you're knocked out. Last frog standing (or first to
+      empty their hand) wins the round.
+    </li>
     <li>The winner of a round scores the cards left in everyone's hands: numbers at face value, actions 20, Pepes 50.</li>
   </Rules>
 );
@@ -57,6 +74,12 @@ const meta: GameMeta = {
   toolbar: <SoundControl />,
 };
 
+const MODE_INFO: [Mode, string, string][] = [
+  ["extreme", "💥 Extreme", "Fire the Lily Cannon"],
+  ["nomercy", "💀 No Mercy", "Stacking, 168 cards, out at 25"],
+  ["classic", "Classic", "Draw one card"],
+];
+
 const opt = (on: boolean) =>
   `rounded-xl border px-2 py-2 text-sm font-bold transition disabled:opacity-100 ${
     on ? "border-[#f5d37a] bg-[#f5d37a]/15 text-[#fff1c4]" : "border-white/15 bg-black/20 text-[#a9c7a0]"
@@ -65,15 +88,13 @@ const opt = (on: boolean) =>
 const LobbyOptions = ({ c, v }: { c: Ctl; v: View }) => (
   <div>
     <p className="mb-2 text-xs uppercase tracking-widest text-[#f5d37a]/80">Mode</p>
-    <div className="grid grid-cols-2 gap-2">
-      <button disabled={!c.isHost} className={opt(v.extreme)} onClick={() => c.act({ type: "config", extreme: true })}>
-        💥 Extreme
-        <span className="block text-xs font-normal opacity-80">Fire the Lily Cannon</span>
-      </button>
-      <button disabled={!c.isHost} className={opt(!v.extreme)} onClick={() => c.act({ type: "config", extreme: false })}>
-        Classic
-        <span className="block text-xs font-normal opacity-80">Draw one card</span>
-      </button>
+    <div className="grid grid-cols-3 gap-2">
+      {MODE_INFO.map(([m, name, note]) => (
+        <button key={m} disabled={!c.isHost} className={opt(v.mode === m)} onClick={() => c.act({ type: "config", mode: m })}>
+          {name}
+          <span className="block text-xs font-normal opacity-80">{note}</span>
+        </button>
+      ))}
     </div>
     <p className="mb-2 mt-4 text-xs uppercase tracking-widest text-[#f5d37a]/80">Play to</p>
     <div className="grid grid-cols-3 gap-2">
@@ -126,14 +147,70 @@ const ColorPicker = ({ onPick, onCancel }: { onPick: (c: Color) => void; onCance
   </div>
 );
 
+/** "😵 Kek takes 8" whenever someone takes a pile in No Mercy. One-card draws just click. */
+function useTook(v: View) {
+  const last = useRef(v.took?.seq ?? 0);
+  const [took, setTook] = useState<View["took"]>(null);
+  useEffect(() => {
+    if (!v.took || v.took.seq <= last.current) return;
+    last.current = v.took.seq;
+    playSfx(v.took.n >= 6 ? "blunder" : "card");
+    if (v.took.n < 2) return;
+    setTook(v.took);
+    const t = setTimeout(() => setTook(null), 1800);
+    return () => clearTimeout(t);
+  }, [v.took]);
+  return took;
+}
+
+/** A 7 in No Mercy: pick whose hand to take. */
+const SwapPicker = ({ v, me, onPick, onCancel }: { v: View; me: string; onPick: (id: string) => void; onCancel: () => void }) => (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onCancel}>
+    <div className="frog-pop w-full max-w-xs rounded-3xl border border-[#f5d37a]/50 bg-[#0b2219] p-4" onClick={(e) => e.stopPropagation()}>
+      <p className="mb-3 text-center font-bold text-[#fff1c4]">🔁 Swap hands with…</p>
+      <div className="grid gap-2">
+        {active(v)
+          .filter((p) => p.id !== me)
+          .map((p) => (
+            <button key={p.id} className={`${btn} flex items-center justify-between border border-white/15 bg-black/30`} onClick={() => onPick(p.id)}>
+              <span className="truncate">{p.name}</span>
+              <b className="text-xl text-[#f5d37a]">
+                {p.count} <span className="text-xs font-normal text-[#a9c7a0]">cards</span>
+              </b>
+            </button>
+          ))}
+      </div>
+      <button className="mt-3 w-full text-center text-sm text-[#9fc79a] underline" onClick={onCancel}>
+        Cancel
+      </button>
+    </div>
+  </div>
+);
+
+/** How many cards a player holds, big and clear; in No Mercy out of the 25 that knock you out. */
+const CardCount = ({ n, mercy, out, big }: { n: number; mercy: boolean; out?: boolean; big?: boolean }) => {
+  if (out) return <span className="rounded-lg bg-red-900/60 px-2 py-0.5 text-sm font-black text-red-200">💀 OUT</span>;
+  const tone = mercy && n >= 20 ? "text-red-300" : mercy && n >= 15 ? "text-[#e6a23c]" : n <= 2 ? "text-[#f5d37a]" : "text-[#fff1c4]";
+  return (
+    <span className="inline-flex shrink-0 items-baseline gap-1 rounded-lg bg-black/45 px-2 py-0.5" aria-label={`${n} cards`}>
+      <b className={`${big ? "text-2xl" : "text-xl"} font-black leading-none ${tone}`}>{n}</b>
+      <span className="text-[10px] text-[#a9c7a0]">{mercy ? `/ ${MERCY}` : n === 1 ? "card" : "cards"}</span>
+    </span>
+  );
+};
+
 const Game = ({ c, v }: { c: Ctl; v: View }) => {
   useMusic();
   const mobile = useIsMobile();
   const cheers = useCheers(v.social);
   const shot = useShot(v);
+  const took = useTook(v);
   const me = v.players.find((p) => p.id === c.me);
   const myTurn = v.phase === "playing" && v.turn === c.me;
   const [wild, setWild] = useState<number | null>(null);
+  const [swap, setSwap] = useState<number | null>(null);
+  const noMercy = v.mode === "nomercy";
+  const cannon = v.mode === "extreme";
   const t = top(v);
 
   const pileStamp = v.discard.length;
@@ -160,9 +237,16 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
     const card = me.hand.find((x) => x.id === id)!;
     if (!canPlay(v, card)) {
       playSfx("error");
-      return toast.error(`Needs ${COLOR_NAME[v.color]} or a ${t ? String(t.kind).replace("plus2", "+2") : "match"}`, { id: "pepo-hint" });
+      if (v.roulette) return toast.error("Turn cards over until the colour shows", { id: "pepo-hint" });
+      if (v.stack) return toast.error(`Only a draw card of +${v.stack.min} or more can go on the stack`, { id: "pepo-hint" });
+      return toast.error(`Needs ${COLOR_NAME[v.color]} or a ${t ? cardName(t).replace(/^\w+ /, "") : "match"}`, { id: "pepo-hint" });
     }
-    if (card.color === null) return setWild(id);
+    if (noMercy && v.drew && me.hand[me.hand.length - 1]?.id !== id) {
+      playSfx("error");
+      return toast.error("Play the card you just found", { id: "pepo-hint" });
+    }
+    if (card.color === null && card.kind !== "roulette") return setWild(id);
+    if (noMercy && card.kind === 7 && me.hand.length > 1 && active(v).length > 1) return setSwap(id);
     c.act({ type: "play", id });
   };
 
@@ -170,6 +254,31 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const nextUp = v.turn ? seatAfter(v, v.turn) : null;
   const canPepo = !!me && v.phase === "playing" && me.hand.length <= 2 && me.hand.length > 0 && !me.called;
   const playable = me && myTurn ? me.hand.filter((x) => canPlay(v, x)).length : 0;
+  const victim = v.roulette?.victim === c.me;
+  const canDraw = myTurn && !v.drew && !(v.roulette && !v.roulette.color);
+  const drawLabel = cannon
+    ? "Fire the Lily Cannon"
+    : noMercy && v.stack
+      ? `Take ${v.stack.total} cards`
+      : v.roulette
+        ? "Turn over a card"
+        : "Draw a card";
+  const drawNote = cannon ? "fire it" : noMercy && v.stack && myTurn ? `take ${v.stack.total}` : victim ? "turn over" : "draw";
+  const handHint = (() => {
+    if (!me) return "";
+    if (v.phase !== "playing") return `You: ${me.score} pts`;
+    if (me.out) return "💀 Knocked out by the Mercy rule — back next round";
+    if (!myTurn) return `${playerName(v, v.turn)} is playing…`;
+    if (noMercy) {
+      if (victim) return v.roulette!.color ? `Tap the pile until a ${COLOR_NAME[v.roulette!.color]} card shows` : "Pick a colour for the roulette";
+      if (v.stack) return playable ? `Stack a +${v.stack.min} or bigger — or take ${v.stack.total}` : `Nothing to stack — take ${v.stack.total}`;
+      if (v.drew) return "It fits! Play the card you found";
+      return playable ? "YOUR TURN — tap a glowing card" : "Nothing fits — tap the pile, one card at a time";
+    }
+    if (v.drew) return "Play the card you got, or pass";
+    if (playable) return "YOUR TURN — tap a glowing card";
+    return cannon ? "Nothing fits — fire the cannon!" : "Nothing fits — draw a card";
+  })();
 
   return (
     <div className="mx-auto max-w-3xl space-y-3">
@@ -180,9 +289,9 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           return (
             <div
               key={p.id}
-              className={`relative min-w-[120px] rounded-2xl border px-3 py-2 transition ${
+              className={`relative min-w-[132px] rounded-2xl border px-3 py-2 transition ${
                 turn ? "frog-turn-glow border-[#f5d37a]/70 bg-[#f5d37a]/[0.07]" : "border-white/10 bg-[#071815]/70"
-              }`}
+              } ${p.out ? "opacity-50" : ""}`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-1.5">
@@ -191,17 +300,25 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
                 </span>
                 <span className="text-[11px] text-[#a9c7a0]">{p.score} pts</span>
               </div>
-              <div className="mt-1.5 flex items-center gap-1">
+              <div className="mt-1.5 flex items-center justify-between gap-2">
                 <span className="flex">
-                  {Array.from({ length: Math.min(p.count, 10) }, (_, i) => (
-                    <span key={i} className={i ? "-ml-3" : ""}>
+                  {Array.from({ length: Math.min(p.count, 8) }, (_, i) => (
+                    <span key={i} className={i ? "-ml-3.5" : ""}>
                       <PepoBack size="xs" />
                     </span>
                   ))}
                 </span>
-                <b className="ml-1 text-sm">{p.count}</b>
-                {p.count === 1 && p.called && <span className="ml-1 rounded bg-[#f5d37a] px-1 text-[10px] font-black text-[#1b1604]">PEPO!</span>}
+                <CardCount n={p.count} mercy={noMercy} out={p.out} big />
               </div>
+              {noMercy && !p.out && (
+                <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10" aria-hidden>
+                  <div
+                    className={`h-full rounded-full ${p.count >= 20 ? "bg-red-400" : p.count >= 15 ? "bg-[#e6a23c]" : "bg-[#9be86c]"}`}
+                    style={{ width: `${Math.min(100, (p.count / MERCY) * 100)}%` }}
+                  />
+                </div>
+              )}
+              {p.count === 1 && p.called && <span className="mt-1 inline-block rounded bg-[#f5d37a] px-1 text-[10px] font-black text-[#1b1604]">PEPO!</span>}
               {v.exposed === p.id && (
                 <button
                   className={`${btn} frog-urgent mt-1.5 w-full bg-red-500 py-1 text-xs text-white`}
@@ -224,14 +341,14 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           <div className="flex flex-col items-center gap-1">
             <button
               type="button"
-              disabled={!myTurn || v.drew}
+              disabled={!canDraw}
               onClick={() => c.act({ type: "draw" })}
-              className={`relative rounded-2xl transition active:scale-95 disabled:cursor-default ${myTurn && !v.drew ? "frog-turn-glow" : ""} ${
+              className={`relative rounded-2xl transition active:scale-95 disabled:cursor-default ${canDraw ? "frog-turn-glow" : ""} ${
                 shot && shot.n > 0 ? "frog-shake" : ""
               }`}
-              aria-label={v.extreme ? "Fire the Lily Cannon" : "Draw a card"}
+              aria-label={drawLabel}
             >
-              {v.extreme ? (
+              {cannon ? (
                 <span className="flex h-[110px] w-[76px] flex-col items-center justify-center rounded-2xl border-2 border-[#f5d37a] bg-[radial-gradient(circle_at_50%_35%,#3b2a12,#120c04_75%)] text-[#f5d37a]">
                   <span className="text-3xl">💥</span>
                   <span className="mt-1 text-[10px] font-black uppercase leading-tight tracking-wider">Lily
@@ -243,7 +360,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
               )}
             </button>
             <span className="text-[11px] text-[#a9c7a0]">
-              {v.extreme ? "fire it" : "draw"} · {v.deckLeft} left
+              {drawNote} · {v.deckLeft} left
             </span>
           </div>
 
@@ -258,6 +375,48 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           </div>
         </div>
 
+        {v.stack && v.phase === "playing" && (
+          <div className="mt-3 rounded-2xl border border-red-400/50 bg-red-900/30 px-3 py-2 text-center text-sm">
+            <b className="text-lg text-red-200">⚠️ {v.stack.total} cards</b> waiting for{" "}
+            <b>{v.turn === c.me ? "you" : playerName(v, v.turn)}</b>
+            <span className="block text-xs text-[#f3d1c8]">Stack a +{v.stack.min} or bigger to pass them on — or take them all.</span>
+          </div>
+        )}
+        {v.roulette && v.phase === "playing" && (
+          <div className="mt-3 rounded-2xl border border-[#f5d37a]/50 bg-black/40 px-3 py-2 text-center text-sm">
+            {v.roulette.victim === c.me && !v.roulette.color ? (
+              <>
+                <p className="font-bold text-[#fff1c4]">🎰 Pepe Roulette! Pick a colour — then turn cards over until it shows.</p>
+                <div className="mt-2 grid grid-cols-4 gap-1.5">
+                  {COLORS.map((col) => (
+                    <button
+                      key={col}
+                      className={`${btn} border-2 px-1 py-2 text-xs text-white`}
+                      style={{ background: TONE[col].bg, borderColor: TONE[col].edge }}
+                      onClick={() => c.act({ type: "roulette", color: col })}
+                    >
+                      {COLOR_NAME[col]}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : v.roulette.color ? (
+              <p>
+                🎰 {v.roulette.victim === c.me ? "You are" : `${playerName(v, v.roulette.victim)} is`} turning cards over until a{" "}
+                <span className="inline-block h-3 w-3 rounded-full border border-white/40 align-middle" style={{ background: TONE[v.roulette.color].bg }} />{" "}
+                <b>{COLOR_NAME[v.roulette.color]}</b> card shows · <b>{v.roulette.flipped}</b> so far
+                {v.roulette.victim === c.me && <span className="block text-xs text-[#f5d37a]">Tap the pile — one card per tap.</span>}
+              </p>
+            ) : (
+              <p>🎰 {playerName(v, v.roulette.victim)} is picking a colour for the Pepe Roulette…</p>
+            )}
+          </div>
+        )}
+        {took && (
+          <div className="frog-pop pointer-events-none absolute inset-x-0 top-2 z-20 mx-auto w-fit rounded-full bg-black/80 px-4 py-1.5 text-center text-lg font-black text-red-200 shadow-xl">
+            😵 {took.by === c.me ? "You take" : `${playerName(v, took.by)} takes`} {took.n}!
+          </div>
+        )}
         {shot && (
           <div className="frog-pop pointer-events-none absolute inset-x-0 top-2 z-20 mx-auto w-fit rounded-full bg-black/80 px-4 py-1.5 text-center text-lg font-black text-[#f5d37a] shadow-xl">
             {shot.n === 0 ? `💨 ${playerName(v, shot.by)}: nothing!` : `💥 ${shot.n} card${shot.n === 1 ? "" : "s"} for ${playerName(v, shot.by)}!`}
@@ -297,21 +456,17 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           aria-label="Your hand"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className={`text-sm font-bold ${myTurn ? "text-[#f5d37a]" : "text-[#a9c7a0]"}`}>
-              {v.phase !== "playing"
-                ? `You: ${me.score} pts`
-                : myTurn
-                  ? v.drew
-                    ? "Play the card you got, or pass"
-                    : playable
-                      ? "YOUR TURN — tap a glowing card"
-                      : v.extreme
-                        ? "Nothing fits — fire the cannon!"
-                        : "Nothing fits — draw a card"
-                  : `${playerName(v, v.turn)} is playing…`}
+            <p className={`flex items-center gap-2 text-sm font-bold ${myTurn ? "text-[#f5d37a]" : "text-[#a9c7a0]"}`}>
+              <CardCount n={me.hand.length} mercy={noMercy} out={me.out} />
+              <span>{handHint}</span>
             </p>
             <div className="flex gap-2">
-              {myTurn && v.drew && (
+              {myTurn && v.stack && (
+                <button className={`${btn} bg-red-500/80 py-1.5 text-sm text-white`} onClick={() => c.act({ type: "draw" })}>
+                  Take {v.stack.total}
+                </button>
+              )}
+              {myTurn && v.drew && !noMercy && (
                 <button className={`${btn} bg-white/10 py-1.5 text-sm`} onClick={() => c.act({ type: "pass" })}>
                   Pass
                 </button>
@@ -356,6 +511,17 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
       </div>
       {rules}
 
+      {swap !== null && (
+        <SwapPicker
+          v={v}
+          me={c.me}
+          onCancel={() => setSwap(null)}
+          onPick={(target) => {
+            c.act({ type: "play", id: swap, target });
+            setSwap(null);
+          }}
+        />
+      )}
       {wild !== null && (
         <ColorPicker
           onCancel={() => setWild(null)}

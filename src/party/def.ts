@@ -16,7 +16,7 @@ export interface PartyGame {
 
 /** The games the lobby can start, in the order they're shown. */
 export const PARTY_GAMES: PartyGame[] = [
-  { id: "pepo", name: "Pepo", path: "/pepo", blurb: "Match colour or number, empty your hand, shout Pepo!", min: 2, max: 6 },
+  { id: "pepo", name: "Pepo", path: "/pepo", blurb: "Match colour or number, empty your hand, shout Pepo! Extreme, No Mercy or Classic.", min: 2, max: 6 },
   { id: "peperoll", name: "Pepe Roll", path: "/peperoll", blurb: "Five dice, three rolls, thirteen boxes. Roll a PEPE!", min: 2, max: 6 },
   { id: "pepe7", name: "Pepe 7", path: "/pepe7", blurb: "Hit or stay. Seven different numbers wins.", min: 2, max: 6 },
   { id: "pepebo", name: "Pepebo", path: "/pepebo", blurb: "Empty your stock pile first. Pepes are wild.", min: 2, max: 4 },

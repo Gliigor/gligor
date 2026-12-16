@@ -1,13 +1,15 @@
 // Pepo cards: four pond colours, a lily pad in the middle carrying a Pepe (the
 // faces from Pepebo): the number's face, or for a boost its own Pepe with the
 // boost's symbol on it. The back is the one every frog card game shares.
-import { ArrowLeftRight, ChevronsRight, Waves } from "lucide-react";
+import { ArrowLeftRight, ChevronsRight, Trash2, Waves } from "lucide-react";
 import { WILD_FACE, faceFor, LOGO_FACE } from "@/games/faces";
 import { BackFace, CARD_BACK_BG, CARD_BACK_EDGE } from "@/games/CardBack";
+import { Card as CardT, Color } from "./engine";
 
 /** Which Pepe each boost shows. */
-const BOOST_FACE = { hop: 11, swirl: 12, plus2: 8, splash: 2 } as const;
-import { Card as CardT, Color } from "./engine";
+const BOOST_FACE = { hop: 11, swirl: 12, plus2: 8, splash: 2, plus4: 6, dump: 10, hopall: 5 } as const;
+/** The badge on a wild Pepe that does more than change the colour. */
+const WILD_BADGE: Partial<Record<string, string>> = { wild4: "+4", wildswirl4: "⇄+4", wild6: "+6", wild10: "+10", roulette: "🎰" };
 
 export const TONE: Record<Color, { bg: string; edge: string; ink: string; pad: string }> = {
   lily: { bg: "linear-gradient(160deg, #6fcf6a, #2f8f45)", edge: "#1f6a33", ink: "#0f3d1c", pad: "#d9f5c8" },
@@ -25,7 +27,23 @@ const SIZES = {
 export type CardSize = keyof typeof SIZES;
 
 const symbol = (k: CardT["kind"]) =>
-  typeof k === "number" ? String(k) : { hop: "⇥", swirl: "⇄", plus2: "+2", splash: "≈", wild: "★", wild4: "+4" }[k];
+  typeof k === "number"
+    ? String(k)
+    : {
+        hop: "⇥",
+        swirl: "⇄",
+        plus2: "+2",
+        splash: "≈",
+        wild: "★",
+        wild4: "+4",
+        plus4: "+4",
+        dump: "✕",
+        hopall: "⇥⇥",
+        wildswirl4: "⇄4",
+        wild6: "+6",
+        wild10: "+10",
+        roulette: "🎰",
+      }[k];
 
 const Face = ({ src, size }: { src: string; size: number }) => (
   <img src={src} alt="" aria-hidden draggable={false} className="pointer-events-none select-none object-contain" style={{ width: size, height: size }} />
@@ -72,9 +90,15 @@ export const PepoCard = ({ card, as, size = "md", playable, dim, onClick, label,
         <ArrowLeftRight size={icon} color="#fff" strokeWidth={3.5} />
       ) : kind === "splash" ? (
         <Waves size={icon} color="#fff" strokeWidth={3.5} />
+      ) : kind === "dump" ? (
+        <Trash2 size={icon} color="#fff" strokeWidth={3} />
+      ) : kind === "hopall" ? (
+        <span className="font-black leading-none text-white" style={{ fontSize: z.pad * 0.2 }}>
+          ALL
+        </span>
       ) : (
         <span className="font-black leading-none text-white" style={{ fontSize: z.pad * 0.26 }}>
-          +2
+          {kind === "plus4" ? "+4" : "+2"}
         </span>
       );
     return (
@@ -124,8 +148,10 @@ export const PepoCard = ({ card, as, size = "md", playable, dim, onClick, label,
           </span>
         </>
       )}
-      {card.kind === "wild4" && z.pad > 0 && (
-        <span className="absolute bottom-1 left-1/2 -translate-x-1/2 rounded bg-black/70 px-1 text-[10px] leading-tight">+4</span>
+      {WILD_BADGE[String(card.kind)] && z.pad > 0 && (
+        <span className="absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/75 px-1 text-[10px] leading-tight">
+          {WILD_BADGE[String(card.kind)]}
+        </span>
       )}
     </Tag>
   );

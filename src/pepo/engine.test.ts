@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { Card, GameState, sortHand, addPlayer, apply, canPlay, fullDeck, newGame, viewFor } from "./engine";
+import { Card, GameState, MERCY, Mode, Player, sortHand, addPlayer, apply, canPlay, fullDeck, newGame, viewFor } from "./engine";
 import { botMove, safeMove } from "./bot";
 
-const table = (n: number, extreme: boolean, goal = 200): GameState => {
-  let s = { ...newGame(), extreme, goal };
+const table = (n: number, extreme: boolean | Mode, goal = 200): GameState => {
+  const mode: Mode = extreme === true ? "extreme" : extreme === false ? "classic" : extreme;
+  let s = { ...newGame(), mode, goal };
   for (let i = 0; i < n; i++) s = addPlayer(s, { id: `p${i}`, name: `P${i}`, bot: true });
   return apply(s, "p0", { type: "start" });
 };
@@ -11,9 +12,10 @@ const table = (n: number, extreme: boolean, goal = 200): GameState => {
 const cardsInPlay = (s: GameState) => s.draw.length + s.discard.length + s.players.reduce((a, p) => a + p.hand.length, 0);
 
 describe("pepo", () => {
-  it("builds a 108-card classic deck and a 112-card Extreme deck", () => {
-    expect(fullDeck(false)).toHaveLength(108);
-    expect(fullDeck(true)).toHaveLength(112);
+  it("builds a 108-card classic deck, a 112-card Extreme deck and a 168-card No Mercy deck", () => {
+    expect(fullDeck("classic")).toHaveLength(108);
+    expect(fullDeck("extreme")).toHaveLength(112);
+    expect(fullDeck("nomercy")).toHaveLength(168);
   });
 
   it("deals seven each and starts on a number", () => {
@@ -54,10 +56,10 @@ describe("pepo", () => {
     expect(s.exposed).toBeNull();
   });
 
-  for (const extreme of [false, true]) {
-    it(`bots finish whole games (${extreme ? "Extreme" : "classic"}) without losing cards`, () => {
+  for (const mode of ["classic", "extreme", "nomercy"] as Mode[]) {
+    it(`bots finish whole games (${mode}) without losing cards`, () => {
       for (let g = 0; g < 150; g++) {
-        let s = table(2 + (g % 5), extreme);
+        let s = table(2 + (g % 5), mode);
         const total = cardsInPlay(s);
         for (let step = 0; step < 6000 && s.phase !== "over"; step++) {
           if (s.phase === "roundEnd") {
@@ -92,5 +94,103 @@ describe("sortHand", () => {
       { id: 9, color: "lotus", kind: 5 },
     ];
     expect(sortHand(hand).map((c) => c.id)).toEqual([6, 4, 3, 9, 8, 2, 7, 5, 1]);
+  });
+});
+
+describe("No Mercy", () => {
+  const withHands = (s: GameState, hands: Record<string, Card[]>): GameState => ({
+    ...s,
+    players: s.players.map((p) => (hands[p.id] ? { ...p, hand: hands[p.id], count: hands[p.id].length } : p)),
+  });
+  const c = (id: number, color: Card["color"], kind: Card["kind"]): Card => ({ id, color, kind });
+  const filler = (from: number, n: number): Card[] => Array.from({ length: n }, (_, i) => c(from + i, "dusk", (i % 9) + 1));
+  const base = (n = 3): GameState => ({ ...table(n, "nomercy"), turn: "p0", dir: 1, color: "lily", discard: [c(900, "lily", 5)] });
+
+  it("stacks draw cards (equal or higher) and makes the next player take the total", () => {
+    let s = withHands(base(), { p0: [c(1, "lily", "plus2"), ...filler(100, 3)], p1: [c(2, null, "wild6"), c(3, "sun", "plus2"), ...filler(200, 3)] });
+    s = apply(s, "p0", { type: "play", id: 1 });
+    expect(s.stack).toEqual({ total: 2, min: 2 });
+    expect(s.turn).toBe("p1");
+    s = apply(s, "p1", { type: "play", id: 2, color: "sun" });
+    expect(s.stack).toEqual({ total: 8, min: 6 });
+    // p2 has nothing to stack and takes all 8 in one go
+    const before = s.players[2].hand.length;
+    s = apply(s, "p2", { type: "draw" });
+    expect(s.players[2].hand.length).toBe(before + 8);
+    expect(s.stack).toBeNull();
+    expect(s.turn).toBe("p0");
+  });
+
+  it("won't let a smaller draw card go on a bigger one", () => {
+    let s = withHands(base(), { p0: [c(1, null, "wild6"), ...filler(100, 3)], p1: [c(2, "lily", "plus4"), ...filler(200, 3)] });
+    s = apply(s, "p0", { type: "play", id: 1, color: "lily" });
+    expect(() => apply(s, "p1", { type: "play", id: 2 })).toThrow(/\+6 or more/);
+  });
+
+  it("digs one card per click until one fits, then that card must be played", () => {
+    let s = withHands(base(2), { p0: filler(100, 4), p1: filler(200, 4) });
+    s = { ...s, color: "lily", discard: [c(900, "lily", "hop")] };
+    s = { ...s, draw: [c(50, "lily", 3), c(51, "sun", 4), c(52, "lotus", 6)] }; // drawn from the end
+    expect(() => apply(s, "p0", { type: "pass" })).toThrow(/No passing/);
+    s = apply(s, "p0", { type: "draw" });
+    expect(s.turn).toBe("p0");
+    expect(s.drew).toBe(false);
+    s = apply(s, "p0", { type: "draw" });
+    expect(s.drew).toBe(false);
+    s = apply(s, "p0", { type: "draw" });
+    expect(s.drew).toBe(true);
+    expect(() => apply(s, "p0", { type: "draw" })).toThrow(/play it/);
+    s = apply(s, "p0", { type: "play", id: 50 });
+    expect(s.turn).toBe("p1");
+  });
+
+  it("Pepe Roulette: the next player picks a colour and turns cards over one by one", () => {
+    let s = withHands(base(2), { p0: [c(1, null, "roulette"), ...filler(100, 3)], p1: filler(200, 3) });
+    s = { ...s, draw: [c(60, "sun", 2), c(61, null, "wild6"), c(62, "lotus", 7)] };
+    s = apply(s, "p0", { type: "play", id: 1 });
+    expect(s.roulette).toEqual({ victim: "p1", color: null, flipped: 0 });
+    expect(() => apply(s, "p1", { type: "draw" })).toThrow(/colour first/);
+    s = apply(s, "p1", { type: "roulette", color: "sun" });
+    s = apply(s, "p1", { type: "draw" }); // lotus 7
+    s = apply(s, "p1", { type: "draw" }); // a Pepe doesn't count
+    expect(s.roulette?.flipped).toBe(2);
+    s = apply(s, "p1", { type: "draw" }); // sun 2
+    expect(s.roulette).toBeNull();
+    expect(s.color).toBe("sun");
+    expect(s.players[1].hand).toHaveLength(6);
+    expect(s.turn).toBe("p0");
+  });
+
+  it("7 swaps hands with a chosen player and 0 passes every hand on", () => {
+    let s = withHands(base(3), { p0: [c(1, "lily", 7), c(2, "lily", 0), c(3, "sun", 3)], p1: filler(200, 5), p2: filler(300, 2) });
+    expect(() => apply(s, "p0", { type: "play", id: 1 })).toThrow(/swap/);
+    s = apply(s, "p0", { type: "play", id: 1, target: "p2" });
+    expect(s.players[0].hand.map((x) => x.id)).toEqual([300, 301]);
+    expect(s.players[2].hand.map((x) => x.id)).toEqual([2, 3]);
+
+    let t = withHands(base(3), { p0: [c(2, "lily", 0), c(3, "sun", 3)], p1: filler(200, 5), p2: filler(300, 2) });
+    t = apply(t, "p0", { type: "play", id: 2 });
+    expect(t.players[1].hand.map((x) => x.id)).toEqual([3]);
+    expect(t.players[2].hand).toHaveLength(5);
+    expect(t.players[0].hand).toHaveLength(2);
+  });
+
+  it("Dump All throws away every card of that colour; Hop All lets you go again", () => {
+    let s = withHands(base(3), { p0: [c(1, "lily", "dump"), c(2, "lily", 4), c(3, "lily", 8), c(4, "sun", 1), c(5, "lily", "hopall")], p1: filler(200, 3), p2: filler(300, 3) });
+    s = apply(s, "p0", { type: "play", id: 5 });
+    expect(s.turn).toBe("p0");
+    s = apply(s, "p0", { type: "play", id: 1 });
+    expect(s.players[0].hand.map((x) => x.id)).toEqual([4]);
+    expect(s.discard.slice(-3).map((x) => x.id)).toEqual([2, 3, 1]);
+  });
+
+  it("knocks out anyone who reaches 25 cards, and the last frog standing wins", () => {
+    let s = withHands(base(2), { p0: [c(1, null, "wild10"), ...filler(100, 3)], p1: filler(200, MERCY - 5) });
+    s = apply(s, "p0", { type: "play", id: 1, color: "lily" });
+    s = apply(s, "p1", { type: "draw" });
+    const p1 = s.players[1] as Player;
+    expect(p1.out).toBe(true);
+    expect(s.phase === "over" || s.phase === "roundEnd").toBe(true);
+    expect(s.roundWinner).toBe("p0");
   });
 });
