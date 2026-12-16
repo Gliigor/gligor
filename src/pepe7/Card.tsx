@@ -1,8 +1,9 @@
 // Cards for Pepe 7. Numbers each get their own ink and the Pepebo frog face for
 // that number; the 7 is the big Pepe (the open-mouth one), 0 the happy one.
+// Bonus and action cards carry a Pepe too, and the back is the shared one.
 import { Heart, Layers, Snowflake } from "lucide-react";
-import { FrogHead } from "@/pepudo/Die";
 import { LOGO_FACE, WILD_FACE, faceFor } from "@/games/faces";
+import { FrogCardBack } from "@/games/CardBack";
 
 const Face = ({ src, size, className = "" }: { src: string; size: number; className?: string }) => (
   <img
@@ -109,18 +110,32 @@ export const PepeCard = ({ card, size = "md", fresh, dim, bad }: Props) => {
         style={{ ...style, background: "linear-gradient(160deg, #ffe08a, #f4b93a)" }}
         aria-label={text}
       >
-        <span style={{ fontSize: z.num * (text.length > 2 ? 0.62 : 0.8), lineHeight: 1 }}>{text}</span>
+        {size === "sm" ? (
+          <span style={{ fontSize: z.num * (text.length > 2 ? 0.62 : 0.8), lineHeight: 1 }}>{text}</span>
+        ) : (
+          <span className="flex flex-col items-center">
+            <span style={{ fontSize: z.num * (text.length > 2 ? 0.5 : 0.62), lineHeight: 1 }}>{text}</span>
+            <Face src={faceFor(9)} size={z.w * 0.62} />
+          </span>
+        )}
       </span>
     );
   }
   const look = {
-    freeze: { bg: "linear-gradient(160deg, #d6f1ff, #7cc4ef)", edge: "#3f8fc4", ink: "#0d4f7a", Icon: Snowflake, label: "Freeze" },
-    flip3: { bg: "linear-gradient(160deg, #eadcff, #a985ea)", edge: "#7451b8", ink: "#3b1f73", Icon: Layers, label: "Flip Three" },
-    chance: { bg: "linear-gradient(160deg, #ffe0ea, #f48fb1)", edge: "#c2185b", ink: "#7a0c36", Icon: Heart, label: "Second Chance" },
+    freeze: { bg: "linear-gradient(160deg, #d6f1ff, #7cc4ef)", edge: "#3f8fc4", ink: "#0d4f7a", Icon: Snowflake, label: "Freeze", face: 11 },
+    flip3: { bg: "linear-gradient(160deg, #eadcff, #a985ea)", edge: "#7451b8", ink: "#3b1f73", Icon: Layers, label: "Flip Three", face: 6 },
+    chance: { bg: "linear-gradient(160deg, #ffe0ea, #f48fb1)", edge: "#c2185b", ink: "#7a0c36", Icon: Heart, label: "Second Chance", face: 3 },
   }[card];
   return (
     <span className={base} style={{ ...style, background: look.bg, borderColor: look.edge, color: look.ink }} aria-label={look.label}>
-      <look.Icon size={z.icon} strokeWidth={2.5} />
+      {size === "sm" ? (
+        <look.Icon size={z.icon} strokeWidth={2.5} />
+      ) : (
+        <>
+          <look.Icon size={z.corner + 2} strokeWidth={2.75} className="absolute left-1 top-1" />
+          <Face src={faceFor(look.face)} size={z.w * 0.84} className="mt-2" />
+        </>
+      )}
       {card === "flip3" && (
         <span className="absolute bottom-0.5 right-1 leading-none" style={{ fontSize: Math.max(9, z.corner) }}>
           3
@@ -130,20 +145,8 @@ export const PepeCard = ({ card, size = "md", fresh, dim, bad }: Props) => {
   );
 };
 
-/** Face-down card for the draw pile. */
+/** Face-down card for the draw pile: the same back as every frog card game. */
 export const CardBack = ({ size = "md" }: { size?: CardSize }) => {
   const z = SIZES[size];
-  return (
-    <span
-      className="relative inline-flex shrink-0 items-center justify-center border-2 border-[#7fbf5a] shadow-[0_2px_0_rgba(0,0,0,0.35)]"
-      style={{
-        width: z.w,
-        height: z.h,
-        borderRadius: z.radius,
-        background: "repeating-linear-gradient(45deg, #1f5a32 0 6px, #24683a 6px 12px)",
-      }}
-    >
-      <FrogHead size={z.w * 0.7} className="opacity-60" />
-    </span>
-  );
+  return <FrogCardBack w={z.w} h={z.h} radius={z.radius} />;
 };

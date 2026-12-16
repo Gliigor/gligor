@@ -1,10 +1,11 @@
-// The shared lobby for all the frog games (/#/play). Make one room, everybody
-// joins it once, and the host picks the game: every screen moves to that game
-// with the same room code. Back here, the host picks the next one.
+// The shared lobby for all the frog games (/#/play), and the only way into them.
+// Make one room, everybody joins it once, and the host picks the game: every
+// screen moves to that game with the same room code. Back here, the host picks
+// the next one. Playing alone against bots also starts here.
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, Copy, Share2, Users } from "lucide-react";
+import { ArrowLeft, Bot, Copy, Share2, Users } from "lucide-react";
 import { Controller, useGuestGame, useHostGame } from "@/games/net";
 import { Felt, Title, btn, loadName, saveName } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
@@ -22,7 +23,18 @@ const logo = <img src={pepeboLogo} alt="" aria-hidden width={36} height={36} cla
 
 const clean = (v: string | null) => (v ?? "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
 
-const GameTiles = ({ pick, current, players }: { pick?: (id: string) => void; current?: string | null; players?: number }) => (
+const GameTiles = ({
+  pick,
+  current,
+  players,
+  solo,
+}: {
+  pick?: (id: string) => void;
+  current?: string | null;
+  players?: number;
+  /** Called before going to a game against bots. */
+  solo?: () => void;
+}) => (
   <div className="grid gap-2 sm:grid-cols-2">
     {PARTY_GAMES.map((g) => {
       const tooMany = players !== undefined && players > g.max;
@@ -44,7 +56,7 @@ const GameTiles = ({ pick, current, players }: { pick?: (id: string) => void; cu
           {body}
         </button>
       ) : (
-        <Link key={g.id} to={g.path} className={cls}>
+        <Link key={g.id} to={`${g.path}?solo=1`} className={cls} onClick={solo}>
           {body}
         </Link>
       );
@@ -267,8 +279,11 @@ const Play = () => {
             </div>
           </div>
           <div>
-            <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">Or play one on your own (bots or a room link)</p>
-            <GameTiles />
+            <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">
+              <Bot size={14} className="mr-1 inline" />
+              Or play on your own against bots
+            </p>
+            <GameTiles solo={() => cleanName && saveName(cleanName)} />
           </div>
         </div>
       )}

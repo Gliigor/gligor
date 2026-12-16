@@ -1,6 +1,7 @@
 // Cards for Pepebo: every number has its own frog, the wild card is the golden frog.
 import FrogArt, { LOOK_NAME, lookFor } from "./FrogArt";
 import { HIDDEN, WILD } from "./engine";
+import { BackFace, CARD_BACK_BG, CARD_BACK_EDGE } from "@/games/CardBack";
 
 const SIZES = {
   xs: { w: 30, h: 42, num: 11, frog: 26, radius: 5, name: false },
@@ -54,16 +55,10 @@ export const Card = ({ card, as, size = "md", selected, glow, empty, onClick, la
     return (
       <Tag
         {...common}
-        className={`${frame} border-2 border-[#3f7a5a] shadow-[0_2px_0_rgba(0,0,0,0.35)]`}
-        style={{
-          ...style,
-          background:
-            "radial-gradient(circle at 50% 38%, rgba(245,211,122,0.35) 0 12%, transparent 13%), radial-gradient(circle at 22% 78%, rgba(245,211,122,0.5) 0 2.5%, transparent 3%), radial-gradient(circle at 76% 70%, rgba(120,230,220,0.5) 0 2%, transparent 2.5%), repeating-linear-gradient(45deg, #0f3328 0 5px, #133d30 5px 10px)",
-        }}
+        className={`${frame} border-2 shadow-[0_2px_0_rgba(0,0,0,0.35)]`}
+        style={{ ...style, background: CARD_BACK_BG, borderColor: CARD_BACK_EDGE }}
       >
-        <span className="text-[#f5d37a]/70" style={{ fontSize: z.num }}>
-          ✦
-        </span>
+        <BackFace size={z.w * 0.7} />
       </Tag>
     );
   }

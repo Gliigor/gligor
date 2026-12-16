@@ -1,11 +1,12 @@
-// Shared screens for the frog games: name + create/join, the room lobby,
-// connection banners and the page frame. Each game supplies its rules and
-// renders its own table once the game has started.
+// Shared screens for the frog games: the room's waiting room, connection
+// banners and the page frame. Every game is started from the shared lobby
+// (/#/play); a game page opened on its own sends you there. Each game supplies
+// its rules and renders its own table once the game has started.
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { markLive, useStageVisible } from "./stageContext";
 import { toast } from "sonner";
-import { ArrowLeft, Bot, Copy, Share2, Users, X } from "lucide-react";
+import { ArrowLeft, Bot, Copy, Share2, X } from "lucide-react";
 import { FrogHead } from "@/pepudo/Die";
 import ForestBackdrop from "@/forest/ForestBackdrop";
 import Fireflies from "@/forest/Fireflies";
@@ -123,98 +124,6 @@ export const Rules = ({ children }: { children: ReactNode }) => (
   </details>
 );
 
-// ---------------------------------------------------------------- home
-
-const Home = ({
-  meta,
-  onStart,
-  initialRoom,
-}: {
-  meta: GameMeta;
-  onStart: (m: Mode, name: string) => void;
-  initialRoom: string;
-}) => {
-  const [name, setName] = useState(loadName);
-  const [code, setCode] = useState(initialRoom);
-  const cleanName = name.trim().slice(0, 16);
-  const go = (m: Mode) => {
-    if (!cleanName) {
-      toast.error("Pick a name first");
-      return;
-    }
-    saveName(cleanName);
-    onStart(m, cleanName);
-  };
-
-  return (
-    <Felt background={meta.background} forest={meta.forest}>
-      <div className="flex items-center justify-between">
-        <Link to="/" className="inline-flex items-center gap-1 text-sm text-[#9fc79a] hover:text-white">
-          <ArrowLeft size={16} /> gligor.xyz
-        </Link>
-        {meta.toolbar}
-      </div>
-      <Title name={meta.name} logo={meta.logo && <span className="inline-flex scale-[1.6]">{meta.logo}</span>} forest={meta.forest} />
-      <p className="text-center text-sm text-[#a9c7a0]">{meta.tagline}</p>
-
-      <label className="mt-8 block text-xs font-semibold uppercase tracking-widest text-[#9fc79a]">Your name</label>
-      <input
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        maxLength={16}
-        placeholder="e.g. Gligor"
-        className="mt-1 w-full rounded-xl border border-[#3c6b4b] bg-black/30 px-4 py-3 text-lg outline-none focus:border-[#b7f27a]"
-      />
-
-      {initialRoom && (
-        <div className="mt-6 rounded-2xl border border-[#b7f27a]/40 bg-black/20 p-4">
-          <p className="text-sm text-[#cfe0c4]">
-            You've been invited to room <b className="tracking-widest text-[#b7f27a]">{initialRoom}</b>
-          </p>
-          <button
-            className={`${btn} mt-3 w-full bg-[#b7f27a] text-[#0d2b1b]`}
-            onClick={() => go({ kind: "guest", code: initialRoom })}
-          >
-            Join game
-          </button>
-        </div>
-      )}
-
-      <div className="mt-6 grid gap-3">
-        <button className={`${btn} bg-[#b7f27a] text-[#0d2b1b]`} onClick={() => go({ kind: "host", online: true })}>
-          <Users className="mr-2 inline" size={18} />
-          Create online room
-        </button>
-        <button
-          className={`${btn} border border-[#b7f27a]/50 bg-black/20 text-[#d9f5bd]`}
-          onClick={() => go({ kind: "host", online: false })}
-        >
-          <Bot className="mr-2 inline" size={18} />
-          Play against bots
-        </button>
-      </div>
-
-      <div className="mt-6 flex gap-2">
-        <input
-          value={code}
-          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4))}
-          placeholder="ROOM"
-          className="w-28 rounded-xl border border-[#3c6b4b] bg-black/30 px-3 py-3 text-center text-lg font-bold tracking-[0.3em] outline-none focus:border-[#b7f27a]"
-        />
-        <button
-          className={`${btn} flex-1 border border-[#b7f27a]/50 bg-black/20 text-[#d9f5bd]`}
-          disabled={code.length !== 4}
-          onClick={() => go({ kind: "guest", code })}
-        >
-          Join with code
-        </button>
-      </div>
-
-      {meta.rules}
-    </Felt>
-  );
-};
-
 // ---------------------------------------------------------------- lobby
 
 function Lobby<S extends BaseState, A extends AnyAction>({
@@ -224,6 +133,7 @@ function Lobby<S extends BaseState, A extends AnyAction>({
   maxPlayers,
   extra,
   onLeave,
+  party,
 }: {
   c: Controller<S, A>;
   v: S;
@@ -231,8 +141,10 @@ function Lobby<S extends BaseState, A extends AnyAction>({
   maxPlayers: number;
   extra?: ReactNode;
   onLeave: () => void;
+  party?: boolean;
 }) {
-  const link = c.code ? `${window.location.origin}${window.location.pathname}#${meta.path}?room=${c.code}` : "";
+  // Everyone comes in through the shared lobby, which uses the same code.
+  const link = c.code ? `${window.location.origin}${window.location.pathname}#/play?room=${c.code}` : "";
   const share = async () => {
     if (navigator.share) {
       try {
@@ -261,7 +173,7 @@ function Lobby<S extends BaseState, A extends AnyAction>({
             <>
               <p className="text-xs text-[#a9c7a0]">
                 {c.code
-                  ? "Send your colleague the link (or the code), then come back to this page — the game runs here."
+                  ? "Someone missing? Send them the link (or the code). It opens the lobby, and from there they can join this game."
                   : "Opening room…"}
               </p>
               <div className="mt-3 grid grid-cols-2 gap-2">
@@ -330,9 +242,16 @@ function Lobby<S extends BaseState, A extends AnyAction>({
       ) : (
         <p className="animate-pulse text-center text-[#a9c7a0]">Waiting for the host to start…</p>
       )}
-      <button className="w-full text-center text-sm text-[#9fc79a] underline" onClick={onLeave}>
-        Leave
-      </button>
+      {party ? (
+        <Link to="/play" className="block w-full text-center text-sm text-[#9fc79a] underline">
+          Back to the lobby
+        </Link>
+      ) : (
+        <button className="w-full text-center text-sm text-[#9fc79a] underline" onClick={onLeave}>
+          Leave
+        </button>
+      )}
+      {meta.rules}
     </div>
   );
 }
@@ -431,7 +350,7 @@ function Table<S extends BaseState, A extends AnyAction>({
       {statusBar && <div className="mb-3">{statusBar}</div>}
 
       {v.phase === "lobby" ? (
-        <Lobby c={c} v={v} meta={meta} maxPlayers={def.maxPlayers} extra={lobbyExtra?.(c, v)} onLeave={onLeave} />
+        <Lobby c={c} v={v} meta={meta} maxPlayers={def.maxPlayers} extra={lobbyExtra?.(c, v)} onLeave={onLeave} party={party} />
       ) : (
         children(c, v)
       )}
@@ -453,7 +372,12 @@ function GuestTable<S extends BaseState, A extends AnyAction>(
   return <Table {...props} c={c} />;
 }
 
-/** A whole game page: home screen, then the lobby, then the game's own table. */
+/**
+ * A whole game page: the room's waiting room, then the game's own table.
+ * Games are only started from the shared lobby: `?party=CODE&role=host|guest`
+ * joins the lobby's room, `?solo=1` plays against bots, and anything else goes
+ * back to the lobby (an old `?room=` link included).
+ */
 export function GamePage<S extends BaseState, A extends AnyAction>(props: TableProps<S, A>) {
   const { meta } = props;
   const visible = useStageVisible();
@@ -497,25 +421,25 @@ export function GamePage<S extends BaseState, A extends AnyAction>(props: TableP
     setParams({}, { replace: true });
   }, [party, role, go, mode, setParams]);
 
+  // Sent here by the lobby to play against bots.
+  const solo = visible && params.get("solo") === "1";
+  useEffect(() => {
+    if (!solo) return;
+    setName(loadName() || "Frog");
+    setMode({ kind: "host", online: false });
+    setParams({}, { replace: true });
+  }, [solo, setParams]);
+
   const leave = () => {
     if (mode.kind !== "home" && !window.confirm("Leave this game?")) return;
     setMode({ kind: "home" });
-    if (room) setParams({});
   };
 
   if (mode.kind === "host")
     return <HostTable {...props} name={name} online={mode.online} code={mode.code} party={mode.party} onLeave={leave} />;
   if (mode.kind === "guest")
     return <GuestTable {...props} name={name} code={mode.code} party={mode.party} onLeave={leave} />;
-  return (
-    <Home
-      key={room}
-      meta={meta}
-      initialRoom={room}
-      onStart={(m, n) => {
-        setName(n);
-        setMode(m);
-      }}
-    />
-  );
+  // Nothing to play here yet: games start from the lobby.
+  if (!visible || party || solo) return null;
+  return <Navigate replace to={room ? `/play?room=${room}` : "/play"} />;
 }

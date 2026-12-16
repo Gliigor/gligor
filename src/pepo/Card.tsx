@@ -1,7 +1,12 @@
-// Pepo cards: four pond colours, a lily pad in the middle carrying the frog
-// face for that number (the faces from Pepebo), and our own action symbols.
+// Pepo cards: four pond colours, a lily pad in the middle carrying a Pepe (the
+// faces from Pepebo): the number's face, or for a boost its own Pepe with the
+// boost's symbol on it. The back is the one every frog card game shares.
 import { ArrowLeftRight, ChevronsRight, Waves } from "lucide-react";
 import { WILD_FACE, faceFor, LOGO_FACE } from "@/games/faces";
+import { BackFace, CARD_BACK_BG, CARD_BACK_EDGE } from "@/games/CardBack";
+
+/** Which Pepe each boost shows. */
+const BOOST_FACE = { hop: 11, swirl: 12, plus2: 8, splash: 2 } as const;
 import { Card as CardT, Color } from "./engine";
 
 export const TONE: Record<Color, { bg: string; edge: string; ink: string; pad: string }> = {
@@ -57,14 +62,30 @@ export const PepoCard = ({ card, as, size = "md", playable, dim, onClick, label,
   const center = () => {
     if (typeof card.kind === "number") return <Face src={card.kind === 0 ? LOGO_FACE : faceFor(card.kind)} size={z.pad * 0.86} />;
     if (wild) return <Face src={WILD_FACE} size={z.pad * 0.9} />;
+    const kind = card.kind as keyof typeof BOOST_FACE;
     const ink = tone!.ink;
-    const icon = z.pad * 0.55;
-    if (card.kind === "hop") return <ChevronsRight size={icon} color={ink} strokeWidth={3} />;
-    if (card.kind === "swirl") return <ArrowLeftRight size={icon} color={ink} strokeWidth={3} />;
-    if (card.kind === "splash") return <Waves size={icon} color={ink} strokeWidth={3} />;
+    const icon = z.pad * 0.32;
+    const badge =
+      kind === "hop" ? (
+        <ChevronsRight size={icon} color="#fff" strokeWidth={3.5} />
+      ) : kind === "swirl" ? (
+        <ArrowLeftRight size={icon} color="#fff" strokeWidth={3.5} />
+      ) : kind === "splash" ? (
+        <Waves size={icon} color="#fff" strokeWidth={3.5} />
+      ) : (
+        <span className="font-black leading-none text-white" style={{ fontSize: z.pad * 0.26 }}>
+          +2
+        </span>
+      );
     return (
-      <span className="font-black" style={{ color: ink, fontSize: z.pad * 0.5 }}>
-        +2
+      <span className="relative inline-flex">
+        <Face src={faceFor(BOOST_FACE[kind])} size={z.pad * 0.8} />
+        <span
+          className="absolute -bottom-1 -right-2 inline-flex items-center justify-center rounded-full border border-white/70"
+          style={{ background: ink, width: z.pad * 0.42, height: z.pad * 0.42 }}
+        >
+          {badge}
+        </span>
       </span>
     );
   };
@@ -110,26 +131,15 @@ export const PepoCard = ({ card, as, size = "md", playable, dim, onClick, label,
   );
 };
 
-/** Face-down Pepo card. */
+/** Face-down Pepo card: the same back as every frog card game. */
 export const PepoBack = ({ size = "md" }: { size?: CardSize }) => {
   const z = SIZES[size];
   return (
     <span
-      className="relative inline-flex shrink-0 items-center justify-center border-2 border-[#f5d37a]/70 shadow-[0_3px_0_rgba(0,0,0,0.35)]"
-      style={{
-        width: z.w,
-        height: z.h,
-        borderRadius: z.radius,
-        background: "radial-gradient(circle at 50% 45%, #1f5a40, #0b2219 75%)",
-      }}
+      className="relative inline-flex shrink-0 items-center justify-center border-2 shadow-[0_3px_0_rgba(0,0,0,0.35)]"
+      style={{ width: z.w, height: z.h, borderRadius: z.radius, background: CARD_BACK_BG, borderColor: CARD_BACK_EDGE }}
     >
-      {z.pad > 0 ? (
-        <span className="font-black tracking-wider text-[#f5d37a]" style={{ fontSize: z.corner, fontFamily: "var(--gx-font-display)" }}>
-          PEPO
-        </span>
-      ) : (
-        <span className="h-1.5 w-1.5 rounded-full bg-[#f5d37a]/70" />
-      )}
+      <BackFace size={z.w * 0.72} />
     </span>
   );
 };

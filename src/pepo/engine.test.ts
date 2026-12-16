@@ -79,7 +79,7 @@ describe("pepo", () => {
 });
 
 describe("sortHand", () => {
-  it("groups numbers by colour ascending, then action cards, then Pepes", () => {
+  it("sorts colour by colour, numbers ascending with that colour's boosts after them, Pepes last", () => {
     const hand: Card[] = [
       { id: 1, color: null, kind: "wild4" },
       { id: 2, color: "sun", kind: 3 },
@@ -91,6 +91,6 @@ describe("sortHand", () => {
       { id: 8, color: "sun", kind: 1 },
       { id: 9, color: "lotus", kind: 5 },
     ];
-    expect(sortHand(hand).map((c) => c.id)).toEqual([6, 4, 9, 8, 2, 3, 7, 5, 1]);
+    expect(sortHand(hand).map((c) => c.id)).toEqual([6, 4, 3, 9, 8, 2, 7, 5, 1]);
   });
 });
