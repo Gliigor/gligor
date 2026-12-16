@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Hourglass } from "lucide-react";
 import { Card, Stack, CardSize } from "@/pepebo/Card";
-import FrogArt from "@/pepebo/FrogArt";
+import pepeboLogo from "@/pepebo/faces/logo.webp";
 import {
   Action,
   GameState,
@@ -75,7 +75,7 @@ const meta: GameMeta = {
   rules,
   forest: true,
   wide: true,
-  logo: <FrogArt look="golden" size={34} />,
+  logo: <img src={pepeboLogo} alt="" aria-hidden draggable={false} width={38} height={38} className="h-[38px] w-[38px] object-contain" />,
   toolbar: <SoundControl />,
 };
 
