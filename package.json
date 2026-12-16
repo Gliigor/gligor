@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.api.json",
     "preview": "vite preview",
     "test": "vitest run",
-    "lint:gauntlet": "eslint src/gauntlet src/forest src/content src/hooks/use-reduced-motion.ts src/pages/Index.tsx src/App.tsx"
+    "lint:gauntlet": "eslint src/gauntlet src/forest src/content src/hooks/use-reduced-motion.ts src/pages/Index.tsx src/App.tsx",
+    "build:rally-fn": "node scripts/build-rally-fn.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
