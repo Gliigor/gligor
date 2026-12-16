@@ -1,0 +1,210 @@
+/**
+ * The daily track. The same date always gives exactly the same track, on every
+ * device and on the server.
+ *
+ * The track is a ribbon sampled every DS metres. Its heading always stays
+ * within ±MAX_HEADING of the start direction, so the road keeps moving forward
+ * and can never cross itself.
+ */
+import { clamp, dcos, dsin, hashSeed, rng } from "./dmath";
+
+export const DS = 2;
+export const WIDTH = 15;
+const MAX_HEADING = 1.45;
+const TARGET_LENGTH = 2800;
+
+export interface Turn {
+  /** Where the turn starts and ends, in metres along the track. */
+  s0: number;
+  s1: number;
+  /** +1 turns right, -1 turns left. */
+  dir: number;
+  radius: number;
+}
+
+export interface Track {
+  day: string;
+  n: number;
+  x: Float64Array;
+  z: Float64Array;
+  y: Float64Array;
+  h: Float64Array;
+  bank: Float64Array;
+  w: Float64Array;
+  /** Total length in metres. */
+  length: number;
+  /** Checkpoint positions (metres along the track); the last one is the finish line. */
+  checkpoints: number[];
+  finish: number;
+  turns: Turn[];
+  /** Where each jump's lip is. */
+  jumps: number[];
+  /** Seed for scenery (trees, rocks) so it also changes every day. */
+  sceneSeed: number;
+}
+
+type Piece = { kind: "straight"; len: number; jump: boolean } | { kind: "turn"; radius: number; angle: number };
+
+export function makeTrack(day: string): Track {
+  const seed = hashSeed("pepe-rally/" + day);
+  const r = rng(seed);
+  const pick = (a: number, b: number) => a + (b - a) * r();
+
+  // 1. Lay out straights and turns.
+  const pieces: Piece[] = [{ kind: "straight", len: 90, jump: false }];
+  let heading = 0;
+  let len = 90;
+  let jumps = 0;
+  let lastWasTurn = false;
+  while (len < TARGET_LENGTH - 140) {
+    const roll = r();
+    if (lastWasTurn && roll < 0.42) {
+      const sl = Math.round(pick(50, 200));
+      const jump = sl >= 120 && jumps < 3 && len > 300 && r() < 0.55;
+      if (jump) jumps++;
+      pieces.push({ kind: "straight", len: sl, jump });
+      len += sl;
+      lastWasTurn = false;
+      continue;
+    }
+    // Hairpins are tight, sweepers are wide and fast.
+    const style = r();
+    const radius = style < 0.25 ? pick(34, 55) : style < 0.7 ? pick(60, 110) : pick(120, 220);
+    let angle = style < 0.25 ? pick(0.9, 1.7) : pick(0.35, 1.2);
+    // Turn back towards the middle when the road has wandered far to one side.
+    let dir = r() < 0.5 ? -1 : 1;
+    if (heading > 0.5 && r() < 0.75) dir = -1;
+    if (heading < -0.5 && r() < 0.75) dir = 1;
+    const room = dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
+    if (room < 0.3) dir = -dir;
+    const room2 = dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
+    angle = Math.min(angle, room2);
+    if (angle < 0.25) continue;
+    pieces.push({ kind: "turn", radius, angle: angle * dir });
+    heading += angle * dir;
+    len += radius * angle;
+    lastWasTurn = true;
+  }
+  pieces.push({ kind: "straight", len: 140, jump: false });
+
+  // 2. Walk the pieces and sample the centre line.
+  const xs: number[] = [0];
+  const zs: number[] = [0];
+  const hs: number[] = [0];
+  const ks: number[] = [0];
+  const turns: Turn[] = [];
+  const jumpAt: number[] = [];
+  let x = 0;
+  let z = 0;
+  let h = 0;
+  const step = (dh: number) => {
+    const mid = h + dh / 2;
+    x += dcos(mid) * DS;
+    z += dsin(mid) * DS;
+    h += dh;
+    xs.push(x);
+    zs.push(z);
+    hs.push(h);
+    ks.push(dh / DS);
+  };
+  for (const p of pieces) {
+    if (p.kind === "straight") {
+      const n = Math.round(p.len / DS);
+      if (p.jump) jumpAt.push((xs.length - 1) * DS + Math.min(40, p.len * 0.3) + 18);
+      for (let i = 0; i < n; i++) step(0);
+    } else {
+      const arc = p.radius * Math.abs(p.angle);
+      const n = Math.max(2, Math.round(arc / DS));
+      const s0 = (xs.length - 1) * DS;
+      for (let i = 0; i < n; i++) step(p.angle / n);
+      turns.push({ s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius });
+    }
+  }
+  const n = xs.length;
+  const length = (n - 1) * DS;
+
+  // 3. Rolling hills, plus a ramp before each jump.
+  const hills: [number, number, number][] = [];
+  for (let i = 0; i < 3; i++) hills.push([pick(3, 7) / (i + 1), pick(260, 520) / (i + 1), pick(0, 6.283)]);
+  const ys = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = i * DS;
+    let y = 0;
+    for (const [a, l, ph] of hills) y += a * dsin(s / l + ph);
+    ys[i] = y;
+  }
+  const y0 = ys[0];
+  for (let i = 0; i < n; i++) ys[i] -= y0;
+  // Keep the start and finish areas flat.
+  for (let i = 0; i < n; i++) {
+    const s = i * DS;
+    const fade = clamp(Math.min(s - 30, length - 60 - s) / 120, 0, 1);
+    ys[i] *= fade * fade * (3 - 2 * fade);
+  }
+  const RAMP = 16;
+  for (const lip of jumpAt) {
+    for (let i = 0; i < n; i++) {
+      const u = i * DS - (lip - RAMP);
+      if (u >= 0 && u <= RAMP) {
+        const t = u / RAMP;
+        ys[i] += 2.4 * t * Math.sqrt(t);
+      }
+    }
+  }
+
+  // 4. Bank the corners (inside lower), smoothed so it rolls in and out.
+  const raw = new Float64Array(n);
+  for (let i = 0; i < n; i++) raw[i] = clamp(ks[i] * 7, -0.16, 0.16);
+  const bank = new Float64Array(n);
+  const W = 12;
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    let c = 0;
+    for (let j = i - W; j <= i + W; j++) {
+      if (j < 0 || j >= n) continue;
+      sum += raw[j];
+      c++;
+    }
+    bank[i] = sum / c;
+  }
+
+  const w = new Float64Array(n).fill(WIDTH);
+  const finish = length - 70;
+  const checkpoints: number[] = [];
+  const CP = 6;
+  for (let k = 1; k < CP; k++) checkpoints.push(Math.round((finish * k) / CP));
+  checkpoints.push(finish);
+
+  return {
+    day,
+    n,
+    x: Float64Array.from(xs),
+    z: Float64Array.from(zs),
+    y: ys,
+    h: Float64Array.from(hs),
+    bank,
+    w,
+    length,
+    checkpoints,
+    finish,
+    turns,
+    jumps: jumpAt,
+    sceneSeed: hashSeed("pepe-rally-scene/" + day),
+  };
+}
+
+/** Today's date in the Netherlands, e.g. "2026-12-16". A new track starts at midnight there. */
+export function todayKey(now = new Date()): string {
+  return dayKey(now);
+}
+
+export function dayKey(d: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Amsterdam",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}

@@ -1,0 +1,282 @@
+/**
+ * The car. A fixed 60 steps per second and deterministic maths, so feeding the
+ * same key presses always gives exactly the same drive. That's what makes runs
+ * replayable (ghosts) and lets the server check a leaderboard time.
+ *
+ * Arcade rules: the car can't roll over, snowbanks keep it on the road, and it
+ * grips well with a little slide on the snow.
+ */
+import { DS, Track } from "./track";
+import { clamp, dcos, dsin, wrap } from "./dmath";
+
+export const HZ = 60;
+export const DT = 1 / HZ;
+
+export const KEY_UP = 1;
+export const KEY_DOWN = 2;
+export const KEY_LEFT = 4;
+export const KEY_RIGHT = 8;
+
+const G = 24;
+const ENGINE = 21;
+const VMAX = 56;
+const BRAKE = 34;
+const REVERSE = 12;
+const REV_MAX = 14;
+const STEER = 2.7;
+/** Share of sideways speed kept each step on the ground: lower = more grip. */
+const SLIDE_KEEP = 0.86;
+const CAR_HALF = 1.1;
+
+export interface Car {
+  tick: number;
+  x: number;
+  z: number;
+  y: number;
+  vx: number;
+  vz: number;
+  vy: number;
+  heading: number;
+  ground: boolean;
+  /** Index of the track sample just behind the car. */
+  seg: number;
+  /** Metres along the track. */
+  s: number;
+  /** Sideways offset from the centre line, positive = right. */
+  lat: number;
+  nextCp: number;
+  /** Tick each checkpoint was reached. */
+  splits: number[];
+  finished: number | null;
+  /** Set for one step when the car hits a snowbank (for sound/shake). */
+  bump: number;
+  /** Set for one step on landing, with the landing speed. */
+  landed: number;
+  steer: number;
+}
+
+export function newCar(t: Track): Car {
+  return {
+    tick: 0,
+    x: t.x[0] + 12 * dcos(t.h[0]),
+    z: t.z[0] + 12 * dsin(t.h[0]),
+    y: t.y[6],
+    vx: 0,
+    vz: 0,
+    vy: 0,
+    heading: t.h[0],
+    ground: true,
+    seg: 6,
+    s: 12,
+    lat: 0,
+    nextCp: 0,
+    splits: [],
+    finished: null,
+    bump: 0,
+    landed: 0,
+    steer: 0,
+  };
+}
+
+export const speedOf = (c: Car) => Math.sqrt(c.vx * c.vx + c.vz * c.vz);
+export const forwardSpeed = (c: Car) => c.vx * dcos(c.heading) + c.vz * dsin(c.heading);
+
+/** Where a point sits relative to the track: segment, distance along it, offset, and the road there. */
+export function locate(t: Track, x: number, z: number, hint: number) {
+  let i = clamp(hint, 0, t.n - 2);
+  let along = 0;
+  let dir = 0;
+  for (let guard = 0; guard < 400; guard++) {
+    const h = t.h[i];
+    along = (x - t.x[i]) * dcos(h) + (z - t.z[i]) * dsin(h);
+    if (along >= DS && i < t.n - 2 && dir >= 0) {
+      dir = 1;
+      i++;
+    } else if (along < 0 && i > 0 && dir <= 0) {
+      dir = -1;
+      i--;
+    } else break;
+  }
+  const f = clamp(along / DS, 0, 1);
+  const hd = t.h[i] + (t.h[i + 1] - t.h[i]) * f;
+  // Offset from the true centre between the two samples.
+  const cx = t.x[i] + (t.x[i + 1] - t.x[i]) * f;
+  const cz = t.z[i] + (t.z[i + 1] - t.z[i]) * f;
+  const lat = -(x - cx) * dsin(hd) + (z - cz) * dcos(hd);
+  const y = t.y[i] + (t.y[i + 1] - t.y[i]) * f;
+  const bank = t.bank[i] + (t.bank[i + 1] - t.bank[i]) * f;
+  const w = t.w[i] + (t.w[i + 1] - t.w[i]) * f;
+  const grade = (t.y[i + 1] - t.y[i]) / DS;
+  return { i, s: i * DS + along, lat, heading: hd, y, bank, w, grade };
+}
+
+/** Ground height at a sideways offset: the road banks down towards the inside of a corner. */
+export const groundAt = (y: number, bank: number, lat: number) => y - bank * lat;
+
+/** Advance the car by one step with the given keys. */
+export function step(t: Track, c: Car, keys: number): void {
+  c.bump = 0;
+  c.landed = 0;
+  if (c.finished !== null) keys = KEY_DOWN; // roll to a stop after the line
+  const up = (keys & KEY_UP) !== 0;
+  const down = (keys & KEY_DOWN) !== 0;
+  const steerIn = ((keys & KEY_RIGHT) !== 0 ? 1 : 0) - ((keys & KEY_LEFT) !== 0 ? 1 : 0);
+  // Steering eases in and out rather than snapping, which feels smoother on a keyboard.
+  c.steer += clamp(steerIn - c.steer, -0.16, 0.16);
+
+  const ch = dcos(c.heading);
+  const sh = dsin(c.heading);
+  let vf = c.vx * ch + c.vz * sh;
+  let vl = -c.vx * sh + c.vz * ch;
+  const here = locate(t, c.x, c.z, c.seg);
+
+  if (c.ground) {
+    let a = 0;
+    if (up && !down) a = vf < -0.5 ? BRAKE : ENGINE * (1 - vf / VMAX);
+    else if (down && !up) a = vf > 0.5 ? -BRAKE : -REVERSE * (1 + vf / REV_MAX);
+    // Rolling resistance and air drag.
+    a -= vf * 0.05 + (vf > 0.2 ? 0.8 : vf < -0.2 ? -0.8 : vf * 4);
+    // Hills: uphill slows you, downhill speeds you up.
+    a -= G * here.grade * 0.85;
+    vf += a * DT;
+    if (!up && !down && vf > -0.3 && vf < 0.3) vf = 0;
+
+    const sp = vf < 0 ? -vf : vf;
+    const turnRate = STEER * clamp(sp / 7, 0, 1) / (1 + sp / 18);
+    c.heading += c.steer * turnRate * (vf < 0 ? -1 : 1) * DT;
+    // Banked corners pull you towards the inside a little.
+    vl += G * here.bank * 0.35 * DT;
+    vl *= SLIDE_KEEP;
+  } else {
+    c.heading += c.steer * 0.9 * DT;
+    vf *= 0.9995;
+  }
+
+  const nh = dcos(c.heading);
+  const nsn = dsin(c.heading);
+  c.vx = nh * vf - nsn * vl;
+  c.vz = nsn * vf + nh * vl;
+  c.x += c.vx * DT;
+  c.z += c.vz * DT;
+
+  // Where are we on the road now?
+  let at = locate(t, c.x, c.z, here.i);
+  const half = at.w / 2 - CAR_HALF;
+  if (at.lat > half || at.lat < -half) {
+    const lim = at.lat > 0 ? half : -half;
+    const over = at.lat - lim;
+    const nx = -dsin(at.heading);
+    const nz = dcos(at.heading);
+    c.x -= nx * over;
+    c.z -= nz * over;
+    const vn = c.vx * nx + c.vz * nz;
+    if ((over > 0 && vn > 0) || (over < 0 && vn < 0)) {
+      c.vx -= nx * vn * 1.25;
+      c.vz -= nz * vn * 1.25;
+      c.bump = vn < 0 ? -vn : vn;
+    }
+    // Scrape a little speed off and turn the nose back along the road.
+    c.vx *= 0.992;
+    c.vz *= 0.992;
+    const diff = wrap(at.heading - c.heading);
+    if (diff < 1.4 && diff > -1.4) c.heading += diff * 0.06;
+    at = locate(t, c.x, c.z, at.i);
+  }
+  // A wall behind the start.
+  if (at.s < 2) {
+    const back = 2 - at.s;
+    c.x += dcos(at.heading) * back;
+    c.z += dsin(at.heading) * back;
+    const vt = c.vx * dcos(at.heading) + c.vz * dsin(at.heading);
+    if (vt < 0) {
+      c.vx -= dcos(at.heading) * vt;
+      c.vz -= dsin(at.heading) * vt;
+    }
+    at = locate(t, c.x, c.z, at.i);
+  }
+
+  // Up and down.
+  const g = groundAt(at.y, at.bank, at.lat);
+  if (c.ground) {
+    const free = c.y + (c.vy - G * DT) * DT;
+    if (free > g + 0.06) {
+      c.ground = false;
+      c.vy -= G * DT;
+      c.y = free;
+    } else {
+      c.vy = clamp((g - c.y) / DT, -30, 16);
+      c.y = g;
+    }
+  } else {
+    c.vy -= G * DT;
+    c.y += c.vy * DT;
+    if (c.y <= g) {
+      c.landed = -c.vy;
+      c.y = g;
+      c.vy = 0;
+      c.ground = true;
+    }
+  }
+
+  c.seg = at.i;
+  c.s = at.s;
+  c.lat = at.lat;
+  c.tick++;
+  if (c.finished === null) {
+    while (c.nextCp < t.checkpoints.length && c.s >= t.checkpoints[c.nextCp]) {
+      c.splits.push(c.tick);
+      c.nextCp++;
+    }
+    if (c.nextCp >= t.checkpoints.length) c.finished = c.tick;
+  }
+}
+
+/** Longest run the server will replay: 6 minutes. */
+export const MAX_TICKS = HZ * 360;
+
+/** Play back a run from its key presses. Returns the finish tick, or null if it never finishes. */
+export function replay(t: Track, inputs: Uint8Array): { finished: number | null; splits: number[] } {
+  const c = newCar(t);
+  const n = Math.min(inputs.length, MAX_TICKS);
+  for (let i = 0; i < n && c.finished === null; i++) step(t, c, inputs[i]);
+  return { finished: c.finished, splits: c.splits };
+}
+
+/** Pack key presses as "key:count" runs, e.g. "1:240.9:30.1:12". */
+export function encodeInputs(inputs: ArrayLike<number>): string {
+  const out: string[] = [];
+  let i = 0;
+  while (i < inputs.length) {
+    const k = inputs[i];
+    let j = i + 1;
+    while (j < inputs.length && inputs[j] === k) j++;
+    out.push(`${k.toString(16)}:${j - i}`);
+    i = j;
+  }
+  return out.join(".");
+}
+
+export function decodeInputs(s: string, limit = MAX_TICKS): Uint8Array | null {
+  if (!/^[0-9a-f]:\d{1,5}(\.[0-9a-f]:\d{1,5})*$/.test(s)) return null;
+  const parts = s.split(".");
+  let total = 0;
+  for (const p of parts) total += +p.slice(2);
+  if (total > limit) return null;
+  const out = new Uint8Array(total);
+  let i = 0;
+  for (const p of parts) {
+    const k = parseInt(p[0], 16);
+    const n = +p.slice(2);
+    out.fill(k, i, i + n);
+    i += n;
+  }
+  return out;
+}
+
+export const formatTime = (ticks: number) => {
+  const ms = Math.round((ticks * 1000) / HZ);
+  const m = Math.floor(ms / 60000);
+  const s = Math.floor((ms % 60000) / 1000);
+  const r = ms % 1000;
+  return `${m}:${String(s).padStart(2, "0")}.${String(r).padStart(3, "0")}`;
+};

@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { makeTrack } from "./track";
+import { HZ, decodeInputs, encodeInputs, newCar, replay, step } from "./car";
+import { botKeys } from "./bot";
+import { dcos, dsin } from "./dmath";
+
+const drive = (day: string, skill = 1) => {
+  const t = makeTrack(day);
+  const c = newCar(t);
+  const inputs: number[] = [];
+  let bumps = 0;
+  let air = 0;
+  while (c.finished === null && c.tick < HZ * 300) {
+    const k = botKeys(t, c, skill);
+    inputs.push(k);
+    step(t, c, k);
+    if (c.bump > 2) bumps++;
+    if (!c.ground) air++;
+  }
+  return { t, c, inputs, bumps, air };
+};
+
+describe("deterministic maths", () => {
+  it("sin and cos match Math to 1e-8", () => {
+    for (let a = -20; a < 20; a += 0.0137) {
+      expect(Math.abs(dsin(a) - Math.sin(a))).toBeLessThan(1e-8);
+      expect(Math.abs(dcos(a) - Math.cos(a))).toBeLessThan(1e-8);
+    }
+  });
+});
+
+describe("daily track", () => {
+  it("is the same every time for a date and different between dates", () => {
+    const a = makeTrack("2026-12-16");
+    const b = makeTrack("2026-12-16");
+    const c = makeTrack("2026-12-17");
+    expect(Array.from(a.x)).toEqual(Array.from(b.x));
+    expect(a.x[300]).not.toBe(c.x[300]);
+  });
+
+  it("never crosses itself", () => {
+    for (let d = 0; d < 25; d++) {
+      const t = makeTrack(new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0, 10));
+      for (let i = 0; i < t.n; i += 4)
+        for (let j = i + 40; j < t.n; j += 4) {
+          const dx = t.x[i] - t.x[j];
+          const dz = t.z[i] - t.z[j];
+          expect(dx * dx + dz * dz).toBeGreaterThan(30 * 30);
+        }
+    }
+  });
+});
+
+describe("driving", () => {
+  it("bots finish 40 different days in roughly a minute to a minute and a half", () => {
+    const times: number[] = [];
+    for (let d = 0; d < 40; d++) {
+      const date = new Date(Date.UTC(2026, 11, 1 + d)).toISOString().slice(0, 10);
+      const { c, t } = drive(date);
+      expect(c.finished, date).not.toBeNull();
+      times.push(c.finished! / HZ);
+      expect(c.splits.length).toBe(t.checkpoints.length);
+    }
+    const avg = times.reduce((a, b) => a + b, 0) / times.length;
+    console.log("bot times", Math.min(...times).toFixed(1), avg.toFixed(1), Math.max(...times).toFixed(1));
+    expect(Math.min(...times)).toBeGreaterThan(45);
+    expect(Math.max(...times)).toBeLessThan(100);
+  });
+
+  it("a replay of the key presses gives exactly the same time", () => {
+    const { t, c, inputs } = drive("2026-12-16");
+    const packed = encodeInputs(inputs);
+    const back = decodeInputs(packed)!;
+    expect(Array.from(back)).toEqual(inputs);
+    const r = replay(t, back);
+    expect(r.finished).toBe(c.finished);
+    expect(r.splits).toEqual(c.splits);
+  });
+
+  it("rejects junk input strings", () => {
+    expect(decodeInputs("hello")).toBeNull();
+    expect(decodeInputs("1:99999.1:99999")).toBeNull();
+    expect(decodeInputs("")).toBeNull();
+  });
+
+  it("holding nothing never finishes, and you can't drive backwards off the start", () => {
+    const t = makeTrack("2026-12-16");
+    expect(replay(t, new Uint8Array(600)).finished).toBeNull();
+    const c = newCar(t);
+    for (let i = 0; i < 600; i++) step(t, c, 2);
+    expect(c.s).toBeGreaterThan(0);
+  });
+
+  it("you stay on the road holding full throttle and one direction", () => {
+    const t = makeTrack("2026-12-16");
+    const c = newCar(t);
+    for (let i = 0; i < 1200; i++) step(t, c, i % 200 < 100 ? 1 | 8 : 1 | 4);
+    expect(Math.abs(c.lat)).toBeLessThanOrEqual(t.w[c.seg] / 2);
+  });
+});

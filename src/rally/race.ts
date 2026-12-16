@@ -1,0 +1,428 @@
+/**
+ * Runs one race: reads the keys, steps the simulation 60 times a second,
+ * moves the camera and draws the frame. Ghost cars replay saved runs alongside.
+ */
+import * as THREE from "three";
+import { Track } from "./sim/track";
+import { Car, DT, HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, forwardSpeed, locate, newCar, speedOf, step } from "./sim/car";
+import { buildCar, CarModel } from "./carModel";
+import { buildWorld, SUN_DIR, World } from "./world";
+import { RallyAudio } from "./audio";
+import { botKeys } from "./sim/bot";
+
+/** Test builds only (VITE_RALLY_TEST=1): ?autopilot lets the browser tests drive a whole run. */
+const AUTOPILOT = import.meta.env.VITE_RALLY_TEST === "1" && location.hash.includes("autopilot");
+
+export interface GhostRun {
+  id: string;
+  label: string;
+  color: string;
+  inputs: Uint8Array;
+}
+
+export interface Hud {
+  phase: "countdown" | "racing" | "finished";
+  countdown: number;
+  ticks: number;
+  speed: number;
+  cp: number;
+  wrongWay: boolean;
+  progress: number;
+  x: number;
+  z: number;
+  heading: number;
+  ghosts: { id: string; x: number; z: number; color: string }[];
+}
+
+export interface RaceEvents {
+  hud: (h: Hud) => void;
+  split: (k: number, ticks: number) => void;
+  finish: (ticks: number, inputs: Uint8Array, splits: number[]) => void;
+  exit: () => void;
+  /** Asked on every restart, so a new personal best becomes the ghost straight away. */
+  ghosts?: () => GhostRun[];
+}
+
+const KEYMAP: Record<string, number> = {
+  KeyW: KEY_UP,
+  ArrowUp: KEY_UP,
+  KeyS: KEY_DOWN,
+  ArrowDown: KEY_DOWN,
+  KeyA: KEY_LEFT,
+  ArrowLeft: KEY_LEFT,
+  KeyD: KEY_RIGHT,
+  ArrowRight: KEY_RIGHT,
+};
+
+const COUNTDOWN = 3;
+
+interface Snap {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  dist: number;
+  steer: number;
+}
+
+const snap = (c: Car, prevDist: number): Snap => ({ x: c.x, y: c.y, z: c.z, heading: c.heading, dist: prevDist, steer: c.steer });
+
+class Runner {
+  car: Car;
+  prev: Snap;
+  cur: Snap;
+  dist = 0;
+  constructor(
+    public track: Track,
+    public model: CarModel,
+  ) {
+    this.car = newCar(track);
+    this.prev = snap(this.car, 0);
+    this.cur = this.prev;
+  }
+  reset() {
+    this.car = newCar(this.track);
+    this.dist = 0;
+    this.prev = snap(this.car, 0);
+    this.cur = this.prev;
+  }
+  tick(keys: number) {
+    this.prev = this.cur;
+    step(this.track, this.car, keys);
+    this.dist += forwardSpeed(this.car) * DT;
+    this.cur = snap(this.car, this.dist);
+  }
+  /** Place the 3D model between the last two steps. */
+  pose(a: number) {
+    const p = this.prev;
+    const c = this.cur;
+    const x = p.x + (c.x - p.x) * a;
+    const y = p.y + (c.y - p.y) * a;
+    const z = p.z + (c.z - p.z) * a;
+    const hd = p.heading + (c.heading - p.heading) * a;
+    const g = this.model.group;
+    g.position.set(x, y, z);
+    const at = locate(this.track, x, z, this.car.seg);
+    const dirDiff = hd - at.heading;
+    let pitch = Math.atan(at.grade * Math.cos(dirDiff));
+    if (!this.car.ground) pitch = Math.atan2(this.car.vy, Math.max(4, speedOf(this.car))) * 0.6;
+    const roll = Math.atan(at.bank * Math.cos(dirDiff)) - this.car.steer * Math.min(1, speedOf(this.car) / 40) * 0.05;
+    g.rotation.order = "YZX";
+    g.rotation.set(roll, -hd, pitch);
+    this.model.animate(p.dist + (c.dist - p.dist) * a, p.steer + (c.steer - p.steer) * a);
+    return { x, y, z, heading: hd };
+  }
+}
+
+export class RallyRace {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private world: World;
+  private me: Runner;
+  private ghosts: { run: GhostRun; r: Runner; done: boolean }[] = [];
+  private keys = 0;
+  private touch = 0;
+  private inputs: number[] = [];
+  private phase: Hud["phase"] = "countdown";
+  private countdownT = 0;
+  private lastBeep = -1;
+  private acc = 0;
+  private last = 0;
+  private raf = 0;
+  private hudT = 0;
+  private wrongT = 0;
+  private camPos = new THREE.Vector3();
+  private camLook = new THREE.Vector3();
+  private camDir = new THREE.Vector3(1, 0, 0);
+  private shake = 0;
+  private alive = true;
+  private ro: ResizeObserver;
+  audio = new RallyAudio();
+
+  constructor(
+    private host: HTMLElement,
+    private track: Track,
+    private paint: HTMLCanvasElement,
+    private livery: { accent: string; rims: string },
+    private events: RaceEvents,
+    ghosts: GhostRun[] = [],
+  ) {
+    const quality = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4 ? "low" : "high";
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1.25));
+    this.renderer.shadowMap.enabled = quality === "high";
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.style.display = "block";
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    host.appendChild(this.renderer.domElement);
+    this.camera = new THREE.PerspectiveCamera(62, 1, 0.3, 6000);
+    this.world = buildWorld(track, this.scene, quality);
+
+    const model = buildCar(paint);
+    model.setAccent(livery.accent);
+    model.setRims(livery.rims);
+    this.scene.add(model.group);
+    this.me = new Runner(track, model);
+    if (!events.ghosts) this.setGhosts(ghosts);
+
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(host);
+    this.resize();
+    window.addEventListener("keydown", this.onKey);
+    window.addEventListener("keyup", this.onKey);
+    window.addEventListener("blur", this.onBlur);
+    this.restart();
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  /** Swap the ghost cars (e.g. after a new personal best). Takes effect on the next restart. */
+  setGhosts(runs: GhostRun[]) {
+    for (const g of this.ghosts) {
+      this.scene.remove(g.r.model.group);
+      g.r.model.dispose();
+    }
+    this.ghosts = runs.map((run) => {
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = 8;
+      const ctx = cv.getContext("2d")!;
+      ctx.fillStyle = run.color;
+      ctx.fillRect(0, 0, 8, 8);
+      const m = buildCar(cv);
+      m.setAccent("#ffffff");
+      m.setGhost(true);
+      this.scene.add(m.group);
+      return { run, r: new Runner(this.track, m), done: false };
+    });
+  }
+
+  setTouchKeys(bits: number) {
+    this.touch = bits;
+    this.audio.start();
+  }
+
+  restart() {
+    const fresh = this.events.ghosts?.();
+    if (fresh) this.setGhosts(fresh);
+    this.me.reset();
+    for (const g of this.ghosts) {
+      g.r.reset();
+      g.done = false;
+    }
+    this.inputs = [];
+    this.phase = "countdown";
+    this.countdownT = 0;
+    this.lastBeep = -1;
+    this.acc = 0;
+    this.wrongT = 0;
+    this.world.setStartLights(0);
+    for (let k = 0; k < this.track.checkpoints.length; k++) this.world.markCheckpoint(k, false);
+    this.placeCameraBehind();
+  }
+
+  private placeCameraBehind() {
+    const c = this.me.car;
+    this.camDir.set(Math.cos(c.heading), 0, Math.sin(c.heading));
+    this.camPos.set(c.x, c.y, c.z).addScaledVector(this.camDir, -13).add(new THREE.Vector3(0, 5.5, 0));
+    this.camLook.set(c.x, c.y + 1.2, c.z).addScaledVector(this.camDir, 5);
+  }
+
+  private onKey = (e: KeyboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+    const bit = KEYMAP[e.code];
+    if (bit) {
+      e.preventDefault();
+      if (e.type === "keydown") this.keys |= bit;
+      else this.keys &= ~bit;
+      this.audio.start();
+      return;
+    }
+    if (e.type !== "keydown" || e.repeat) return;
+    if (e.code === "KeyR" || (e.code === "Enter" && this.phase === "finished")) {
+      e.preventDefault();
+      this.audio.start();
+      this.restart();
+    } else if (e.code === "Escape") {
+      this.events.exit();
+    }
+  };
+
+  private onBlur = () => {
+    this.keys = 0;
+  };
+
+  private resize() {
+    const w = this.host.clientWidth || 1;
+    const h = this.host.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private frame = (now: number) => {
+    if (!this.alive) return;
+    this.raf = requestAnimationFrame(this.frame);
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+
+    if (this.phase === "countdown") {
+      this.countdownT += dt;
+      const n = Math.floor(this.countdownT);
+      if (n !== this.lastBeep && n < COUNTDOWN) {
+        this.lastBeep = n;
+        this.world.setStartLights(n + 1);
+        this.audio.beep(false);
+      }
+      if (this.countdownT >= COUNTDOWN) {
+        this.phase = "racing";
+        this.world.setStartLights(4);
+        this.audio.beep(true);
+        this.acc = 0;
+      }
+    } else {
+      this.acc += dt;
+      let steps = 0;
+      while (this.acc >= DT && steps < 8) {
+        this.acc -= DT;
+        steps++;
+        this.simStep();
+      }
+      if (steps === 8) this.acc = 0;
+    }
+
+    const a = this.phase === "countdown" ? 1 : Math.min(1, this.acc / DT);
+    const p = this.me.pose(a);
+    for (const g of this.ghosts) {
+      g.r.pose(a);
+      // Fade a ghost out once it has finished, or when it sits right on top of you.
+      const d = g.r.model.group.position.distanceTo(this.me.model.group.position);
+      g.r.model.group.visible = !g.done && d > 2.5;
+    }
+    this.updateCamera(p, dt);
+    this.world.updateSnow(this.camera, dt);
+    this.world.sun.position.set(p.x, p.y, p.z).addScaledVector(SUN_DIR, 140);
+    this.world.sun.target.position.set(p.x, p.y, p.z);
+
+    const c = this.me.car;
+    const keys = this.keys | this.touch;
+    if (this.phase === "racing") this.audio.engine(speedOf(c), keys & KEY_UP ? 1 : 0, !c.ground);
+    else if (this.phase === "countdown") this.audio.engine(0, keys & KEY_UP ? 1 : 0, false);
+    else this.audio.engine(speedOf(c) * 0.5, 0, false);
+
+    this.renderer.render(this.scene, this.camera);
+
+    this.hudT += dt;
+    if (this.hudT > 1 / 20) {
+      this.hudT = 0;
+      this.events.hud({
+        phase: this.phase,
+        countdown: Math.max(0, COUNTDOWN - this.countdownT),
+        ticks: this.phase === "finished" ? (c.finished ?? c.tick) : c.tick,
+        speed: speedOf(c),
+        cp: c.nextCp,
+        wrongWay: this.wrongT > 0.8,
+        progress: Math.max(0, Math.min(1, c.s / this.track.finish)),
+        x: c.x,
+        z: c.z,
+        heading: c.heading,
+        ghosts: this.ghosts.filter((g) => !g.done).map((g) => ({ id: g.run.id, x: g.r.car.x, z: g.r.car.z, color: g.run.color })),
+      });
+    }
+  };
+
+  private simStep() {
+    const keys = AUTOPILOT && this.phase === "racing" ? botKeys(this.track, this.me.car) : this.keys | this.touch;
+    const c = this.me.car;
+    const racing = this.phase === "racing";
+    if (racing) this.inputs.push(keys);
+    const before = c.nextCp;
+    this.me.tick(racing ? keys : 0);
+    for (const g of this.ghosts) {
+      if (g.done) continue;
+      const k = g.r.car.tick < g.run.inputs.length ? g.run.inputs[g.r.car.tick] : 0;
+      g.r.tick(k);
+      if (g.r.car.finished !== null) g.done = true;
+    }
+    if (c.bump > 3) {
+      this.shake = Math.min(1, c.bump / 14);
+      this.audio.bump(c.bump);
+    }
+    if (c.landed > 6) {
+      this.shake = Math.min(1, c.landed / 18);
+      this.audio.bump(c.landed * 0.8);
+    }
+    // Driving the wrong way?
+    const th = this.track.h[c.seg];
+    const along = c.vx * Math.cos(th) + c.vz * Math.sin(th);
+    this.wrongT = along < -3 ? this.wrongT + DT : 0;
+
+    if (racing && c.nextCp > before) {
+      for (let k = before; k < c.nextCp; k++) {
+        this.world.markCheckpoint(k, true);
+        if (k < this.track.checkpoints.length - 1) this.events.split(k, c.splits[k]);
+      }
+      if (c.finished !== null) {
+        this.phase = "finished";
+        this.events.finish(c.finished, Uint8Array.from(this.inputs), [...c.splits]);
+      }
+    }
+  }
+
+  private updateCamera(p: { x: number; y: number; z: number; heading: number }, dt: number) {
+    const c = this.me.car;
+    const sp = speedOf(c);
+    // Follow the direction of travel when moving fast, the nose when slow.
+    const want = new THREE.Vector3(Math.cos(p.heading), 0, Math.sin(p.heading));
+    if (sp > 6 && forwardSpeed(c) > 0) want.lerp(new THREE.Vector3(c.vx / sp, 0, c.vz / sp), 0.35).normalize();
+    this.camDir.lerp(want, 1 - Math.exp(-dt * 4.5)).normalize();
+    const back = 12.5 + sp * 0.05;
+    const up = 5.2 + sp * 0.02;
+    const target = new THREE.Vector3(p.x, p.y, p.z).addScaledVector(this.camDir, -back);
+    target.y = Math.max(p.y + up, target.y + up);
+    this.camPos.lerp(target, 1 - Math.exp(-dt * 7));
+    const look = new THREE.Vector3(p.x, p.y + 1.3, p.z).addScaledVector(this.camDir, 6);
+    this.camLook.lerp(look, 1 - Math.exp(-dt * 12));
+    this.camera.position.copy(this.camPos);
+    if (this.shake > 0.01) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.5;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.5;
+      this.shake *= Math.exp(-dt * 8);
+    }
+    this.camera.lookAt(this.camLook);
+    const fov = 60 + Math.min(14, sp * 0.22);
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 3));
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /** Refresh the paint texture (after painting). */
+  paintChanged() {
+    this.me.model.texture.needsUpdate = true;
+  }
+
+  get ticksPerSecond() {
+    return HZ;
+  }
+
+  dispose() {
+    this.alive = false;
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener("keydown", this.onKey);
+    window.removeEventListener("keyup", this.onKey);
+    window.removeEventListener("blur", this.onBlur);
+    this.ro.disconnect();
+    this.audio.dispose();
+    this.world.dispose();
+    this.me.model.dispose();
+    for (const g of this.ghosts) g.r.model.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
