@@ -2,7 +2,7 @@
 import Legal from "../layouts/Legal.astro";
 import { BUSINESS, CONTACT } from "../config";
 ---
-<Legal title="Privacyverklaring" description="Hoe Gligor.ai omgaat met jouw persoonsgegevens." updated="23 november 2026">
+<Legal title="Privacyverklaring" description="Hoe Gligor.ai omgaat met jouw persoonsgegevens." updated="16 december 2026">
   <p>
     {BUSINESS.name} ({[BUSINESS.legalName, BUSINESS.kvk && `KvK ${BUSINESS.kvk}`, BUSINESS.street, BUSINESS.postalCity].filter(Boolean).join(", ")}) is verantwoordelijk voor de
     verwerking van persoonsgegevens zoals beschreven in deze privacyverklaring. Ik verwerk zo min mogelijk gegevens en verkoop ze nooit door.
@@ -12,12 +12,15 @@ import { BUSINESS, CONTACT } from "../config";
   <ul>
     <li>Naam, e-mailadres en eventueel telefoonnummer als je een kennismaking plant of contact opneemt.</li>
     <li>De inhoud van je berichten via e-mail of WhatsApp, inclusief bijlagen die je meestuurt.</li>
+    <li>Naam, e-mailadres, eventueel je bedrijfsnaam en je antwoord op "Gebruik je al AI?" als je de whitepaper aanvraagt.</li>
     <li>Bedrijfs- en factuurgegevens als je klant wordt, en aantekeningen van onze gesprekken.</li>
   </ul>
 
   <h2>Waarvoor en op welke grond</h2>
   <ul>
     <li>Om je kennismaking te plannen en je vragen te beantwoorden (op jouw verzoek, voorafgaand aan een overeenkomst).</li>
+    <li>Om je de whitepaper te sturen, met daarna hooguit twee korte mails erover en eventueel een belletje (op jouw verzoek, en mijn gerechtvaardigd belang om op je aanvraag te reageren). Afmelden kan met de link in elke mail.</li>
+    <li>Om je de nieuwsbrief te sturen, alleen als je daar apart een vinkje voor zette (toestemming), of als je klant bent. Afmelden kan altijd met één klik.</li>
     <li>Om mijn diensten te leveren, je vragen als klant af te handelen en te factureren (uitvoering van de overeenkomst).</li>
     <li>Om te voldoen aan wettelijke verplichtingen, zoals de fiscale bewaarplicht.</li>
   </ul>

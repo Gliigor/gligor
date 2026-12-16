@@ -32,6 +32,10 @@ export interface MailContent {
   questions: string[];
   closing: string;
   signature: string;
+  /** Knop onder de alinea's (bijv. de downloadlink van de whitepaper). */
+  button?: { label: string; url: string } | null;
+  /** Regel onderaan, bijv. de afmeldlink. */
+  footer?: { text: string; url: string } | null;
 }
 
 export interface MeetingInfo {

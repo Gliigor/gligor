@@ -3,7 +3,7 @@
  * verjaardagsmail: wit kaartje, DM Sans, groen accent. De tekst komt uit
  * src/lib/content/kennismaking.ts.
  */
-import { Body, Container, Head, Html, Img, Preview, Section, Text } from "@react-email/components";
+import { Body, Button, Container, Head, Html, Img, Link, Preview, Section, Text } from "@react-email/components";
 import { render } from "@react-email/render";
 import type { MailContent } from "../domain/kennismaking";
 
@@ -47,6 +47,16 @@ export function KennismakingEmail({ mail }: { mail: MailContent }) {
                 </tbody>
               </table>
             )}
+            {mail.button && (
+              <Section style={{ margin: "6px 0 22px" }}>
+                <Button
+                  href={mail.button.url}
+                  style={{ backgroundColor: "#3ee08f", color: COLORS.navy, fontWeight: 700, fontSize: 15, borderRadius: 10, padding: "12px 20px", textDecoration: "none" }}
+                >
+                  {mail.button.label}
+                </Button>
+              </Section>
+            )}
             <Text style={{ ...P, margin: "0 0 2px" }}>{mail.closing}</Text>
             <Text style={{ ...P, fontWeight: 700, color: COLORS.navy }}>{mail.signature}</Text>
           </Section>
@@ -61,6 +71,15 @@ export function KennismakingEmail({ mail }: { mail: MailContent }) {
                     Gligor.ai · AI-hulp voor kleine bedrijven
                     <br />
                     Antwoorden kan gewoon op deze mail.
+                    {mail.footer && (
+                      <>
+                        <br />
+                        {mail.footer.text}{" "}
+                        <Link href={mail.footer.url} style={{ color: COLORS.muted, textDecoration: "underline" }}>
+                          afmelden
+                        </Link>
+                      </>
+                    )}
                   </td>
                 </tr>
               </tbody>

@@ -2,11 +2,13 @@
   "name": "gligor-gidsen",
   "private": true,
   "type": "module",
-  "description": "Implementatiegidsen per workflow (Markdown → PDF).",
+  "description": "Implementatiegidsen per workflow en de whitepaper (lead magnet), Markdown/HTML → PDF.",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "whitepaper": "node whitepaper.mjs"
   },
   "dependencies": {
-    "marked": "18.3.0"
+    "marked": "18.3.0",
+    "qrcode": "^1.5.4"
   }
 }

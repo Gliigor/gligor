@@ -10,7 +10,8 @@ import { addDays, amsDate } from "@/lib/domain/dates";
 import { STAGES, type Stage, type TicketStatus } from "@/lib/config";
 import { createClient, forgetClient, moveStage, updateClient, type ClientInput } from "@/lib/services/clients";
 import { actionsToTasks, addLogEntry, completeFollowUp, createTask, markPaid, markUnpaid, reminderDraft, sendReminder, setTaskDone, snooze } from "@/lib/services/work";
-import { createLooseEmail, createTemplateEmail, sendEmail, sendNewsletter } from "@/lib/services/emails";
+import { createLooseEmail, createTemplateEmail, sendEmail } from "@/lib/services/emails";
+import { sendNewsletter } from "@/lib/services/newsletter";
 import { firstName } from "@/lib/domain/templates";
 import { linkTicketToClient, replyToTicket, setTicketStatus } from "@/lib/services/tickets";
 import { runDaily } from "@/lib/services/today";
@@ -293,11 +294,11 @@ export async function sendNewsletterAction(_prev: ActionState, fd: FormData): Pr
   const subject = str(fd, "subject");
   const body = String(fd.get("body") ?? "").trim();
   if (!subject || !body) return { error: "Onderwerp en tekst zijn verplicht." };
-  if (str(fd, "confirm") !== "ja") return { error: "Vink aan dat je de nieuwsbrief echt naar alle klanten wilt sturen." };
+  if (str(fd, "confirm") !== "ja") return { error: "Vink aan dat je de nieuwsbrief echt naar de hele lijst wilt sturen." };
   try {
-    const n = await asAdmin((q) => sendNewsletter(q, subject, body));
+    const n = await asAdmin((q) => sendNewsletter(q, subject, body, siteUrl()));
     refresh();
-    return { ok: true, message: `Verstuurd naar ${n} ${n === 1 ? "klant" : "klanten"}.` };
+    return { ok: true, message: `Verstuurd naar ${n} ${n === 1 ? "adres" : "adressen"}.` };
   } catch (err) {
     return fail(err);
   }

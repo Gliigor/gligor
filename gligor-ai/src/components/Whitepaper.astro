@@ -1,0 +1,131 @@
+---
+import { Image } from "astro:assets";
+import Icon from "./Icon.astro";
+import cover from "../assets/whitepaper-cover.png";
+import { WHITEPAPER, WHITEPAPER_ENDPOINT } from "../config";
+
+interface Props {
+  /** Op de eigen pagina /whitepaper: een h1 in plaats van een h2. */
+  standalone?: boolean;
+}
+const { standalone = false } = Astro.props;
+const Heading = standalone ? "h1" : "h2";
+
+const inside = [
+  "Waarom het werk dat je bedrijf beter maakt altijd blijft liggen",
+  "Een gewone week, nagerekend: waar 7,5 uur per week naartoe gaat",
+  "De drie niveaus van AI-gebruik, en waar de echte tijdwinst zit",
+  "Vier werkstromen in schema's: offertes, klantvragen, bonnetjes, posts",
+];
+---
+<section id="whitepaper" class="section bg-mist" aria-labelledby="whitepaper-titel">
+  <div class="container-page">
+    <div class="grid items-center gap-12 lg:grid-cols-[1.1fr_1fr] lg:gap-16">
+      <div>
+        <p class="reveal eyebrow"><Icon name="FileText" class="size-4" stroke={2} /> Gratis whitepaper · 2 pagina's</p>
+        <Heading id="whitepaper-titel" class="reveal h2" style="--delay: 60ms">{WHITEPAPER.title}</Heading>
+        <p class="reveal lead" style="--delay: 120ms">
+          Elke ondernemer heeft een lijstje met verbeteringen die er al maanden op staan. Niet omdat ze onbelangrijk zijn, maar omdat het gewone werk altijd voorgaat. Ook als je al met AI werkt.
+        </p>
+        <ul class="reveal mt-8 space-y-3" style="--delay: 160ms">
+          {inside.map((item) => (
+            <li class="flex gap-3 text-[15px] leading-relaxed text-ink">
+              <Icon name="Check" class="mt-0.5 size-5 shrink-0 text-accent" stroke={2.25} />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+        <div class="reveal mt-10 hidden sm:block" style="--delay: 200ms" aria-hidden="true">
+          <Image
+            src={cover}
+            alt=""
+            widths={[360, 540, 720]}
+            sizes="(min-width: 1024px) 360px, 60vw"
+            class="w-[min(360px,60vw)] -rotate-2 rounded-lg border border-line shadow-[0_24px_60px_-24px_rgb(10_10_11/0.45)]"
+            loading="lazy"
+          />
+        </div>
+      </div>
+
+      <div class="reveal card p-6 sm:p-8" style="--delay: 120ms">
+        <h3 class="text-xl font-bold">Stuur mij de whitepaper</h3>
+        <p class="mt-2 text-[15px] text-muted">Je krijgt hem direct in je mailbox, van mij persoonlijk.</p>
+        <form id="whitepaper-form" action={WHITEPAPER_ENDPOINT} method="post" class="mt-6 space-y-4" novalidate>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="field">
+              <span>Naam</span>
+              <input name="naam" required autocomplete="name" maxlength="120" />
+            </label>
+            <label class="field">
+              <span>E-mail</span>
+              <input name="email" type="email" required autocomplete="email" maxlength="200" />
+            </label>
+          </div>
+          <label class="field">
+            <span>Bedrijfsnaam <span class="font-normal text-muted">(mag leeg)</span></span>
+            <input name="bedrijf" autocomplete="organization" maxlength="160" />
+          </label>
+          <fieldset>
+            <legend class="text-sm font-semibold text-navy">Gebruik je al AI in je werk?</legend>
+            <div class="mt-2 grid grid-cols-3 gap-2">
+              {[
+                ["nee", "Nog niet"],
+                ["soms", "Af en toe"],
+                ["dagelijks", "Dagelijks"],
+              ].map(([value, label]) => (
+                <label class="ai-choice">
+                  <input type="radio" name="ai" value={value} class="peer sr-only" />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <label class="flex items-start gap-3 text-sm text-ink">
+            <input type="checkbox" name="nieuwsbrief" value="ja" class="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" />
+            <span>Stuur me ook af en toe een AI-tip voor ondernemers. Hooguit één keer per maand, afmelden kan altijd.</span>
+          </label>
+          <!-- Voor spambots: mensen zien dit veld niet. -->
+          <div class="hidden" aria-hidden="true">
+            <label>Website <input name="website" tabindex="-1" autocomplete="off" /></label>
+          </div>
+          <button type="submit" class="btn btn-primary w-full">Stuur mij de whitepaper <Icon name="ArrowRight" class="size-5" stroke={2} /></button>
+          <p data-whitepaper-status class="hidden text-sm" role="status" aria-live="polite"></p>
+          <p class="text-xs text-muted">
+            Je krijgt de whitepaper en daarna hooguit twee korte mails erover. Ik bel of mail je misschien even, nooit vaker dan dat. Zie de <a href="/privacyverklaring" class="underline">privacyverklaring</a>.
+          </p>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .ai-choice span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.625rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: var(--ink);
+    cursor: pointer;
+    transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+    text-align: center;
+  }
+  .ai-choice span:hover { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+  .ai-choice input:checked + span {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--brand) 14%, var(--surface));
+    color: var(--fg);
+    font-weight: 700;
+  }
+  .ai-choice input:focus-visible + span { outline: 3px solid color-mix(in srgb, var(--brand) 70%, transparent); outline-offset: 2px; }
+</style>
+
+<script>
+  import { initWhitepaperForm } from "../scripts/whitepaper";
+  initWhitepaperForm();
+</script>

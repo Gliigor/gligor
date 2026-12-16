@@ -12,6 +12,8 @@ export interface OutgoingMail {
   text: string;
   inReplyTo?: string | null;
   references?: string[];
+  /** Afmeldlink voor de header List-Unsubscribe (nieuwsbrief en opvolgmails). */
+  listUnsubscribe?: string | null;
 }
 
 export interface Delivered {
@@ -54,6 +56,10 @@ export async function deliver(mail: OutgoingMail): Promise<Delivered> {
   const headers: Record<string, string> = { "Message-ID": messageId };
   if (mail.inReplyTo) headers["In-Reply-To"] = mail.inReplyTo;
   if (mail.references?.length) headers["References"] = mail.references.join(" ");
+  if (mail.listUnsubscribe) {
+    headers["List-Unsubscribe"] = `<${mail.listUnsubscribe}>`;
+    headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
+  }
 
   const custom = mail.from?.trim() || null;
   const customAddress = custom?.match(/<([^>]+)>/)?.[1] ?? custom;

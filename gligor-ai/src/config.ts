@@ -18,6 +18,16 @@ export const CONTACT = {
 /** Het contactformulier stuurt berichten naar het dashboard (als lead met een taak "Reageren binnen 1 werkdag"). */
 export const LEAD_ENDPOINT = "https://admin.gligor.ai/api/leads";
 
+/** Het whitepaperformulier stuurt naar het dashboard: lead, belactie, mail met de PDF en twee opvolgmails. */
+export const WHITEPAPER_ENDPOINT = "https://admin.gligor.ai/api/whitepaper";
+
+/** De whitepaper (gebouwd met gidsen/whitepaper.mjs). Zet op false om het blok op de homepage te verbergen. */
+export const WHITEPAPER = {
+  show: true,
+  title: "Het werk dat altijd blijft liggen",
+  pdf: "/downloads/whitepaper-werk-dat-blijft-liggen.pdf",
+};
+
 export const BUSINESS = {
   name: "Gligor.ai",
   /** Juridische naam zoals ingeschreven bij de KvK (eenmanszaak). */
