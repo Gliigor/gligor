@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Card, GameState, addPlayer, apply, canPlay, fullDeck, newGame, viewFor } from "./engine";
+import { Card, GameState, sortHand, addPlayer, apply, canPlay, fullDeck, newGame, viewFor } from "./engine";
 import { botMove, safeMove } from "./bot";
 
 const table = (n: number, extreme: boolean, goal = 200): GameState => {
@@ -76,4 +76,21 @@ describe("pepo", () => {
       }
     });
   }
+});
+
+describe("sortHand", () => {
+  it("groups numbers by colour ascending, then action cards, then Pepes", () => {
+    const hand: Card[] = [
+      { id: 1, color: null, kind: "wild4" },
+      { id: 2, color: "sun", kind: 3 },
+      { id: 3, color: "lily", kind: "plus2" },
+      { id: 4, color: "lily", kind: 9 },
+      { id: 5, color: null, kind: "wild" },
+      { id: 6, color: "lily", kind: 0 },
+      { id: 7, color: "dusk", kind: "hop" },
+      { id: 8, color: "sun", kind: 1 },
+      { id: 9, color: "lotus", kind: 5 },
+    ];
+    expect(sortHand(hand).map((c) => c.id)).toEqual([6, 4, 9, 8, 2, 3, 7, 5, 1]);
+  });
 });
