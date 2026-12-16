@@ -400,7 +400,8 @@ export type Sfx =
   | "applause"
   | "chat"
   | "win"
-  | "error";
+  | "error"
+  | "dice";
 
 const ready = () => !!ctx && ctx.state === "running" && volumes.sfx > 0;
 
@@ -416,6 +417,11 @@ export function playSfx(kind: Sfx) {
       break;
     case "pick":
       hiss(out, t, 0.04, 0.18, 3600, 2);
+      break;
+    case "dice":
+      // a handful of dice clattering in a cup, then landing
+      for (let i = 0; i < 9; i++) hiss(out, t + i * 0.045 + Math.random() * 0.02, 0.025, 0.22, 2600 + Math.random() * 1800, 3);
+      hiss(out, t + 0.47, 0.06, 0.3, 1400, 1.5);
       break;
     case "turn":
       vibes(out, 76, t, 0.25, 0.16);
