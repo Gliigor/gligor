@@ -137,14 +137,16 @@ export function GamesSection() {
   return (
     <div className="fx-section-inner">
       <Heading eyebrow="The glade" title="Games">
-        Play friends with a room link, or practise against bots.
+        Open the lobby, share one code with your friends, and pick a game together.
       </Heading>
       <div className="fx-grid fx-grid-games">
         <div className="fx-featured-wrap">
           <Card item={featuredGame} i={2} />
         </div>
         {games.map((g, i) => (
-          <Card key={g.title} item={g} i={i + 3} compact />
+          <div key={g.title} className="fx-featured-wrap">
+            <Card item={g} i={i + 3} />
+          </div>
         ))}
       </div>
     </div>

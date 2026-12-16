@@ -16,14 +16,13 @@ export interface Card {
 
 const BOOST_ORDER: Kind[] = ["hop", "swirl", "plus2", "splash", "wild", "wild4"];
 
-/** How a hand is shown: numbers grouped by colour and ascending, then the boosts
- *  (action cards by colour, then the Pepes), always in the same order. */
+/** How a hand is shown: colour by colour (Lily, Lotus, Sun, Dusk), numbers low
+ *  to high with that colour's boosts at the end, and the Pepes last of all. */
 export function sortHand(hand: Card[]): Card[] {
   const rank = (c: Card) => {
     const col = c.color === null ? COLORS.length : COLORS.indexOf(c.color);
-    if (typeof c.kind === "number") return col * 100 + c.kind;
-    const b = BOOST_ORDER.indexOf(c.kind);
-    return c.color === null ? 10_000 + b : 1_000 + col * 100 + b;
+    const within = typeof c.kind === "number" ? c.kind : 20 + BOOST_ORDER.indexOf(c.kind);
+    return col * 100 + within;
   };
   return [...hand].sort((a, b) => rank(a) - rank(b) || a.id - b.id);
 }

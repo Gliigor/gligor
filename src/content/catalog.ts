@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Calculator, Dice5, Egg, FileSpreadsheet, FileText, Flame, Gamepad2, Layers, Spade, Swords, Wallet, Zap } from "lucide-react";
+import { Calculator, FileSpreadsheet, FileText, Flame, Gamepad2, Swords, Wallet } from "lucide-react";
 
 /**
  * What the landing lists, sorted into tools and games. Pages that exist but
@@ -62,49 +62,15 @@ export const featuredGame: CatalogItem = {
   badge: "New",
 };
 
+/** Every frog game is played from the one lobby; the games themselves aren't listed. */
 export const games: CatalogItem[] = [
   {
-    title: "Frog games lobby",
-    hook: "One room for every game. Everyone joins once, the host picks what to play.",
+    title: "Frog games",
+    hook: "One lobby for Pepo, Pepe 7, Pepebo, Pepudo and Pepala. Everyone joins once, the host picks the game. Or play alone against bots.",
     href: "#/play",
     icon: Gamepad2,
-    tags: ["Multiplayer", "All games"],
+    tags: ["Lobby", "Up to 8 players", "Bots"],
     badge: "New",
-  },
-  {
-    title: "Pepo",
-    hook: "Match the colour or the number, shout Pepo, fire the Lily Cannon.",
-    href: "#/pepo",
-    icon: Zap,
-    tags: ["2–6 players", "Extreme", "Bots"],
-    badge: "New",
-  },
-  {
-    title: "Pepudo",
-    hook: "Liar's dice with frogs. Bluff it out with a room link.",
-    href: "#/pepudo",
-    icon: Dice5,
-    tags: ["Multiplayer", "Bots"],
-  },
-  {
-    title: "Pepebo",
-    hook: "Empty your stock pile first. Pepes are wild.",
-    href: "#/pepebo",
-    icon: Layers,
-    tags: ["2–4 players", "Bots"],
-  },
-  {
-    title: "Pepe 7",
-    hook: "Hit or stay. Seven different numbers wins the round.",
-    href: "#/pepe7",
-    icon: Spade,
-    tags: ["2–6 players", "Bots"],
-  },
-  {
-    title: "Pepala",
-    hook: "Mancala in the pond. Feed your frog, gulp their eggs.",
-    href: "#/pepala",
-    icon: Egg,
-    tags: ["1v1", "Bots"],
   },
 ];
+
