@@ -125,6 +125,8 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
   def: GameDef<S, A>,
   name: string,
   online: boolean,
+  /** Use this room code instead of a random one (the shared lobby picks it). */
+  fixedCode?: string,
 ): Controller<S, A> {
   const [me] = useState(() => `host-${Math.random().toString(36).slice(2, 10)}`);
   const [state, setState] = useState<S>(() => def.addPlayer(def.create(), { id: me, name, bot: false }));
@@ -181,7 +183,7 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
   useEffect(() => {
     if (!online) return;
     let dead = false;
-    const room = randomCode();
+    const room = fixedCode || randomCode();
     codeRef.current = room;
     setStatus("connecting");
     const identity = loadIdentity();
@@ -301,7 +303,7 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
         if (relay.current === r) relay.current = null;
       });
     };
-  }, [online, attempt, commit, run, sendState, sendTo, def]);
+  }, [online, attempt, commit, run, sendState, sendTo, def, fixedCode]);
 
   // Bots play their turns; a disconnected human gets auto-played after a while.
   const takenOver = useRef<string | null>(null);

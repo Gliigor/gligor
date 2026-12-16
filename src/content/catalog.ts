@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Calculator, Dice5, Egg, FileSpreadsheet, FileText, Flame, Layers, Spade, Swords, Wallet } from "lucide-react";
+import { Calculator, Dice5, Egg, FileSpreadsheet, FileText, Flame, Gamepad2, Layers, Spade, Swords, Wallet, Zap } from "lucide-react";
 
 /**
  * What the landing lists, sorted into tools and games. Pages that exist but
@@ -63,6 +63,22 @@ export const featuredGame: CatalogItem = {
 };
 
 export const games: CatalogItem[] = [
+  {
+    title: "Frog games lobby",
+    hook: "One room for every game. Everyone joins once, the host picks what to play.",
+    href: "#/play",
+    icon: Gamepad2,
+    tags: ["Multiplayer", "All games"],
+    badge: "New",
+  },
+  {
+    title: "Pepo",
+    hook: "Match the colour or the number, shout Pepo, fire the Lily Cannon.",
+    href: "#/pepo",
+    icon: Zap,
+    tags: ["2–6 players", "Extreme", "Bots"],
+    badge: "New",
+  },
   {
     title: "Pepudo",
     hook: "Liar's dice with frogs. Bluff it out with a room link.",

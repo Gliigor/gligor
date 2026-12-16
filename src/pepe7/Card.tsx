@@ -1,6 +1,19 @@
-// Cards for Pepe 7. Numbers each get their own ink; the 7 is a Pepe.
+// Cards for Pepe 7. Numbers each get their own ink and the Pepebo frog face for
+// that number; the 7 is the big Pepe (the open-mouth one), 0 the happy one.
 import { Heart, Layers, Snowflake } from "lucide-react";
 import { FrogHead } from "@/pepudo/Die";
+import { LOGO_FACE, WILD_FACE, faceFor } from "@/games/faces";
+
+const Face = ({ src, size, className = "" }: { src: string; size: number; className?: string }) => (
+  <img
+    src={src}
+    alt=""
+    aria-hidden
+    draggable={false}
+    className={`pointer-events-none select-none object-contain ${className}`}
+    style={{ width: size, height: size }}
+  />
+);
 import { Card as CardT, isNumber, isModifier } from "./engine";
 
 const SIZES = {
@@ -53,7 +66,7 @@ export const PepeCard = ({ card, size = "md", fresh, dim, bad }: Props) => {
     return (
       <span className={`${base} border-[#b7f27a] bg-[#16402a]`} style={style} aria-label="7 (Pepe)">
         {corner("7", "#b7f27a")}
-        <FrogHead size={z.w * 0.92} />
+        <Face src={LOGO_FACE} size={z.w * 0.92} />
         {z.corner > 0 && (
           <span
             className="absolute bottom-0.5 right-1 rotate-180 leading-none text-[#b7f27a]"
@@ -74,8 +87,17 @@ export const PepeCard = ({ card, size = "md", fresh, dim, bad }: Props) => {
     const ink = INK[card];
     return (
       <span className={base} style={{ ...style, background: "#fbf6e9", borderColor: ink, color: ink }} aria-label={`${card}`}>
-        {corner(String(card), ink)}
-        <span style={{ fontSize: card >= 10 ? z.num * 0.85 : z.num, lineHeight: 1 }}>{card}</span>
+        {size === "sm" ? (
+          <span style={{ fontSize: card >= 10 ? z.num * 0.85 : z.num, lineHeight: 1 }}>{card}</span>
+        ) : (
+          <>
+            {corner(String(card), ink)}
+            <Face src={card === 0 ? WILD_FACE : faceFor(card)} size={z.w * 0.86} className="mt-2" />
+            <span className="absolute bottom-0.5 right-1 rotate-180 leading-none" style={{ fontSize: z.corner }}>
+              {card}
+            </span>
+          </>
+        )}
       </span>
     );
   }

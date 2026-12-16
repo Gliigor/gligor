@@ -92,6 +92,11 @@ export interface GameState {
   /** Last card taken, for highlighting. */
   flash: { pid: string; seq: number; card: Card } | null;
   winner: string | null;
+  /**
+   * Someone made a Pepe 7: everyone else has to clap before the next round
+   * (or a rematch) can start. Older saved states may not have it.
+   */
+  ovation?: { hero: string; waiting: string[]; clapped: string[] } | null;
   log: LogEntry[];
   logSeq: number;
 }
@@ -103,6 +108,7 @@ export type Action =
   | { type: "stay" }
   | { type: "target"; to: string }
   | { type: "next" }
+  | { type: "bravo" }
   | { type: "rematch" };
 
 export const newGame = (): GameState => ({
@@ -120,6 +126,7 @@ export const newGame = (): GameState => ({
   deckLeft: 0,
   flash: null,
   winner: null,
+  ovation: null,
   log: [],
   logSeq: 0,
 });
@@ -191,6 +198,16 @@ export function targetsFor(s: GameState, t: Extract<Task, { k: "choose" }>): str
 }
 
 /** The player the game is waiting on: someone handing out a card, or whoever's turn it is. */
+/** Who still owes the Pepe 7 hero a clap (bots first, so they don't hold the table up). */
+export function owesClap(s: GameState): string | null {
+  const o = s.ovation;
+  if (!o || !o.waiting.length || (s.phase !== "roundEnd" && s.phase !== "over")) return null;
+  return o.waiting.find((id) => s.players.find((p) => p.id === id)?.bot) ?? o.waiting[0];
+}
+
+/** Whoever the table is waiting on: a clap for a Pepe 7 first, then the normal turn. */
+export const toMove = (s: GameState): string | null => owesClap(s) ?? waitingOn(s);
+
 export function waitingOn(s: GameState): string | null {
   if (s.phase !== "playing") return null;
   const t = s.tasks[0];
@@ -315,6 +332,11 @@ function endRound(s: GameState): GameState {
     advance: false,
     phase: "roundEnd",
   };
+  const hero = s.players.find((p) => p.status === "pepe7");
+  if (hero) {
+    const waiting = s.players.filter((p) => p.id !== hero.id).map((p) => p.id);
+    next = { ...next, ovation: { hero: hero.id, waiting, clapped: [] } };
+  }
   const best = Math.max(...scored.map((p) => p.total));
   if (best >= s.goal) {
     const top = scored.filter((p) => p.total === best);
@@ -411,6 +433,7 @@ function startRound(s: GameState, dealer: number): GameState {
     tasks: [],
     flash: null,
     winner: null,
+    ovation: null,
   };
   next = log(next, `Round ${next.round} — ${players[dealer].name} deals.`);
   return settle(next);
@@ -453,10 +476,18 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
     }
     case "rematch": {
       if (s.phase !== "over") throw new Error("The game isn't over yet.");
+      if (owesClap(s)) throw new Error(`Everyone has to clap for ${playerName(s, s.ovation!.hero)} first! 👏`);
       return startGame(s);
+    }
+    case "bravo": {
+      const o = s.ovation;
+      if (!o || !o.waiting.includes(pid)) return s; // already clapped, or nothing to clap for
+      const next = { ...s, ovation: { ...o, waiting: o.waiting.filter((id) => id !== pid), clapped: [...o.clapped, pid] } };
+      return log(next, `👏 ${playerName(s, pid)} claps for ${playerName(s, o.hero)}.`);
     }
     case "next": {
       if (s.phase !== "roundEnd") return s; // someone else already dealt
+      if (owesClap(s)) throw new Error(`Everyone has to clap for ${playerName(s, s.ovation!.hero)} first! 👏`);
       return startRound(s, (s.dealer + 1) % s.players.length);
     }
     case "hit":

@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import Index from "./pages/Index";
+import { GameStage, ReturnToGame } from "./games/Stage";
 
 // Every page except the landing loads on demand, so the forest opens fast.
 const CsvDashboard = lazy(() => import("./pages/CsvDashboard"));
@@ -19,9 +20,21 @@ const Pepudo = lazy(() => import("./pages/Pepudo"));
 const Pepebo = lazy(() => import("./pages/Pepebo"));
 const Pepe7 = lazy(() => import("./pages/Pepe7"));
 const Pepala = lazy(() => import("./pages/Pepala"));
+const Pepo = lazy(() => import("./pages/Pepo"));
+const Play = lazy(() => import("./pages/Play"));
 const Gauntlet = lazy(() => import("./gauntlet/GauntletRoutes"));
 
 const queryClient = new QueryClient();
+
+/** Game pages stay mounted after you leave them, so a game keeps running when you press Back. */
+const GAME_PAGES = {
+  "/play": Play,
+  "/pepudo": Pepudo,
+  "/pepebo": Pepebo,
+  "/pepe7": Pepe7,
+  "/pepala": Pepala,
+  "/pepo": Pepo,
+};
 
 /** The game used to live at /#/gauntlet; keep old links working. */
 const GauntletRedirect = () => {
@@ -63,13 +76,15 @@ const App = () => (
             <Route path="/lead-automation" element={<LeadAutomation />} />
             <Route path="/offerte-generator" element={<OfferteGenerator />} />
             <Route path="/vee" element={<Vee />} />
-            <Route path="/pepudo" element={<Pepudo />} />
-            <Route path="/pepebo" element={<Pepebo />} />
-            <Route path="/pepe7" element={<Pepe7 />} />
-            <Route path="/pepala" element={<Pepala />} />
+            {Object.keys(GAME_PAGES).map((path) => (
+              <Route key={path} path={path} element={null} />
+            ))}
+            <Route path="/games" element={<Navigate replace to="/play" />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
+        <GameStage pages={GAME_PAGES} />
+        <ReturnToGame pages={GAME_PAGES} />
       </HashRouter>
     </TooltipProvider>
   </QueryClientProvider>

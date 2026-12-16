@@ -1,4 +1,4 @@
-import { Action, GameState, Player, bustOdds, isIn, roundScore, targetsFor, waitingOn } from "./engine";
+import { Action, GameState, Player, bustOdds, isIn, roundScore, owesClap, targetsFor, waitingOn } from "./engine";
 
 const BOT_NAMES = ["Kek", "Feels", "Smug", "Rare", "Monka", "Sadge", "Peepo", "Hop", "Ribbit", "Croaky"];
 
@@ -41,6 +41,7 @@ function wantsToHit(s: GameState, me: Player): boolean {
 const odds3 = (s: GameState, p: Player) => (p.chance ? 0.4 : 1) * (1 - (1 - bustOdds(s, p)) ** 3);
 
 export function botMove(s: GameState, id: string): Action {
+  if (owesClap(s) === id) return { type: "bravo" };
   const t = s.tasks[0];
   if (t?.k === "choose" && t.by === id) {
     const options = targetsFor(s, t).map((pid) => s.players.find((p) => p.id === pid)!);
@@ -69,6 +70,7 @@ export function botMove(s: GameState, id: string): Action {
 
 /** Always legal: used if a bot move is ever rejected, or for a player who has gone away. */
 export function safeMove(s: GameState, id: string): Action {
+  if (owesClap(s) === id) return { type: "bravo" };
   const t = s.tasks[0];
   if (t?.k === "choose" && t.by === id) return { type: "target", to: targetsFor(s, t)[0] };
   if (waitingOn(s) === id) return { type: "stay" };
