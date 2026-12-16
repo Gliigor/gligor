@@ -1,8 +1,9 @@
 // Shared screens for the frog games: name + create/join, the room lobby,
 // connection banners and the page frame. Each game supplies its rules and
 // renders its own table once the game has started.
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { markLive, useStageVisible } from "./stageContext";
 import { toast } from "sonner";
 import { ArrowLeft, Bot, Copy, Share2, Users, X } from "lucide-react";
 import { FrogHead } from "@/pepudo/Die";
@@ -32,17 +33,21 @@ export interface GameMeta {
   toolbar?: ReactNode;
 }
 
-type Mode = { kind: "home" } | { kind: "host"; online: boolean } | { kind: "guest"; code: string };
+/** `party`: the room was started from the shared lobby, which uses the same code for every game. */
+type Mode =
+  | { kind: "home" }
+  | { kind: "host"; online: boolean; code?: string; party?: boolean }
+  | { kind: "guest"; code: string; party?: boolean };
 type AnyAction = { type: string };
 
-const loadName = () => {
+export const loadName = () => {
   try {
     return localStorage.getItem("pepudo-name") ?? "";
   } catch {
     return "";
   }
 };
-const saveName = (n: string) => {
+export const saveName = (n: string) => {
   try {
     localStorage.setItem("pepudo-name", n);
   } catch {
@@ -350,7 +355,8 @@ function Table<S extends BaseState, A extends AnyAction>({
   lobbyExtra,
   children,
   onLeave,
-}: TableProps<S, A> & { c: Controller<S, A>; onLeave: () => void }) {
+  party,
+}: TableProps<S, A> & { c: Controller<S, A>; onLeave: () => void; party?: boolean }) {
   const v = c.view;
   const myTurn = !!v && v.phase !== "lobby" && def.toMove(v) === c.me;
 
@@ -406,9 +412,16 @@ function Table<S extends BaseState, A extends AnyAction>({
   return (
     <Felt background={meta.background} forest={meta.forest} wide={meta.wide && v.phase !== "lobby"}>
       <div className={`mb-4 flex items-center justify-between ${meta.wide && v.phase !== "lobby" ? "" : ""}`}>
-        <button onClick={onLeave} className="w-20 rounded-lg p-1 text-left text-[#9fc79a] hover:text-white" aria-label="Leave">
-          <ArrowLeft size={20} />
-        </button>
+        {party ? (
+          <Link to="/play" className="w-20 rounded-lg p-1 text-left text-xs font-bold text-[#9fc79a] hover:text-white">
+            <ArrowLeft size={16} className="mr-0.5 inline" />
+            Lobby
+          </Link>
+        ) : (
+          <button onClick={onLeave} className="w-20 rounded-lg p-1 text-left text-[#9fc79a] hover:text-white" aria-label="Leave">
+            <ArrowLeft size={20} />
+          </button>
+        )}
         <Title name={meta.name} small logo={meta.logo} forest={meta.forest} />
         <span className="flex w-20 items-center justify-end gap-2 text-xs font-bold tracking-wider text-[#9fc79a]">
           {c.code ?? ""}
@@ -427,14 +440,14 @@ function Table<S extends BaseState, A extends AnyAction>({
 }
 
 function HostTable<S extends BaseState, A extends AnyAction>(
-  props: TableProps<S, A> & { name: string; online: boolean; onLeave: () => void },
+  props: TableProps<S, A> & { name: string; online: boolean; code?: string; party?: boolean; onLeave: () => void },
 ) {
-  const c = useHostGame(props.def, props.name, props.online);
+  const c = useHostGame(props.def, props.name, props.online, props.code);
   return <Table {...props} c={c} />;
 }
 
 function GuestTable<S extends BaseState, A extends AnyAction>(
-  props: TableProps<S, A> & { name: string; code: string; onLeave: () => void },
+  props: TableProps<S, A> & { name: string; code: string; party?: boolean; onLeave: () => void },
 ) {
   const c = useGuestGame(props.def, props.name, props.code);
   return <Table {...props} c={c} />;
@@ -443,18 +456,46 @@ function GuestTable<S extends BaseState, A extends AnyAction>(
 /** A whole game page: home screen, then the lobby, then the game's own table. */
 export function GamePage<S extends BaseState, A extends AnyAction>(props: TableProps<S, A>) {
   const { meta } = props;
+  const visible = useStageVisible();
   const [params, setParams] = useSearchParams();
-  const room = (params.get("room") ?? "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+  const clean = (v: string | null) => (v ?? "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+  const room = visible ? clean(params.get("room")) : "";
   const [mode, setMode] = useState<Mode>({ kind: "home" });
   const [name, setName] = useState("");
 
   useEffect(() => {
+    if (!visible) return;
     const prev = document.title;
     document.title = `${meta.name} 🐸`;
     return () => {
       document.title = prev;
     };
-  }, [meta.name]);
+  }, [meta.name, visible]);
+
+  // While a room is open or a game is going, the page stays alive after you leave it.
+  useEffect(() => {
+    markLive(meta.path, mode.kind === "home" ? null : { path: meta.path, name: meta.name });
+    return () => markLive(meta.path, null);
+  }, [mode.kind, meta.path, meta.name]);
+
+  // Sent here by the shared lobby: ?party=CODE&role=host|guest&go=N opens the same room code here.
+  const party = visible ? clean(params.get("party")) : "";
+  const role = params.get("role");
+  const go = params.get("go") ?? "";
+  const handled = useRef("");
+  useEffect(() => {
+    if (!party || party.length !== 4) return;
+    const key = `${party}|${role}|${go}`;
+    if (handled.current === key) return;
+    handled.current = key;
+    const n = loadName() || "Frog";
+    const already = mode.kind !== "home" && (mode.kind === "guest" ? mode.code : mode.code) === party;
+    if (!already) {
+      setName(n);
+      setMode(role === "host" ? { kind: "host", online: true, code: party, party: true } : { kind: "guest", code: party, party: true });
+    }
+    setParams({}, { replace: true });
+  }, [party, role, go, mode, setParams]);
 
   const leave = () => {
     if (mode.kind !== "home" && !window.confirm("Leave this game?")) return;
@@ -462,10 +503,13 @@ export function GamePage<S extends BaseState, A extends AnyAction>(props: TableP
     if (room) setParams({});
   };
 
-  if (mode.kind === "host") return <HostTable {...props} name={name} online={mode.online} onLeave={leave} />;
-  if (mode.kind === "guest") return <GuestTable {...props} name={name} code={mode.code} onLeave={leave} />;
+  if (mode.kind === "host")
+    return <HostTable {...props} name={name} online={mode.online} code={mode.code} party={mode.party} onLeave={leave} />;
+  if (mode.kind === "guest")
+    return <GuestTable {...props} name={name} code={mode.code} party={mode.party} onLeave={leave} />;
   return (
     <Home
+      key={room}
       meta={meta}
       initialRoom={room}
       onStart={(m, n) => {

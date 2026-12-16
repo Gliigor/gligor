@@ -1,6 +1,6 @@
 import { GameDef } from "@/games/net";
 import { withSocial } from "@/games/social";
-import { Action, GameState, MAX_PLAYERS, addPlayer, apply, newGame, removePlayer, viewFor, waitingOn } from "./engine";
+import { Action, GameState, MAX_PLAYERS, addPlayer, apply, newGame, removePlayer, toMove, viewFor } from "./engine";
 import { botMove, botName, safeMove } from "./bot";
 
 const base: GameDef<GameState, Action> = {
@@ -12,7 +12,7 @@ const base: GameDef<GameState, Action> = {
   apply,
   viewFor,
   hostOnly: ["start", "config"],
-  toMove: waitingOn,
+  toMove,
   botMove,
   safeMove,
   botName,

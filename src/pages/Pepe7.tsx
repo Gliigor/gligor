@@ -11,6 +11,7 @@ import {
   bustOdds,
   isModifier,
   isNumber,
+  owesClap,
   playerName,
   roundScore,
   targetsFor,
@@ -22,7 +23,8 @@ import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
 import { ChatPanel, CheerRain, SoundControl, useCheers } from "@/games/TableTalk";
-import { playSfx, useSoundUnlock } from "@/games/audio";
+import { Cheer } from "@/games/social";
+import { playApplause, playSfx, useSoundUnlock } from "@/games/audio";
 
 type View = WithSocial<GameState>;
 type Ctl = Controller<View, Action | SocialAction>;
@@ -159,58 +161,90 @@ const Seat = ({ v, p, active, dealer }: { v: View; p: Player; active: boolean; d
 };
 
 /**
- * Someone made a Pepe 7: everybody at the table gets a big Clap button, and
- * every clap is heard by everyone. The hero sees the claps roll in.
+ * Someone made a Pepe 7: everybody else at the table has to clap before the
+ * game goes on. Each clap is a round of applause on every screen; the hero
+ * sees the claps roll in. Once everyone has clapped, you can keep clapping.
  */
 export const ClapBanner = ({ c, v }: { c: Ctl; v: View }) => {
-  const hero = v.phase !== "lobby" ? v.players.find((p) => p.status === "pepe7") : undefined;
+  const o = v.phase === "roundEnd" || v.phase === "over" ? v.ovation : null;
+  const hero = o ? v.players.find((p) => p.id === o.hero) : undefined;
   const key = hero ? `${v.round}:${hero.id}` : "";
-  const since = useRef<{ key: string; seq: number }>({ key: "", seq: 0 });
+  const heard = useRef<{ key: string; n: number }>({ key: "", n: 0 });
+  const [rain, setRain] = useState<Cheer[]>([]);
   const [closed, setClosed] = useState("");
+
+  // A fanfare when it happens, then applause (and a hand floating up) for every clap that lands.
   useEffect(() => {
-    if (!key || since.current.key === key) return;
-    since.current = { key, seq: v.social?.seq ?? 0 };
-    playSfx("brilliant");
-  }, [key, v.social?.seq]);
-  if (!hero || closed === key) return null;
-  const claps = (v.social?.cheers ?? []).filter((x) => x.for === hero.id && x.id > since.current.seq);
-  const clappers = [...new Set(claps.map((x) => x.name))];
+    if (!o || !key) return;
+    if (heard.current.key !== key) {
+      heard.current = { key, n: 0 };
+      playSfx("brilliant");
+    }
+    const fresh = o.clapped.slice(heard.current.n);
+    heard.current.n = o.clapped.length;
+    if (!fresh.length) return;
+    fresh.forEach((pid) => playApplause(pid));
+    const now = Date.now();
+    const add = fresh.map((pid, i) => ({ id: now + i, by: pid, name: playerName(v, pid), kind: "clap" as const, at: now }));
+    setRain((r) => [...r, ...add].slice(-12));
+    const t = setTimeout(() => setRain((r) => r.filter((x) => !add.includes(x))), 2200);
+    return () => clearTimeout(t);
+  }, [o, key, v]);
+
+  if (!o || !hero) return <CheerRain cheers={rain} />;
   const mine = hero.id === c.me;
+  const iOwe = o.waiting.includes(c.me);
+  const allDone = o.waiting.length === 0;
+  const total = o.waiting.length + o.clapped.length;
+  if (allDone && closed === key) return <CheerRain cheers={rain} />;
   return (
-    <div className="frog-pop fixed inset-x-0 bottom-24 z-40 mx-auto w-[min(22rem,calc(100vw-2rem))] rounded-3xl border-2 border-[#ffd54a] bg-[#1d2d12]/95 p-4 text-center shadow-[0_0_40px_rgba(255,213,74,0.35)] backdrop-blur">
-      <button
-        type="button"
-        onClick={() => setClosed(key)}
-        className="absolute right-2 top-2 rounded-full p-1 text-[#a9c7a0] hover:bg-white/10"
-        aria-label="Close"
-      >
-        <X size={16} />
-      </button>
-      <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#ffd54a]">Pepe 7!</p>
-      <p className="mt-1 text-lg font-black text-[#eef3e6]">
-        {mine ? "You made a Pepe 7! 🎉" : `${hero.name} made a Pepe 7! 🎉`}
-      </p>
-      {mine ? (
-        <p className="mt-2 text-sm text-[#cfe0c4]">
-          {claps.length ? (
-            <>
-              <b className="text-2xl text-[#ffd54a]">{claps.length}</b> 👏 from {clappers.join(", ")}
-            </>
-          ) : (
-            "Waiting for the applause…"
+    <>
+      <CheerRain cheers={rain} />
+      <div className="frog-pop fixed inset-x-0 bottom-24 z-40 mx-auto w-[min(22rem,calc(100vw-2rem))] rounded-3xl border-2 border-[#ffd54a] bg-[#1d2d12]/95 p-4 text-center shadow-[0_0_40px_rgba(255,213,74,0.35)] backdrop-blur">
+        {allDone && (
+          <button
+            type="button"
+            onClick={() => setClosed(key)}
+            className="absolute right-2 top-2 rounded-full p-1 text-[#a9c7a0] hover:bg-white/10"
+            aria-label="Close"
+          >
+            <X size={16} />
+          </button>
+        )}
+        <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#ffd54a]">Pepe 7!</p>
+        <p className="mt-1 text-lg font-black text-[#eef3e6]">
+          {mine ? "You made a Pepe 7! 🎉" : `${hero.name} made a Pepe 7! 🎉`}
+        </p>
+        <p className="mt-1 text-sm text-[#cfe0c4]">
+          <b className="text-xl text-[#ffd54a]">{o.clapped.length}</b>/{total} clapped
+          {o.waiting.length > 0 && (
+            <span className="block text-xs text-[#a9c7a0]">
+              Waiting for {o.waiting.map((id) => playerName(v, id)).join(", ")}
+            </span>
           )}
         </p>
-      ) : (
-        <button
-          type="button"
-          onClick={() => c.act({ type: "cheer", kind: "clap", for: hero.id })}
-          className={`${btn} mt-3 w-full bg-[#ffd54a] text-2xl text-[#3a2a00] shadow-[0_6px_0_#b8901c] active:translate-y-1 active:shadow-[0_2px_0_#b8901c]`}
-        >
-          👏 Clap
-          {claps.length > 0 && <span className="ml-2 align-middle text-sm font-bold opacity-80">{claps.length}</span>}
-        </button>
-      )}
-    </div>
+        {iOwe ? (
+          <>
+            <button
+              type="button"
+              onClick={() => c.act({ type: "bravo" })}
+              className={`${btn} frog-urgent mt-3 w-full bg-[#ffd54a] text-2xl text-[#3a2a00] shadow-[0_6px_0_#b8901c] active:translate-y-1 active:shadow-[0_2px_0_#b8901c]`}
+            >
+              👏 Clap
+            </button>
+            <p className="mt-1.5 text-[11px] text-[#a9c7a0]">You have to clap before the game goes on.</p>
+          </>
+        ) : !mine ? (
+          <button
+            type="button"
+            onClick={() => c.act({ type: "cheer", kind: "clap", for: hero.id })}
+            className={`${btn} mt-3 w-full border border-[#ffd54a]/60 bg-black/30 text-lg text-[#ffd54a]`}
+          >
+            👏 Clap again
+          </button>
+        ) : null}
+      </div>
+    </>
   );
 };
 
@@ -311,7 +345,11 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
                 ))}
             </tbody>
           </table>
-          {v.phase === "over" ? (
+          {owesClap(v) ? (
+            <p className="mt-3 animate-pulse rounded-xl bg-black/30 p-3 text-center text-sm text-[#ffd54a]">
+              👏 Waiting for everyone to clap for {playerName(v, v.ovation?.hero ?? null)}…
+            </p>
+          ) : v.phase === "over" ? (
             <button className={`${btn} mt-3 w-full bg-[#b7f27a] text-[#0d2b1b]`} onClick={() => c.act({ type: "rematch" })}>
               Rematch
             </button>
