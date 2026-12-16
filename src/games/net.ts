@@ -48,9 +48,10 @@ export interface GameDef<S extends BaseState, A extends { type: string }> {
   /**
    * Optional turn clock. The host plays `timeout` for whoever is to move once
    * `ms` have passed since `since(s)` (a host Date.now() stamp; null = no clock).
+   * `ms` can depend on the state, for a clock set in the lobby.
    */
   turnLimit?: {
-    ms: number;
+    ms: number | ((s: S) => number);
     since: (s: S) => number | null;
     timeout: (s: S, pid: string) => A;
   };
@@ -336,7 +337,7 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
         const err = run(turn, limit.timeout(s, turn));
         if (err) run(turn, def.safeMove(s, turn));
       },
-      Math.max(0, since + limit.ms - Date.now()),
+      Math.max(0, since + (typeof limit.ms === "function" ? limit.ms(state) : limit.ms) - Date.now()),
     );
     return () => clearTimeout(t);
   }, [state, run, def]);

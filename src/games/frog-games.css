@@ -94,8 +94,9 @@
 
 .frog-confetti { animation: frog-confetti 2.4s ease-in forwards; }
 @keyframes frog-confetti {
-  from { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
-  to { transform: translateY(105vh) rotate(720deg); opacity: 0.8; }
+  0% { transform: translate(0, -10vh) rotate(0deg); opacity: 1; }
+  50% { transform: translate(var(--drift, 0px), 45vh) rotate(var(--spin, 360deg)); opacity: 1; }
+  100% { transform: translate(calc(var(--drift, 0px) * -0.4), 108vh) rotate(calc(var(--spin, 360deg) * 2)); opacity: 0.7; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -104,6 +105,7 @@
     animation-iteration-count: 1 !important;
   }
   .frog-mark, .frog-clap { animation: none; opacity: 1; transform: translate(-50%, -50%); }
+  .frog-confetti { display: none; }
 }
 
 /* The forest look swaps the lime frog-game accent for the site's firefly gold. */

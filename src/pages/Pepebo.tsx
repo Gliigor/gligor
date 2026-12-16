@@ -13,19 +13,20 @@ import {
   Player,
   STOCK_SIZES,
   Source,
+  TIMER_OPTIONS,
   TOP,
-  TURN_SECONDS,
   WILD,
   fits,
   playerName,
   stockTargets,
   top,
+  turnSeconds,
 } from "@/pepebo/engine";
 import { pepebo } from "@/pepebo/def";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
-import { ChatPanel, CheerRain, SoundControl, useCheers } from "@/games/TableTalk";
+import { ChatPanel, CheerRain, Confetti, SoundControl, useCheers } from "@/games/TableTalk";
 import { playSfx, useMusic } from "@/games/audio";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -55,7 +56,8 @@ const rules = (
       but only the top card can be played.
     </li>
     <li>
-      You have <b>{TURN_SECONDS} seconds</b> per turn. Run out and a card is discarded for you.
+      The host can give each turn a clock (30–90 seconds) or switch it off. Run out of time and a card is discarded
+      for you.
     </li>
     <li>
       Moves get marks like in chess: <b>!!</b> brilliant, <b>!</b> great, <b>?!</b> dubious, <b>?</b> mistake,{" "}
@@ -79,6 +81,11 @@ const meta: GameMeta = {
 
 const LENGTHS: Record<number, string> = { 10: "Quick", 20: "Normal", 30: "Long" };
 
+const optionBtn = (on: boolean) =>
+  `rounded-xl border px-2 py-2 text-sm font-bold transition disabled:opacity-100 ${
+    on ? "border-[#f5d37a] bg-[#f5d37a]/15 text-[#fff1c4]" : "border-white/15 bg-black/20 text-[#a9c7a0]"
+  }`;
+
 const LobbyOptions = ({ c, v }: { c: Ctl; v: View }) => (
   <div>
     <p className="mb-2 text-xs uppercase tracking-widest text-[#f5d37a]/80">Stock pile size</p>
@@ -88,15 +95,28 @@ const LobbyOptions = ({ c, v }: { c: Ctl; v: View }) => (
           key={n}
           disabled={!c.isHost}
           onClick={() => c.act({ type: "config", stock: n })}
-          className={`rounded-xl border px-2 py-2 text-sm font-bold transition disabled:opacity-100 ${
-            v.stockSize === n ? "border-[#f5d37a] bg-[#f5d37a]/15 text-[#fff1c4]" : "border-white/15 bg-black/20 text-[#a9c7a0]"
-          }`}
+          className={optionBtn(v.stockSize === n)}
         >
           {LENGTHS[n]}
           <span className="block text-xs font-normal opacity-80">{n} cards</span>
         </button>
       ))}
     </div>
+    <p className="mb-2 mt-4 text-xs uppercase tracking-widest text-[#f5d37a]/80">Turn timer</p>
+    <div className="grid grid-cols-5 gap-1.5">
+      {TIMER_OPTIONS.map((sec) => (
+        <button
+          key={sec}
+          disabled={!c.isHost}
+          onClick={() => c.act({ type: "config", timer: sec })}
+          className={optionBtn(turnSeconds(v) === sec)}
+          aria-label={sec ? `${sec} seconds per turn` : "No turn timer"}
+        >
+          {sec ? `${sec}s` : "Off"}
+        </button>
+      ))}
+    </div>
+    {!c.isHost && <p className="mt-1.5 text-[11px] text-[#8fae95]">The host picks the settings.</p>}
     <ChatPanel social={v.social} me={c.me} send={(text) => c.act({ type: "chat", text })} />
   </div>
 );
@@ -109,7 +129,7 @@ const fmt = (s: number) => `0:${String(Math.max(0, Math.ceil(s))).padStart(2, "0
 // ------------------------------------------------------------------ turn clock
 
 /** Seconds left in the current turn, ticking. Works off the host's start stamp, guarded against clock skew. */
-function useTurnLeft(turnAt: number | null, key: string): number {
+function useTurnLeft(turnAt: number | null, key: string, total: number): number {
   const seen = useRef({ key: "", at: 0, offset: 0 });
   if (seen.current.key !== key) {
     const now = Date.now();
@@ -121,15 +141,15 @@ function useTurnLeft(turnAt: number | null, key: string): number {
     const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, []);
-  if (!turnAt) return TURN_SECONDS;
+  if (!turnAt || !total) return total;
   const elapsed = (now - seen.current.at + seen.current.offset) / 1000;
-  return Math.max(0, TURN_SECONDS - elapsed);
+  return Math.max(0, total - elapsed);
 }
 
 const TurnClock = ({ v, me, left }: { v: View; me: string; left: number }) => {
-  if (v.phase !== "playing") return null;
+  if (v.phase !== "playing" || !turnSeconds(v)) return null;
   const mine = v.turn === me;
-  const frac = left / TURN_SECONDS;
+  const frac = left / turnSeconds(v);
   const color = left <= 10 ? "#e2574c" : left <= 20 ? "#eeb85c" : "#f5d37a";
   return (
     <div className="sticky top-2 z-30 mb-3 rounded-2xl border border-white/10 bg-[#071815]/85 px-4 py-2 shadow-xl backdrop-blur">
@@ -242,7 +262,7 @@ const Opponent = ({
           <span className="truncate text-sm font-bold text-[#eef3e6]">{p.name}</span>
         </span>
         {turn ? (
-          <span className="shrink-0 font-mono text-xs font-bold text-[#f5d37a]">{fmt(left)}</span>
+          <span className="shrink-0 font-mono text-xs font-bold text-[#f5d37a]">{turnSeconds(v) ? fmt(left) : "playing…"}</span>
         ) : (
           <HandBacks n={p.hand.length} />
         )}
@@ -274,7 +294,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const me = v.players.find((p) => p.id === c.me);
   const myTurn = v.phase === "playing" && v.turn === c.me;
   const [sel, setSel] = useState<Source | null>(null);
-  const left = useTurnLeft(v.turnAt, `${v.turn}|${v.turnAt}`);
+  const left = useTurnLeft(v.turnAt, `${v.turn}|${v.turnAt}`, turnSeconds(v));
   const fresh = useFreshMark(v.mark);
   const cheers = useCheers(v.social);
 
@@ -291,11 +311,12 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   useEffect(() => {
     if (myTurn) playSfx("turn");
   }, [myTurn, v.turnAt]);
+  const timed = turnSeconds(v) > 0;
   const whole = Math.ceil(left);
   useEffect(() => {
-    if (!myTurn || whole > 10 || whole <= 0) return;
+    if (!myTurn || !timed || whole > 10 || whole <= 0) return;
     playSfx(whole <= 5 ? "tock" : "tick");
-  }, [whole, myTurn]);
+  }, [whole, myTurn, timed]);
   const over = v.phase === "over";
   useEffect(() => {
     if (over) playSfx(v.winner === c.me ? "win" : "applause");
@@ -536,6 +557,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
 
       <ChatPanel social={v.social} me={c.me} send={(text) => c.act({ type: "chat", text })} />
       <CheerRain cheers={cheers} />
+      <Confetti shot={over && v.winner ? `${v.winner}|${v.log[v.log.length - 1]?.id ?? 0}` : null} />
     </div>
   );
 };

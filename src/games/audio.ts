@@ -484,10 +484,7 @@ export function playSfx(kind: Sfx) {
       break;
     }
     case "applause":
-      for (let i = 0; i < 26; i++) {
-        const at = t + Math.random() * 1.6;
-        for (let k = 0; k < 3; k++) hiss(out, at + k * 0.01, 0.025 + (k === 2 ? 0.06 : 0), 0.16, 900 + Math.random() * 1400, 1.4);
-      }
+      playApplause("table");
       break;
     case "chat":
       vibes(out, 88, t, 0.12, 0.07);
@@ -500,4 +497,92 @@ export function playSfx(kind: Sfx) {
       hiss(out, t, 0.08, 0.18, 300, 2);
       break;
   }
+}
+
+// ------------------------------------------------------------------ applause
+
+/** Length of one round of applause, in seconds. */
+export const APPLAUSE_SECONDS = 5;
+
+let applauseBuf: AudioBuffer | null = null;
+
+/**
+ * Five seconds of a small crowd clapping, made once and reused: a dozen people,
+ * each clapping at their own pace, brightness and place in the room, who start
+ * together and trail off one by one near the end.
+ */
+function applauseBuffer(c: AudioContext): AudioBuffer {
+  if (applauseBuf && applauseBuf.sampleRate === c.sampleRate) return applauseBuf;
+  const sr = c.sampleRate;
+  const n = Math.floor(APPLAUSE_SECONDS * sr);
+  const buf = c.createBuffer(2, n, sr);
+  const L = buf.getChannelData(0);
+  const R = buf.getChannelData(1);
+  const people = 12;
+  for (let p = 0; p < people; p++) {
+    const rate = 3.4 + Math.random() * 1.8; // claps per second
+    const loud = 0.45 + Math.random() * 0.55;
+    const pan = Math.random();
+    const bright = 0.25 + Math.random() * 0.35; // one-pole low-pass amounts
+    const stop = 3.2 + Math.random() * 1.7; // when this person gets tired
+    let at = Math.random() * 0.25;
+    while (at < stop) {
+      const start = Math.floor(at * sr);
+      const len = Math.floor((0.045 + Math.random() * 0.03) * sr);
+      const tau = (0.008 + Math.random() * 0.008) * sr;
+      const fade = at > stop - 0.8 ? (stop - at) / 0.8 : 1; // softer as they stop
+      let hi = 0;
+      let lo = 0;
+      for (let k = 0; k < len && start + k < n; k++) {
+        // three tiny bursts in the first ~8 ms, then the ring of the clap
+        const burst = k < 0.003 * sr || (k > 0.004 * sr && k < 0.006 * sr) || k > 0.007 * sr ? 1 : 0.2;
+        const x = (Math.random() * 2 - 1) * burst * Math.exp(-k / tau);
+        hi += (x - hi) * bright;
+        lo += (x - lo) * 0.04;
+        const y = (hi - lo) * loud * fade;
+        L[start + k] += y * (1 - pan * 0.7);
+        R[start + k] += y * (0.3 + pan * 0.7);
+      }
+      at += (1 / rate) * (0.85 + Math.random() * 0.3);
+    }
+  }
+  let peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
+  const gain = peak ? 0.9 / peak : 1;
+  for (let i = 0; i < n; i++) {
+    L[i] *= gain;
+    R[i] *= gain;
+  }
+  applauseBuf = buf;
+  return buf;
+}
+
+const applauding = new Map<string, { src: AudioBufferSourceNode; gain: GainNode }>();
+
+/**
+ * Plays a round of applause for `who`. Clapping again starts their round over
+ * (it never stacks), while different people's rounds play at the same time.
+ */
+export function playApplause(who: string) {
+  if (!ready()) return;
+  const c = ctx!;
+  const t = c.currentTime + 0.01;
+  const old = applauding.get(who);
+  if (old) {
+    old.gain.gain.cancelScheduledValues(t);
+    old.gain.gain.setTargetAtTime(0.0001, t, 0.04);
+    old.src.stop(t + 0.3);
+  }
+  const src = c.createBufferSource();
+  src.buffer = applauseBuffer(c);
+  src.playbackRate.value = 0.94 + Math.random() * 0.12; // so two rounds never sound identical
+  const gain = c.createGain();
+  gain.gain.value = 0.5;
+  src.connect(gain).connect(sfxBus!);
+  src.start(t);
+  const voice = { src, gain };
+  applauding.set(who, voice);
+  src.onended = () => {
+    if (applauding.get(who) === voice) applauding.delete(who);
+  };
 }

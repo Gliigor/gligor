@@ -33,6 +33,8 @@ export const PILES = 4;
 export const MAX_PLAYERS = 4;
 export const STOCK_SIZES = [10, 20, 30];
 export const TURN_SECONDS = 45;
+/** Turn clock options for the lobby, in seconds; 0 = no clock. */
+export const TIMER_OPTIONS = [0, 30, 45, 60, 90];
 
 export interface Player extends BasePlayer {
   /** Stock pile, top card last. */
@@ -80,6 +82,8 @@ export interface GameState {
   /** Cards from finished build piles, reshuffled into the draw pile when it runs out. */
   done: number[];
   stockSize: number;
+  /** Seconds per turn; 0 means no turn clock. Older saved states may lack it: read with turnSeconds(). */
+  timer?: number;
   winner: string | null;
   /** Turns in a row in which nobody could play or discard anything. */
   idle: number;
@@ -98,7 +102,7 @@ export interface GameState {
 export type Source = { from: "hand"; i: number } | { from: "stock" } | { from: "discard"; i: number };
 
 export type Action =
-  | { type: "config"; stock: number }
+  | { type: "config"; stock?: number; timer?: number }
   | { type: "start" }
   | ({ type: "play"; to: number } & Source)
   | { type: "discard"; i: number; to: number }
@@ -114,6 +118,7 @@ export const newGame = (): GameState => ({
   draw: [],
   done: [],
   stockSize: 20,
+  timer: TURN_SECONDS,
   winner: null,
   idle: 0,
   last: null,
@@ -124,6 +129,9 @@ export const newGame = (): GameState => ({
   mark: null,
   markSeq: 0,
 });
+
+/** Seconds per turn for this table; 0 = no clock. */
+export const turnSeconds = (s: Pick<GameState, "timer">) => s.timer ?? TURN_SECONDS;
 
 export const cardName = (c: number) => (c === WILD ? "a Pepe" : `a ${c}`);
 export const top = (pile: number[]): number | undefined => pile[pile.length - 1];
@@ -268,8 +276,16 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
   switch (a.type) {
     case "config": {
       if (s.phase !== "lobby") throw new Error("Already started.");
-      if (!STOCK_SIZES.includes(a.stock)) throw new Error("Unknown game length.");
-      return { ...s, stockSize: a.stock };
+      let next = s;
+      if (a.stock !== undefined) {
+        if (!STOCK_SIZES.includes(a.stock)) throw new Error("Unknown game length.");
+        next = { ...next, stockSize: a.stock };
+      }
+      if (a.timer !== undefined) {
+        if (!TIMER_OPTIONS.includes(a.timer)) throw new Error("Unknown turn timer.");
+        next = { ...next, timer: a.timer };
+      }
+      return next;
     }
     case "start": {
       if (s.phase !== "lobby") throw new Error("Already started.");

@@ -2,7 +2,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Music, Send, Volume2, VolumeX, X } from "lucide-react";
 import { CHAT_MAX, ChatMsg, Cheer, Social } from "./social";
-import { playSfx, setVolume, useVolumes } from "./audio";
+import { playApplause, playSfx, setVolume, useVolumes } from "./audio";
 
 // ------------------------------------------------------------------ sound
 
@@ -204,7 +204,11 @@ export function ChatPanel({
 
 // ------------------------------------------------------------------ cheers
 
-/** Plays a clap for every new clap at the table and returns the newest ones for the rain. */
+/**
+ * Plays a round of applause for every new clap at the table and returns the
+ * newest ones for the rain. Each person has one round at a time: clapping again
+ * starts theirs over, and four people clapping make four rounds at once.
+ */
 export function useCheers(social: Social | undefined): Cheer[] {
   const cheers = useMemo(() => social?.cheers ?? [], [social?.cheers]);
   const last = cheers[cheers.length - 1]?.id ?? 0;
@@ -214,7 +218,7 @@ export function useCheers(social: Social | undefined): Cheer[] {
     if (last <= seen.current) return;
     const added = cheers.filter((c) => c.id > seen.current);
     seen.current = last;
-    added.forEach((_, i) => setTimeout(() => playSfx("clap"), i * 90));
+    added.forEach((c) => playApplause(c.by));
     setFresh((f) => [...f, ...added].slice(-24));
     const t = setTimeout(() => setFresh((f) => f.filter((c) => !added.includes(c))), 2200);
     return () => clearTimeout(t);
@@ -235,6 +239,83 @@ export function CheerRain({ cheers }: { cheers: Cheer[] }) {
           </span>
         );
       })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ confetti
+
+const CONFETTI_COLORS = ["#f5d37a", "#9be86c", "#78e6dc", "#f39aa4", "#ffffff", "#b48cf2", "#ff8a4c"];
+
+interface Piece {
+  id: number;
+  left: number;
+  delay: number;
+  dur: number;
+  w: number;
+  h: number;
+  color: string;
+  drift: number;
+  spin: number;
+  round: boolean;
+}
+
+const makePieces = (n: number, wave: number): Piece[] =>
+  Array.from({ length: n }, (_, i) => ({
+    id: wave * 1000 + i,
+    left: Math.random() * 100,
+    delay: Math.random() * 1.4,
+    dur: 2.6 + Math.random() * 1.8,
+    w: 6 + Math.random() * 6,
+    h: 8 + Math.random() * 10,
+    color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+    drift: (Math.random() - 0.5) * 160,
+    spin: (Math.random() < 0.5 ? -1 : 1) * (300 + Math.random() * 500),
+    round: Math.random() < 0.25,
+  }));
+
+/**
+ * Confetti falling over the whole screen, for the winner. Each new `shot` value
+ * (say, the winner's id) throws a fresh round; `shower` rounds go off a second apart.
+ */
+export function Confetti({ shot, shower = 3, pieces = 70 }: { shot: string | null; shower?: number; pieces?: number }) {
+  const [live, setLive] = useState<Piece[]>([]);
+  useEffect(() => {
+    if (!shot) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    for (let w = 0; w < shower; w++) {
+      timers.push(setTimeout(() => setLive((p) => [...p, ...makePieces(pieces, w)].slice(-pieces * 2)), w * 1000));
+    }
+    timers.push(setTimeout(() => setLive([]), shower * 1000 + 5000));
+    return () => {
+      timers.forEach(clearTimeout);
+      setLive([]);
+    };
+  }, [shot, shower, pieces]);
+  if (!live.length) return null;
+  return (
+    <div aria-hidden className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
+      {live.map((p) => (
+        <span
+          key={p.id}
+          className="frog-confetti absolute top-0"
+          style={
+            {
+              left: `${p.left}%`,
+              width: p.w,
+              height: p.round ? p.w : p.h,
+              background: p.color,
+              borderRadius: p.round ? "50%" : 2,
+              animationDelay: `${p.delay}s`,
+              animationDuration: `${p.dur}s`,
+              opacity: 0,
+              animationFillMode: "both",
+              "--drift": `${p.drift}px`,
+              "--spin": `${p.spin}deg`,
+            } as React.CSSProperties
+          }
+        />
+      ))}
     </div>
   );
 }
