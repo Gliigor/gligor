@@ -21,6 +21,7 @@ const Pepebo = lazy(() => import("./pages/Pepebo"));
 const Pepe7 = lazy(() => import("./pages/Pepe7"));
 const Pepala = lazy(() => import("./pages/Pepala"));
 const Pepo = lazy(() => import("./pages/Pepo"));
+const PepeRoll = lazy(() => import("./pages/PepeRoll"));
 const Play = lazy(() => import("./pages/Play"));
 const Gauntlet = lazy(() => import("./gauntlet/GauntletRoutes"));
 
@@ -33,6 +34,7 @@ const GAME_PAGES = {
   "/pepebo": Pepebo,
   "/pepe7": Pepe7,
   "/pepala": Pepala,
+  "/peperoll": PepeRoll,
   "/pepo": Pepo,
 };
 
