@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight } from "lucide-react";
 import { PepoBack, PepoCard, TONE } from "@/pepo/Card";
-import { COLORS, COLOR_NAME, Color, GOALS, GameState, Action, canPlay, playerName, seatAfter, top } from "@/pepo/engine";
+import { COLORS, COLOR_NAME, Color, GOALS, GameState, Action, canPlay, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
 import { pepo } from "@/pepo/def";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
@@ -326,7 +326,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             </div>
           </div>
           <div className="flex flex-wrap items-end justify-center gap-1 pt-2 sm:gap-1.5">
-            {me.hand.map((card) => {
+            {sortHand(me.hand).map((card) => {
               const ok = myTurn && canPlay(v, card);
               return (
                 <PepoCard
