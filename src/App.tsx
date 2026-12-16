@@ -23,6 +23,7 @@ const Pepala = lazy(() => import("./pages/Pepala"));
 const Pepo = lazy(() => import("./pages/Pepo"));
 const PepeRoll = lazy(() => import("./pages/PepeRoll"));
 const Play = lazy(() => import("./pages/Play"));
+const Rally = lazy(() => import("./pages/Rally"));
 const Gauntlet = lazy(() => import("./gauntlet/GauntletRoutes"));
 
 const queryClient = new QueryClient();
@@ -78,6 +79,7 @@ const App = () => (
             <Route path="/lead-automation" element={<LeadAutomation />} />
             <Route path="/offerte-generator" element={<OfferteGenerator />} />
             <Route path="/vee" element={<Vee />} />
+            <Route path="/rally" element={<Rally />} />
             {Object.keys(GAME_PAGES).map((path) => (
               <Route key={path} path={path} element={null} />
             ))}

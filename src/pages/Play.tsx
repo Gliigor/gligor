@@ -285,6 +285,20 @@ const Play = () => {
             </p>
             <GameTiles solo={() => cleanName && saveName(cleanName)} />
           </div>
+          <div>
+            <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">🏁 Daily race</p>
+            <Link
+              to="/rally"
+              onClick={() => cleanName && saveName(cleanName)}
+              className="block rounded-2xl border border-[#9cc9ff]/50 bg-gradient-to-br from-[#203a5e]/80 to-[#0b1d2e]/80 px-3 py-3 text-left transition hover:border-[#cfe5ff]"
+            >
+              <span className="flex items-center justify-between gap-2">
+                <b className="text-base text-[#eaf4ff]">❄️ Pepe Rally</b>
+                <span className="text-[11px] text-[#a9c4e0]">Time trial · leaderboard</span>
+              </span>
+              <span className="mt-0.5 block text-xs text-[#cfe0f4]">Paint your car and race a new snowy track every day. WASD, pure skill, beat everyone's time.</span>
+            </Link>
+          </div>
         </div>
       )}
     </Felt>
