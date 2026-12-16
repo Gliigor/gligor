@@ -1,51 +1,52 @@
-// The Pepebo card frogs: one original round little frog, dressed up thirteen ways.
-// 1 sprout · 2 crying · 3 laughing · 4 top hat · 5 cap · 6 clown · 7 shades ·
-// 8 chef · 9 headphones · 10 wizard · 11 crown · 12 sleepy · wild: the golden firefly frog.
+// The Pepebo card frogs: one original round little frog in thirteen moods.
+// 1 mopey · 2 sobbing · 3 hopeful · 4 smug · 5 proud (flag) · 6 furious ·
+// 7 nervous · 8 bling · 9 frazzled (coffee) · 10 meh · 11 flexing ·
+// 12 crying with laughter · wild: the golden lucky frog.
 import { memo, ReactNode } from "react";
 
 export type FrogLook =
-  | "sprout"
-  | "crying"
-  | "laughing"
-  | "tophat"
-  | "cap"
-  | "clown"
-  | "shades"
-  | "chef"
-  | "headphones"
-  | "wizard"
-  | "crown"
-  | "sleepy"
+  | "mopey"
+  | "sobbing"
+  | "hopeful"
+  | "smug"
+  | "proud"
+  | "furious"
+  | "nervous"
+  | "bling"
+  | "frazzled"
+  | "meh"
+  | "flex"
+  | "lol"
   | "golden";
 
 export const LOOKS: FrogLook[] = [
-  "sprout",
-  "crying",
-  "laughing",
-  "tophat",
-  "cap",
-  "clown",
-  "shades",
-  "chef",
-  "headphones",
-  "wizard",
-  "crown",
-  "sleepy",
+  "mopey",
+  "sobbing",
+  "hopeful",
+  "smug",
+  "proud",
+  "furious",
+  "nervous",
+  "bling",
+  "frazzled",
+  "meh",
+  "flex",
+  "lol",
 ];
 
 export const LOOK_NAME: Record<FrogLook, string> = {
-  sprout: "Sprout",
-  crying: "Weepy",
-  laughing: "Giggles",
-  tophat: "Sir Hopsalot",
-  cap: "Rookie",
-  clown: "Bobo",
-  shades: "Cool Cat",
-  chef: "Chef Croak",
-  headphones: "DJ Lily",
-  wizard: "Wizzle",
-  crown: "King Ribbit",
-  sleepy: "Snooze",
+  mopey: "Mopey",
+  sobbing: "Puddles",
+  hopeful: "Please?",
+  smug: "Smugsy",
+  proud: "Flag Day",
+  furious: "Rage Quit",
+  nervous: "Sweaty",
+  bling: "Big Bucks",
+  frazzled: "Monday",
+  meh: "Meh",
+  flex: "Swole",
+  lol: "LOL",
   golden: "Lucky",
 };
 
@@ -90,190 +91,312 @@ function FrogArt({ look, size = 60, className = "" }: { look: FrogLook; size?: n
   );
   eyes = openEyes();
 
+  // Eyelids drawn over the top of each eye down to `y` (37 = half shut), and brows.
+  const lids = (y: number) => (
+    <g fill={skin} stroke={ink} strokeWidth="1.8">
+      {[32, 68].map((x) => {
+        const half = Math.sqrt(Math.max(0, 9.5 * 9.5 - (37 - y) * (37 - y)));
+        return <path key={x} d={`M${x - half},${y} A9.5,9.5 0 ${y > 37 ? 1 : 0} 1 ${x + half},${y} Z`} />;
+      })}
+    </g>
+  );
+  const brows = (kind: "sad" | "angry" | "up") => (
+    <g fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round">
+      {kind === "sad" && (
+        <>
+          <path d="M23,27 Q31,25 39,21" />
+          <path d="M77,27 Q69,25 61,21" />
+        </>
+      )}
+      {kind === "angry" && (
+        <>
+          <path d="M22,22 L40,29" />
+          <path d="M78,22 L60,29" />
+        </>
+      )}
+      {kind === "up" && (
+        <>
+          <path d="M24,24 Q32,19 40,23" />
+          <path d="M60,19 Q68,14 77,19" />
+        </>
+      )}
+    </g>
+  );
+  const teeth = (y = 57, h = 13) => (
+    <g>
+      <path
+        d={`M36,${y} Q50,${y + 3} 64,${y} Q62,${y + h} 50,${y + h} Q38,${y + h} 36,${y} Z`}
+        fill="#fffdf2"
+        stroke={ink}
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path
+        d={`M37,${y + h / 2} Q50,${y + h / 2 + 2} 63,${y + h / 2} M43,${y + 1} V${y + h - 1} M50,${y + 1.5} V${y + h} M57,${y + 1} V${y + h - 1}`}
+        fill="none"
+        stroke={ink}
+        strokeWidth="1"
+      />
+    </g>
+  );
+  let hands: ReactNode = (
+    <g fill={skin} stroke={ink} strokeWidth="1.6">
+      <ellipse cx="34" cy="82" rx="6" ry="4" />
+      <ellipse cx="66" cy="82" rx="6" ry="4" />
+    </g>
+  );
+  let cheeks = 0.75;
+
   switch (look) {
-    case "sprout":
-      behind.push(
-        <g key="s">
-          <path d="M50,30 C50,22 50,18 51,12" stroke="#3f8a2e" strokeWidth="2.4" fill="none" strokeLinecap="round" />
-          <path d="M51,16 C58,8 67,10 68,13 C62,18 56,18 51,16 Z" fill="#7cc95a" stroke={ink} strokeWidth="1.5" />
-          <path d="M50,20 C43,13 35,15 34,18 C40,22 46,22 50,20 Z" fill="#9adf72" stroke={ink} strokeWidth="1.5" />
-        </g>,
-      );
-      break;
-    case "crying":
+    case "mopey":
       eyes = (
         <g>
-          {openEyes(0, 2)}
-          <path d="M24,25 L39,29" stroke={ink} strokeWidth="2.4" strokeLinecap="round" />
-          <path d="M76,25 L61,29" stroke={ink} strokeWidth="2.4" strokeLinecap="round" />
+          {openEyes(0, 3)}
+          {lids(33)}
+          {brows("sad")}
         </g>
       );
-      mouth = <path d="M40,64 Q45,59 50,62 Q55,59 60,64" fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round" />;
+      mouth = <path d="M40,65 Q50,58 60,65" fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round" />;
+      cheeks = 0.3;
+      break;
+    case "sobbing":
+      eyes = (
+        <g>
+          {closedEyes(false)}
+          {brows("sad")}
+        </g>
+      );
+      mouth = (
+        <path d="M40,66 Q42,58 50,59 Q58,58 60,66 Q55,63 50,64 Q45,63 40,66 Z" fill="#5a2020" stroke={ink} strokeWidth="2" strokeLinejoin="round" />
+      );
       front.push(
-        <g key="t" fill="#7fd0f5" stroke="#3b8fc0" strokeWidth="1">
-          <path d="M27,45 C25,52 22,58 24,66 C26,70 30,68 30,63 C30,56 29,51 27,45 Z" />
-          <path d="M73,45 C75,52 78,58 76,66 C74,70 70,68 70,63 C70,56 71,51 73,45 Z" />
-          <circle cx="18" cy="72" r="2.2" />
-          <circle cx="83" cy="74" r="1.8" />
+        <g key="t" fill="none" stroke="#5fc0ee" strokeWidth="3.2" strokeLinecap="round" opacity="0.9">
+          <path d="M28,41 C26,52 31,58 27,68 C24,76 29,82 27,90" />
+          <path d="M72,41 C74,52 69,58 73,68 C76,76 71,82 73,90" />
+          <path d="M35,41 C35,50 38,56 37,62" strokeWidth="2.2" />
+          <path d="M65,41 C65,50 62,56 63,62" strokeWidth="2.2" />
         </g>,
       );
       break;
-    case "laughing":
+    case "hopeful":
+      eyes = (
+        <g>
+          {[32, 68].map((x) => (
+            <g key={x}>
+              <circle cx={x} cy={37} r={9.5} fill="#fff" stroke={ink} strokeWidth="1.8" />
+              <circle cx={x + 1} cy={38} r={6.6} fill="#151a12" />
+              <circle cx={x + 3} cy={35} r={2.4} fill="#fff" />
+              <circle cx={x - 1.5} cy={41} r={1.2} fill="#fff" />
+            </g>
+          ))}
+          {brows("sad")}
+        </g>
+      );
+      mouth = <path d="M44,61 Q50,64 56,61" fill="none" stroke={ink} strokeWidth="2.4" strokeLinecap="round" />;
+      hands = (
+        <g fill={skin} stroke={ink} strokeWidth="1.6">
+          <path d="M44,82 C42,74 44,66 48,64 C50,66 50,74 50,82 Z" />
+          <path d="M56,82 C58,74 56,66 52,64 C50,66 50,74 50,82 Z" />
+        </g>
+      );
+      front.push(
+        <g key="sp" fill="#fff6c8" stroke="#d9a520" strokeWidth="0.8">
+          <path d="M15,22 l1.4,3.6 3.6,1.4 -3.6,1.4 -1.4,3.6 -1.4,-3.6 -3.6,-1.4 3.6,-1.4 Z" />
+          <path d="M86,18 l1,2.6 2.6,1 -2.6,1 -1,2.6 -1,-2.6 -2.6,-1 2.6,-1 Z" />
+        </g>,
+      );
+      break;
+    case "smug":
+      eyes = (
+        <g>
+          {openEyes(2.5, 1)}
+          {lids(36)}
+          <path d="M60,22 Q68,17 77,21" fill="none" stroke={ink} strokeWidth="2.4" strokeLinecap="round" />
+        </g>
+      );
+      mouth = <path d="M39,61 Q50,65 63,56" fill="none" stroke={ink} strokeWidth="2.8" strokeLinecap="round" />;
+      hands = (
+        <g fill={skin} stroke={ink} strokeWidth="1.6">
+          <ellipse cx="34" cy="82" rx="6" ry="4" />
+          <path d="M66,84 C70,78 70,72 65,69 C60,68 57,72 59,75 C61,77 63,79 62,84 Z" />
+        </g>
+      );
+      break;
+    case "proud":
       eyes = closedEyes(true);
+      mouth = <path d="M40,59 Q50,68 60,59" fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round" />;
+      behind.push(
+        <g key="f">
+          <path d="M80,88 L84,30" stroke="#7a5230" strokeWidth="2.4" strokeLinecap="round" />
+          {["#e2463b", "#f39a2c", "#f5d33a", "#4cb84a", "#3a7bd5", "#8a4fc9"].map((c, i) => (
+            <path key={c} d={`M84,${31 + i * 2.6} q8,-2 16,0 v2.7 q-8,-2 -16,0 Z`} fill={c} />
+          ))}
+        </g>,
+      );
+      hands = (
+        <g fill={skin} stroke={ink} strokeWidth="1.6">
+          <ellipse cx="34" cy="82" rx="6" ry="4" />
+          <ellipse cx="80" cy="74" rx="5" ry="4.5" />
+        </g>
+      );
+      break;
+    case "furious":
+      eyes = (
+        <g>
+          {[32, 68].map((x) => (
+            <g key={x}>
+              <circle cx={x} cy={37} r={9.5} fill="#fff" stroke={ink} strokeWidth="1.8" />
+              <circle cx={x + (x < 50 ? 2 : -2)} cy={38} r={3} fill="#151a12" />
+            </g>
+          ))}
+          {brows("angry")}
+        </g>
+      );
       mouth = (
         <g>
-          <path d="M37,57 Q50,58 63,57 Q61,73 50,73 Q39,73 37,57 Z" fill="#7a2a2a" stroke={ink} strokeWidth="2" strokeLinejoin="round" />
-          <path d="M43,67 Q50,62 57,67 Q55,72 50,72 Q45,72 43,67 Z" fill="#f07f8a" />
+          <path d="M33,56 Q50,52 67,56 Q65,82 50,82 Q35,82 33,56 Z" fill="#3a1414" stroke={ink} strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M40,76 Q50,66 62,72 Q66,76 74,74" fill="none" stroke="#e2463b" strokeWidth="4" strokeLinecap="round" />
         </g>
       );
+      cheeks = 1;
       front.push(
-        <g key="j" fill="#8fdcf7" stroke="#3b8fc0" strokeWidth="0.8">
-          <path d="M19,34 c-3,3 -3,6 0,6 c3,0 3,-3 0,-6 Z" />
-          <path d="M81,34 c-3,3 -3,6 0,6 c3,0 3,-3 0,-6 Z" />
+        <g key="spit" fill="#bfe7f7">
+          <circle cx="78" cy="66" r="1.8" />
+          <circle cx="83" cy="62" r="1.3" />
+          <circle cx="82" cy="70" r="1.1" />
+        </g>,
+        <g key="steam" fill="none" stroke="#e2463b" strokeWidth="2" strokeLinecap="round" opacity="0.8">
+          <path d="M14,20 l4,4 M10,28 l6,1 M86,20 l-4,4 M90,28 l-6,1" />
         </g>,
       );
       break;
-    case "tophat":
-      behind.push(
-        <g key="h" stroke={ink} strokeWidth="1.6">
-          <rect x="38" y="5" width="24" height="23" rx="2" fill="#1d1d24" />
-          <rect x="38" y="20" width="24" height="5" fill="#c0392b" stroke="none" />
-          <ellipse cx="50" cy="28.5" rx="19" ry="3.6" fill="#1d1d24" />
-        </g>,
-      );
-      front.push(
-        <g key="m">
-          <circle cx="68" cy="37" r="11" fill="none" stroke="#d9b44a" strokeWidth="2" />
-          <path d="M79,39 Q82,52 76,62" fill="none" stroke="#d9b44a" strokeWidth="1" />
-        </g>,
-      );
-      mouth = (
-        <g fill="none" stroke={ink} strokeWidth="2.4" strokeLinecap="round">
-          <path d="M42,61 Q50,65 58,61" />
-          <path d="M40,57 Q45,60 50,57 Q55,60 60,57" stroke="#3a2a18" strokeWidth="2.2" />
+    case "nervous":
+      eyes = (
+        <g>
+          {openEyes(3, 0)}
+          {brows("up")}
         </g>
       );
+      mouth = teeth(57, 11);
+      front.push(
+        <path key="sw" d="M83,30 C79,36 79,40 83,40 C87,40 87,36 83,30 Z" fill="#8fdcf7" stroke="#3b8fc0" strokeWidth="1" />,
+      );
       break;
-    case "cap":
-      behind.push(
-        <g key="c" stroke={ink} strokeWidth="1.6">
-          <path d="M31,31 C31,15 69,15 69,31 Z" fill="#3a7bd5" />
-          <path d="M60,29 C70,26 84,27 88,31 C80,33 68,33 60,31 Z" fill="#2c5fa8" />
-          <circle cx="50" cy="17" r="2" fill="#2c5fa8" />
-          <text x="50" y="29" textAnchor="middle" fontSize="9" fontWeight="900" fill="#fff" stroke="none" fontFamily="Exo 2, sans-serif">
-            G
+    case "bling":
+      eyes = (
+        <g>
+          {openEyes(0, 1)}
+          {lids(35)}
+        </g>
+      );
+      mouth = <path d="M39,59 Q50,68 62,58" fill="none" stroke={ink} strokeWidth="2.8" strokeLinecap="round" />;
+      front.push(
+        <g key="ch">
+          <path d="M30,64 Q50,84 70,64" fill="none" stroke="#e3b23c" strokeWidth="2.6" strokeDasharray="3 1.4" />
+          <circle cx="50" cy="76" r="5.5" fill="#f5c84a" stroke="#8a5a0c" strokeWidth="1.4" />
+          <text x="50" y="79" textAnchor="middle" fontSize="8" fontWeight="900" fill="#8a5a0c" fontFamily="Exo 2, sans-serif">
+            $
           </text>
         </g>,
       );
-      break;
-    case "clown":
-      behind.push(
-        <g key="h" stroke={ink} strokeWidth="1.5">
-          <path d="M39,30 L52,4 L62,30 Z" fill="#f2f2f2" />
-          <circle cx="47" cy="22" r="2.4" fill="#e2463b" stroke="none" />
-          <circle cx="55" cy="16" r="2.2" fill="#3a7bd5" stroke="none" />
-          <circle cx="56" cy="26" r="2.2" fill="#f5c84a" stroke="none" />
-          <circle cx="52" cy="4" r="4" fill="#e2463b" />
-          <circle cx="40" cy="30" r="3.4" fill="#3a7bd5" />
-          <circle cx="61" cy="30" r="3.4" fill="#f5c84a" />
-        </g>,
-      );
-      mouth = (
-        <path d="M35,59 Q50,74 65,59 Q50,68 35,59 Z" fill="#e2463b" stroke={ink} strokeWidth="1.8" strokeLinejoin="round" />
-      );
-      front.push(
-        <g key="n">
-          <circle cx="50" cy="54" r="6.5" fill="#e83a30" stroke="#8a1c16" strokeWidth="1.5" />
-          <circle cx="48" cy="52" r="1.8" fill="#ff9a92" />
-          <path d="M26,78 l6,-6 l6,6 l6,-6 l6,6 l6,-6 l6,6 l6,-6 l6,6" fill="none" stroke="#e2463b" strokeWidth="3" strokeLinejoin="round" />
-        </g>,
-      );
-      break;
-    case "shades":
-      front.push(
-        <g key="g" stroke="#0e0e12" strokeWidth="1.5">
-          <path d="M20,33 h24 v5 q-1,9 -12,9 q-11,0 -12,-9 Z" fill="#14141a" />
-          <path d="M56,33 h24 v5 q-1,9 -12,9 q-11,0 -12,-9 Z" fill="#14141a" />
-          <path d="M44,35 h12" strokeWidth="2.5" />
-          <path d="M23,36 l6,0" stroke="#5a6a8a" strokeWidth="1.6" strokeLinecap="round" />
-          <path d="M59,36 l6,0" stroke="#5a6a8a" strokeWidth="1.6" strokeLinecap="round" />
-        </g>,
-      );
-      mouth = <path d="M42,61 Q52,64 60,58" fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round" />;
-      break;
-    case "chef":
-      behind.push(
-        <g key="h" fill="#fbfbf7" stroke={ink} strokeWidth="1.5">
-          <rect x="37" y="20" width="26" height="10" rx="1.5" />
-          <circle cx="40" cy="15" r="7" />
-          <circle cx="50" cy="10" r="8" />
-          <circle cx="60" cy="15" r="7" />
-          <rect x="38" y="15" width="24" height="7" stroke="none" />
-        </g>,
-      );
-      mouth = (
-        <g>
-          <path d="M41,60 Q50,67 59,60" fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round" />
-          <path d="M38,55 Q44,51 50,55 Q56,51 62,55" fill="none" stroke="#3a2a18" strokeWidth="2.4" strokeLinecap="round" />
+      hands = (
+        <g stroke={ink} strokeWidth="1.6">
+          <ellipse cx="34" cy="82" rx="6" ry="4" fill={skin} />
+          <ellipse cx="66" cy="82" rx="6" ry="4" fill={skin} />
+          <rect x="28.5" y="78" width="6" height="7" rx="1.2" fill="#f5c84a" stroke="#8a5a0c" strokeWidth="1.2" />
+          <rect x="30" y="79.5" width="3" height="4" fill="#fff6c8" stroke="none" />
         </g>
       );
       break;
-    case "headphones":
-      behind.push(<path key="b" d="M17,46 C15,14 85,14 83,46" fill="none" stroke="#2b2b35" strokeWidth="4.5" strokeLinecap="round" />);
-      front.push(
-        <g key="c" stroke={ink} strokeWidth="1.5">
-          <rect x="11" y="40" width="11" height="17" rx="5" fill="#e2463b" />
-          <rect x="78" y="40" width="11" height="17" rx="5" fill="#e2463b" />
-          <text x="86" y="27" fontSize="11" fill="#3a7bd5" stroke="none">♪</text>
-          <text x="8" y="31" fontSize="9" fill="#3a7bd5" stroke="none">♫</text>
-        </g>,
+    case "frazzled":
+      eyes = (
+        <g>
+          {[32, 68].map((x) => (
+            <g key={x}>
+              <circle cx={x} cy={37} r={10.5} fill="#fff" stroke={ink} strokeWidth="1.8" />
+              <circle cx={x} cy={37} r={2.4} fill="#151a12" />
+            </g>
+          ))}
+          <path d="M26,49 Q32,52 38,49 M62,49 Q68,52 74,49" fill="none" stroke={shade} strokeWidth="2" strokeLinecap="round" />
+        </g>
       );
-      eyes = closedEyes(true);
-      break;
-    case "wizard":
-      behind.push(
-        <g key="w" stroke={ink} strokeWidth="1.5">
-          <path d="M33,29 C42,20 44,6 64,0 C58,10 62,20 68,29 Z" fill="#5b3fa8" />
-          <ellipse cx="50" cy="29.5" rx="23" ry="3.8" fill="#4a3290" />
-          <path d="M49,13 l1.5,3.2 3.4,0.4 -2.6,2.3 0.8,3.4 -3.1,-1.8 -3.1,1.8 0.8,-3.4 -2.6,-2.3 3.4,-0.4 Z" fill="#f5d37a" stroke="none" />
-          <circle cx="58" cy="22" r="1.6" fill="#f5d37a" stroke="none" />
-          <circle cx="42" cy="25" r="1.1" fill="#f5d37a" stroke="none" />
-        </g>,
+      mouth = <path d="M40,62 Q45,59 50,62 Q55,65 60,62" fill="none" stroke={ink} strokeWidth="2.4" strokeLinecap="round" />;
+      hands = (
+        <g fill={skin} stroke={ink} strokeWidth="1.6">
+          <ellipse cx="20" cy="58" rx="5" ry="7" />
+          <ellipse cx="80" cy="58" rx="5" ry="7" />
+        </g>
       );
       front.push(
-        <path key="beard" d="M40,64 Q50,90 60,64 Q50,70 40,64 Z" fill="#eef0f3" stroke={ink} strokeWidth="1.3" />,
-      );
-      eyes = openEyes(-1, -1);
-      break;
-    case "crown":
-      behind.push(
-        <g key="k" stroke="#8a5a0c" strokeWidth="1.5" strokeLinejoin="round">
-          <path d="M35,30 L35,15 L42,22 L50,10 L58,22 L65,15 L65,30 Z" fill="#f5c84a" />
-          <circle cx="50" cy="24" r="2.6" fill="#e2463b" stroke="none" />
-          <circle cx="41" cy="26" r="1.8" fill="#3a7bd5" stroke="none" />
-          <circle cx="59" cy="26" r="1.8" fill="#3fbf7f" stroke="none" />
+        <g key="mug" stroke={ink} strokeWidth="1.5">
+          <path d="M84,80 q7,0 7,5 q0,5 -7,5" fill="none" strokeWidth="2" />
+          <path d="M71,77 h14 l-1.5,15 h-11 Z" fill="#fbfbf7" />
+          <ellipse cx="78" cy="77.5" rx="7" ry="1.8" fill="#6b3f1d" />
+          <path d="M73,74 q2,-4 0,-7 q-2,-3 0,-6 M79,74 q2,-4 0,-7 q-2,-3 0,-6" fill="none" stroke="#9fb3a5" strokeWidth="1.5" strokeLinecap="round" />
         </g>,
       );
-      mouth = <path d="M40,60 Q50,66 60,60 Q55,62 50,62 Q45,62 40,60 Z" fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round" />;
       break;
-    case "sleepy":
+    case "meh":
+      eyes = (
+        <g>
+          {openEyes(-3, 2)}
+          {lids(39)}
+        </g>
+      );
+      mouth = <path d="M42,62 L58,62" fill="none" stroke={ink} strokeWidth="2.6" strokeLinecap="round" />;
+      cheeks = 0.25;
+      break;
+    case "flex":
+      eyes = (
+        <g>
+          {openEyes(1, 0)}
+          {lids(34)}
+          {brows("angry")}
+        </g>
+      );
+      mouth = <path d="M40,59 Q50,67 60,59" fill="none" stroke={ink} strokeWidth="2.8" strokeLinecap="round" />;
       behind.push(
-        <g key="n" stroke={ink} strokeWidth="1.5">
-          <path d="M32,30 C33,14 58,8 72,14 C80,18 84,26 86,34 C78,26 70,22 66,30 Z" fill="#6aa7e0" />
-          <path d="M33,30 C45,27 57,27 67,30" fill="none" stroke="#fff" strokeWidth="3" />
-          <circle cx="86" cy="36" r="4" fill="#fff" />
+        <g key="arm" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <polyline points="68,70 86,66 87,46" stroke={ink} strokeWidth="11" />
+          <polyline points="68,70 86,66 87,46" stroke={skin} strokeWidth="7.5" />
+          <circle cx="80" cy="61" r="6" fill={skin} stroke={ink} strokeWidth="1.8" />
+          <rect x="80.5" y="33" width="13" height="13" rx="5" fill={skin} stroke={ink} strokeWidth="1.8" />
+          <path d="M84,37 h6 M84,41 h6" stroke={ink} strokeWidth="1.2" />
         </g>,
       );
-      eyes = closedEyes(false);
-      mouth = <ellipse cx="50" cy="62" rx="3" ry="3.6" fill="#5a2020" stroke={ink} strokeWidth="1.5" />;
+      hands = (
+        <g fill={skin} stroke={ink} strokeWidth="1.6">
+          <ellipse cx="34" cy="82" rx="6" ry="4" />
+        </g>
+      );
+      break;
+    case "lol":
+      eyes = (
+        <g fill="none" stroke={ink} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M25,32 L37,37 L25,42" />
+          <path d="M75,32 L63,37 L75,42" />
+        </g>
+      );
+      mouth = teeth(55, 15);
       front.push(
-        <g key="z" fill="#cfe7ff" stroke="#3b6fa0" strokeWidth="0.6" fontWeight="900" fontFamily="Exo 2, sans-serif">
-          <text x="14" y="22" fontSize="11">z</text>
-          <text x="6" y="12" fontSize="8">z</text>
+        <g key="j" fill="#8fdcf7" stroke="#3b8fc0" strokeWidth="0.8">
+          <path d="M16,36 c-4,3 -4,7 0,7 c4,0 4,-4 0,-7 Z" />
+          <path d="M84,36 c-4,3 -4,7 0,7 c4,0 4,-4 0,-7 Z" />
+          <circle cx="9" cy="30" r="1.8" />
+          <circle cx="91" cy="30" r="1.8" />
         </g>,
       );
+      cheeks = 1;
       break;
     case "golden":
+      eyes = (
+        <g>
+          {openEyes(0, 0)}
+        </g>
+      );
+      mouth = (
+        <path d="M38,58 Q50,72 62,58 Q50,64 38,58 Z" fill="#7a3a12" stroke={ink} strokeWidth="2" strokeLinejoin="round" />
+      );
       behind.push(
         <g key="halo">
           <circle cx="50" cy="55" r="46" fill="url(#frog-glow)" />
@@ -328,13 +451,10 @@ function FrogArt({ look, size = 60, className = "" }: { look: FrogLook; size?: n
         <circle cx="54" cy="42" r="1.1" />
         <circle cx="50" cy="47" r="0.9" />
       </g>
-      <ellipse cx="25" cy="57" rx="5" ry="3" fill="#f39aa4" opacity="0.75" />
-      <ellipse cx="75" cy="57" rx="5" ry="3" fill="#f39aa4" opacity="0.75" />
+      <ellipse cx="25" cy="57" rx="5" ry="3" fill="#f39aa4" opacity={cheeks} />
+      <ellipse cx="75" cy="57" rx="5" ry="3" fill="#f39aa4" opacity={cheeks} />
       {/* little hands */}
-      <g fill={skin} stroke={ink} strokeWidth="1.6">
-        <ellipse cx="34" cy="82" rx="6" ry="4" />
-        <ellipse cx="66" cy="82" rx="6" ry="4" />
-      </g>
+      {hands}
       {eyes}
       {mouth}
       {front}

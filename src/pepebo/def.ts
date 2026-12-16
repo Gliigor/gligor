@@ -1,7 +1,7 @@
 import { GameDef } from "@/games/net";
 import { withSocial } from "@/games/social";
 import { botName } from "@/pepudo/bot";
-import { Action, GameState, MAX_PLAYERS, TURN_SECONDS, addPlayer, apply, newGame, removePlayer, viewFor } from "./engine";
+import { Action, GameState, MAX_PLAYERS, addPlayer, apply, newGame, removePlayer, turnSeconds, viewFor } from "./engine";
 import { botMove, safeMove } from "./bot";
 
 const base: GameDef<GameState, Action> = {
@@ -19,8 +19,8 @@ const base: GameDef<GameState, Action> = {
   botName,
   botDelay: () => 650 + Math.random() * 500,
   turnLimit: {
-    ms: TURN_SECONDS * 1000,
-    since: (s) => (s.phase === "playing" ? s.turnAt : null),
+    ms: (s) => turnSeconds(s) * 1000,
+    since: (s) => (s.phase === "playing" && turnSeconds(s) > 0 ? s.turnAt : null),
     timeout: () => ({ type: "timeout" }),
   },
 };

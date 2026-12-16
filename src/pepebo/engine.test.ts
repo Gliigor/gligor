@@ -104,10 +104,25 @@ describe("pepebo turn clock", () => {
   });
 
   it("is wired up as the network turn limit", () => {
-    expect(pepebo.turnLimit?.ms).toBe(45_000);
     const s = { ...table({}), social: emptySocial() };
+    const ms = pepebo.turnLimit!.ms;
+    expect(typeof ms === "function" ? ms(s) : ms).toBe(45_000);
     expect(pepebo.turnLimit?.since(s)).toBe(1000);
     expect(pepebo.turnLimit?.timeout(s, "a")).toEqual({ type: "timeout" });
+  });
+
+  it("lets the host set or switch off the turn clock in the lobby", () => {
+    let s = newGame();
+    s = apply(s, "a", { type: "config", timer: 60 });
+    expect(s.timer).toBe(60);
+    expect(s.stockSize).toBe(20);
+    expect(() => apply(s, "a", { type: "config", timer: 7 })).toThrow();
+    s = apply(s, "a", { type: "config", timer: 0 });
+    const off = { ...table({}), timer: 0, social: emptySocial() };
+    expect(pepebo.turnLimit?.since(off)).toBeNull();
+    const ms = pepebo.turnLimit!.ms;
+    expect(typeof ms === "function" ? ms({ ...off, timer: 90 }) : ms).toBe(90_000);
+    expect(s.timer).toBe(0);
   });
 });
 
