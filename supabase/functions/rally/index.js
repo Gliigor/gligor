@@ -41,7 +41,7 @@ function hashSeed(s) {
 
 // src/rally/sim/track.ts
 var DS = 2;
-var WIDTH = 15;
+var WIDTH = 13;
 var MAX_HEADING = 1.45;
 var TARGET_LENGTH = 2800;
 function makeTrack(day) {
@@ -53,32 +53,59 @@ function makeTrack(day) {
   let len = 90;
   let jumps = 0;
   let lastWasTurn = false;
+  const roomFor = (dir) => dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
+  const addTurn = (radius, angle, hard = false) => {
+    pieces.push({ kind: "turn", radius, angle, hard });
+    heading += angle;
+    len += radius * Math.abs(angle);
+    lastWasTurn = true;
+  };
+  const addStraight = (sl, jump = false) => {
+    pieces.push({ kind: "straight", len: sl, jump });
+    len += sl;
+    lastWasTurn = false;
+  };
+  const hardCount = 2 + (r() < 0.5 ? 1 : 0);
+  const hardAt = [];
+  for (let k = 0; k < hardCount; k++) {
+    const span = (TARGET_LENGTH - 700) / hardCount;
+    hardAt.push(Math.round(380 + span * k + pick(0.1, 0.7) * span));
+  }
   while (len < TARGET_LENGTH - 140) {
+    if (hardAt.length && len >= hardAt[0]) {
+      hardAt.shift();
+      addStraight(Math.round(pick(70, 120)));
+      const dir2 = heading <= 0 ? 1 : -1;
+      const hairpinAngle = Math.min(pick(1.6, 2.5), roomFor(dir2) - 0.02);
+      if (r() < 0.55 && hairpinAngle >= 1.3) {
+        addTurn(Math.round(pick(19, 26)), hairpinAngle * dir2, true);
+      } else {
+        const a = Math.min(pick(0.65, 1), roomFor(dir2) - 0.02);
+        addTurn(Math.round(pick(20, 28)), a * dir2, true);
+        addStraight(Math.round(pick(4, 10)));
+        addTurn(Math.round(pick(20, 28)), -a * dir2, true);
+      }
+      addStraight(Math.round(pick(50, 90)));
+      continue;
+    }
     const roll = r();
-    if (lastWasTurn && roll < 0.42) {
-      const sl = Math.round(pick(50, 200));
-      const jump = sl >= 120 && jumps < 3 && len > 300 && r() < 0.55;
+    if (lastWasTurn && roll < 0.3) {
+      const sl = Math.round(pick(40, 160));
+      const jump = sl >= 110 && jumps < 3 && len > 300 && r() < 0.55;
       if (jump) jumps++;
-      pieces.push({ kind: "straight", len: sl, jump });
-      len += sl;
-      lastWasTurn = false;
+      addStraight(sl, jump);
       continue;
     }
     const style = r();
-    const radius = style < 0.25 ? pick(34, 55) : style < 0.7 ? pick(60, 110) : pick(120, 220);
-    let angle = style < 0.25 ? pick(0.9, 1.7) : pick(0.35, 1.2);
+    const radius = style < 0.25 ? pick(30, 50) : style < 0.75 ? pick(55, 100) : pick(110, 200);
+    let angle = style < 0.25 ? pick(0.9, 1.6) : pick(0.4, 1.2);
     let dir = r() < 0.5 ? -1 : 1;
     if (heading > 0.5 && r() < 0.75) dir = -1;
     if (heading < -0.5 && r() < 0.75) dir = 1;
-    const room = dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
-    if (room < 0.3) dir = -dir;
-    const room2 = dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
-    angle = Math.min(angle, room2);
+    if (roomFor(dir) < 0.3) dir = -dir;
+    angle = Math.min(angle, roomFor(dir));
     if (angle < 0.25) continue;
-    pieces.push({ kind: "turn", radius, angle: angle * dir });
-    heading += angle * dir;
-    len += radius * angle;
-    lastWasTurn = true;
+    addTurn(radius, angle * dir);
   }
   pieces.push({ kind: "straight", len: 140, jump: false });
   const xs = [0];
@@ -110,7 +137,7 @@ function makeTrack(day) {
       const n2 = Math.max(2, Math.round(arc / DS));
       const s0 = (xs.length - 1) * DS;
       for (let i = 0; i < n2; i++) step2(p.angle / n2);
-      turns.push({ s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius });
+      turns.push({ s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius, hard: !!p.hard });
     }
   }
   const n = xs.length;
@@ -196,6 +223,7 @@ var KEY_UP = 1;
 var KEY_DOWN = 2;
 var KEY_LEFT = 4;
 var KEY_RIGHT = 8;
+var RULES_VERSION = 2;
 var G = 24;
 var ENGINE = 21;
 var VMAX = 56;
@@ -205,6 +233,8 @@ var REV_MAX = 14;
 var STEER = 2.7;
 var SLIDE_KEEP = 0.86;
 var CAR_HALF = 1.1;
+var SCRAPE_KEEP = 0.985;
+var IMPACT_LOSS = 1.1;
 function newCar(t) {
   return {
     tick: 0,
@@ -223,6 +253,7 @@ function newCar(t) {
     splits: [],
     finished: null,
     bump: 0,
+    wall: false,
     landed: 0,
     steer: 0
   };
@@ -256,6 +287,7 @@ function locate(t, x, z, hint) {
 var groundAt = (y, bank, lat) => y - bank * lat;
 function step(t, c, keys) {
   c.bump = 0;
+  c.wall = false;
   c.landed = 0;
   if (c.finished !== null) keys = KEY_DOWN;
   const up = (keys & KEY_UP) !== 0;
@@ -301,14 +333,22 @@ function step(t, c, keys) {
     c.z -= nz * over;
     const vn = c.vx * nx + c.vz * nz;
     if (over > 0 && vn > 0 || over < 0 && vn < 0) {
-      c.vx -= nx * vn * 1.25;
-      c.vz -= nz * vn * 1.25;
-      c.bump = vn < 0 ? -vn : vn;
+      const hit = vn < 0 ? -vn : vn;
+      c.vx -= nx * vn * 1.15;
+      c.vz -= nz * vn * 1.15;
+      const sp = Math.sqrt(c.vx * c.vx + c.vz * c.vz);
+      if (sp > 0.01) {
+        const keep = clamp((sp - hit * IMPACT_LOSS) / sp, 0.1, 1);
+        c.vx *= keep;
+        c.vz *= keep;
+      }
+      c.bump = hit;
     }
-    c.vx *= 0.992;
-    c.vz *= 0.992;
+    c.vx *= SCRAPE_KEEP;
+    c.vz *= SCRAPE_KEEP;
+    c.wall = true;
     const diff = wrap(at.heading - c.heading);
-    if (diff < 1.4 && diff > -1.4) c.heading += diff * 0.06;
+    if (diff < 1.4 && diff > -1.4) c.heading += diff * 0.02;
     at = locate(t, c.x, c.z, at.i);
   }
   if (at.s < 2) {
@@ -442,6 +482,8 @@ async function handle(method, url, rawBody, store2, now = /* @__PURE__ */ new Da
   } catch {
     return { status: 400, body: { error: "bad json" } };
   }
+  if ((typeof b.v === "number" ? b.v : 1) !== RULES_VERSION)
+    return { status: 409, body: { error: "The game was just updated \u2014 refresh the page to race the new track." } };
   const day = typeof b.day === "string" ? b.day : "";
   if (!openDays(now).includes(day)) return { status: 400, body: { error: "That track is closed \u2014 a new one is up today." } };
   const name = cleanName(b.name);
@@ -492,28 +534,29 @@ async function rest(path, init = {}) {
 }
 var enc = encodeURIComponent;
 var COLS = "player,name,color,ticks";
+var V = `ver=eq.${RULES_VERSION}`;
 async function countWhere(filter) {
   const r = await rest(`rally_runs?select=player&${filter}`, { headers: { prefer: "count=exact", range: "0-0" } });
   const range = r.headers.get("content-range") || "*/0";
   return parseInt(range.split("/")[1] || "0", 10) || 0;
 }
 var store = {
-  top: async (day, limit) => (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&order=ticks.asc,improved_at.asc&limit=${limit}`)).json(),
-  count: (day) => countWhere(`day=eq.${enc(day)}`),
-  faster: (day, ticks) => countWhere(`day=eq.${enc(day)}&ticks=lt.${ticks}`),
+  top: async (day, limit) => (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&order=ticks.asc,improved_at.asc&limit=${limit}`)).json(),
+  count: (day) => countWhere(`day=eq.${enc(day)}&${V}`),
+  faster: (day, ticks) => countWhere(`day=eq.${enc(day)}&${V}&ticks=lt.${ticks}`),
   get: async (day, player) => {
-    const rows = await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&player=eq.${enc(player)}`)).json();
+    const rows = await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)).json();
     return rows[0] ?? null;
   },
   save: async (day, row, inputs) => {
     await rest("rpc/rally_save", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ p_day: day, p_player: row.player, p_name: row.name, p_color: row.color, p_ticks: row.ticks, p_inputs: inputs })
+      body: JSON.stringify({ p_day: day, p_ver: RULES_VERSION, p_player: row.player, p_name: row.name, p_color: row.color, p_ticks: row.ticks, p_inputs: inputs })
     });
   },
   ghost: async (day, rank2) => {
-    const rows = await (await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&order=ticks.asc,improved_at.asc&offset=${rank2 - 1}&limit=1`)).json();
+    const rows = await (await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V}&order=ticks.asc,improved_at.asc&offset=${rank2 - 1}&limit=1`)).json();
     return rows[0] ?? null;
   }
 };

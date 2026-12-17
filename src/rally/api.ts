@@ -1,5 +1,5 @@
 /** Talks to the leaderboard (a server that replays every run before it counts). */
-import { encodeInputs, decodeInputs } from "./sim/car";
+import { RULES_VERSION, encodeInputs, decodeInputs } from "./sim/car";
 
 const BASE = (import.meta.env.VITE_RALLY_API as string | undefined) || "/api/rally";
 
@@ -64,7 +64,7 @@ export async function submitRun(day: string, name: string, color: string, inputs
   const r = await fetch(BASE, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ day, name, color, player: playerId(), inputs: encodeInputs(inputs) }),
+    body: JSON.stringify({ v: RULES_VERSION, day, name, color, player: playerId(), inputs: encodeInputs(inputs) }),
   });
   const j = (await r.json().catch(() => ({}))) as SubmitResult;
   if (!r.ok) return { ok: false, error: j.error || `HTTP ${r.status}` };

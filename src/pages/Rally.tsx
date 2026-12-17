@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Brush, Flag, Ghost, Paintbrush, RotateCcw, Trophy, Undo2, Volume2, VolumeX } from "lucide-react";
 import { dayKey, makeTrack, Track } from "@/rally/sim/track";
-import { HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, decodeInputs, encodeInputs, formatTime } from "@/rally/sim/car";
+import { HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, decodeInputs, encodeInputs, formatTime, RULES_VERSION } from "@/rally/sim/car";
 import { PaintJob, PATTERNS, Pattern, SWATCHES } from "@/rally/paint";
 import { Garage } from "@/rally/garage";
 import { GhostRun, Hud, RallyRace } from "@/rally/race";
@@ -18,7 +18,8 @@ interface Pb {
   splits: number[];
   inputs: string;
 }
-const pbKey = (day: string) => `pepe-rally/pb/${day}`;
+// Personal bests are kept per rules version: runs from older rules can't be replayed.
+const pbKey = (day: string) => `pepe-rally/pb/${day}/v${RULES_VERSION}`;
 const loadPb = (day: string): Pb | null => {
   try {
     const j = JSON.parse(localStorage.getItem(pbKey(day)) || "null");

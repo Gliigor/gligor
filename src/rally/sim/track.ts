@@ -9,7 +9,7 @@
 import { clamp, dcos, dsin, hashSeed, rng } from "./dmath";
 
 export const DS = 2;
-export const WIDTH = 15;
+export const WIDTH = 13;
 const MAX_HEADING = 1.45;
 const TARGET_LENGTH = 2800;
 
@@ -20,6 +20,8 @@ export interface Turn {
   /** +1 turns right, -1 turns left. */
   dir: number;
   radius: number;
+  /** One of the day's few tricky spots: a hairpin or a quick S-bend. */
+  hard: boolean;
 }
 
 export interface Track {
@@ -43,7 +45,7 @@ export interface Track {
   sceneSeed: number;
 }
 
-type Piece = { kind: "straight"; len: number; jump: boolean } | { kind: "turn"; radius: number; angle: number };
+type Piece = { kind: "straight"; len: number; jump: boolean } | { kind: "turn"; radius: number; angle: number; hard?: boolean };
 
 export function makeTrack(day: string): Track {
   const seed = hashSeed("pepe-rally/" + day);
@@ -56,34 +58,67 @@ export function makeTrack(day: string): Track {
   let len = 90;
   let jumps = 0;
   let lastWasTurn = false;
+  const roomFor = (dir: number) => (dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading);
+  const addTurn = (radius: number, angle: number, hard = false) => {
+    pieces.push({ kind: "turn", radius, angle, hard });
+    heading += angle;
+    len += radius * Math.abs(angle);
+    lastWasTurn = true;
+  };
+  const addStraight = (sl: number, jump = false) => {
+    pieces.push({ kind: "straight", len: sl, jump });
+    len += sl;
+    lastWasTurn = false;
+  };
+
+  // A few tricky spots, spread out along the track (never bunched together).
+  const hardCount = 2 + (r() < 0.5 ? 1 : 0);
+  const hardAt: number[] = [];
+  for (let k = 0; k < hardCount; k++) {
+    const span = (TARGET_LENGTH - 700) / hardCount;
+    hardAt.push(Math.round(380 + span * k + pick(0.1, 0.7) * span));
+  }
+
   while (len < TARGET_LENGTH - 140) {
-    const roll = r();
-    if (lastWasTurn && roll < 0.42) {
-      const sl = Math.round(pick(50, 200));
-      const jump = sl >= 120 && jumps < 3 && len > 300 && r() < 0.55;
-      if (jump) jumps++;
-      pieces.push({ kind: "straight", len: sl, jump });
-      len += sl;
-      lastWasTurn = false;
+    if (hardAt.length && len >= hardAt[0]) {
+      hardAt.shift();
+      // A straight first, so there's room to brake.
+      addStraight(Math.round(pick(70, 120)));
+      const dir = heading <= 0 ? 1 : -1;
+      const hairpinAngle = Math.min(pick(1.6, 2.5), roomFor(dir) - 0.02);
+      if (r() < 0.55 && hairpinAngle >= 1.3) {
+        // Hairpin: tight and long, swinging right round.
+        addTurn(Math.round(pick(19, 26)), hairpinAngle * dir, true);
+      } else {
+        // S-bend: two quick flicks one way then the other.
+        const a = Math.min(pick(0.65, 1.0), roomFor(dir) - 0.02);
+        addTurn(Math.round(pick(20, 28)), a * dir, true);
+        addStraight(Math.round(pick(4, 10)));
+        addTurn(Math.round(pick(20, 28)), -a * dir, true);
+      }
+      addStraight(Math.round(pick(50, 90)));
       continue;
     }
-    // Hairpins are tight, sweepers are wide and fast.
+    const roll = r();
+    if (lastWasTurn && roll < 0.3) {
+      const sl = Math.round(pick(40, 160));
+      const jump = sl >= 110 && jumps < 3 && len > 300 && r() < 0.55;
+      if (jump) jumps++;
+      addStraight(sl, jump);
+      continue;
+    }
+    // Tight bends, medium bends and fast sweepers.
     const style = r();
-    const radius = style < 0.25 ? pick(34, 55) : style < 0.7 ? pick(60, 110) : pick(120, 220);
-    let angle = style < 0.25 ? pick(0.9, 1.7) : pick(0.35, 1.2);
+    const radius = style < 0.25 ? pick(30, 50) : style < 0.75 ? pick(55, 100) : pick(110, 200);
+    let angle = style < 0.25 ? pick(0.9, 1.6) : pick(0.4, 1.2);
     // Turn back towards the middle when the road has wandered far to one side.
     let dir = r() < 0.5 ? -1 : 1;
     if (heading > 0.5 && r() < 0.75) dir = -1;
     if (heading < -0.5 && r() < 0.75) dir = 1;
-    const room = dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
-    if (room < 0.3) dir = -dir;
-    const room2 = dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
-    angle = Math.min(angle, room2);
+    if (roomFor(dir) < 0.3) dir = -dir;
+    angle = Math.min(angle, roomFor(dir));
     if (angle < 0.25) continue;
-    pieces.push({ kind: "turn", radius, angle: angle * dir });
-    heading += angle * dir;
-    len += radius * angle;
-    lastWasTurn = true;
+    addTurn(radius, angle * dir);
   }
   pieces.push({ kind: "straight", len: 140, jump: false });
 
@@ -117,7 +152,7 @@ export function makeTrack(day: string): Track {
       const n = Math.max(2, Math.round(arc / DS));
       const s0 = (xs.length - 1) * DS;
       for (let i = 0; i < n; i++) step(p.angle / n);
-      turns.push({ s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius });
+      turns.push({ s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius, hard: !!p.hard });
     }
   }
   const n = xs.length;

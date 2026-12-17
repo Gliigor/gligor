@@ -4,6 +4,7 @@
  * gligor.xyz reaches it at /api/rally (a rewrite in vercel.json).
  */
 import { handle, Row, Store } from "./handler";
+import { RULES_VERSION } from "../sim/car";
 
 declare const Deno: {
   env: { get(k: string): string | undefined };
@@ -37,6 +38,8 @@ async function rest(path: string, init: RequestInit = {}) {
 }
 const enc = encodeURIComponent;
 const COLS = "player,name,color,ticks";
+/** Only runs made under the current rules. */
+const V = `ver=eq.${RULES_VERSION}`;
 
 async function countWhere(filter: string) {
   const r = await rest(`rally_runs?select=player&${filter}`, { headers: { prefer: "count=exact", range: "0-0" } });
@@ -46,23 +49,23 @@ async function countWhere(filter: string) {
 
 const store: Store = {
   top: async (day, limit) =>
-    (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&order=ticks.asc,improved_at.asc&limit=${limit}`)).json() as Promise<Row[]>,
-  count: (day) => countWhere(`day=eq.${enc(day)}`),
-  faster: (day, ticks) => countWhere(`day=eq.${enc(day)}&ticks=lt.${ticks}`),
+    (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&order=ticks.asc,improved_at.asc&limit=${limit}`)).json() as Promise<Row[]>,
+  count: (day) => countWhere(`day=eq.${enc(day)}&${V}`),
+  faster: (day, ticks) => countWhere(`day=eq.${enc(day)}&${V}&ticks=lt.${ticks}`),
   get: async (day, player) => {
-    const rows = (await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&player=eq.${enc(player)}`)).json()) as Row[];
+    const rows = (await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)).json()) as Row[];
     return rows[0] ?? null;
   },
   save: async (day, row, inputs) => {
     await rest("rpc/rally_save", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ p_day: day, p_player: row.player, p_name: row.name, p_color: row.color, p_ticks: row.ticks, p_inputs: inputs }),
+      body: JSON.stringify({ p_day: day, p_ver: RULES_VERSION, p_player: row.player, p_name: row.name, p_color: row.color, p_ticks: row.ticks, p_inputs: inputs }),
     });
   },
   ghost: async (day, rank) => {
     const rows = (await (
-      await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&order=ticks.asc,improved_at.asc&offset=${rank - 1}&limit=1`)
+      await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V}&order=ticks.asc,improved_at.asc&offset=${rank - 1}&limit=1`)
     ).json()) as (Row & { inputs: string })[];
     return rows[0] ?? null;
   },

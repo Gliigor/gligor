@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeTrack } from "./track";
-import { HZ, decodeInputs, encodeInputs, newCar, replay, step } from "./car";
+import { HZ, decodeInputs, encodeInputs, newCar, replay, speedOf, step } from "./car";
 import { botKeys } from "./bot";
 import { dcos, dsin } from "./dmath";
 
@@ -96,5 +96,21 @@ describe("driving", () => {
     const c = newCar(t);
     for (let i = 0; i < 1200; i++) step(t, c, i % 200 < 100 ? 1 | 8 : 1 | 4);
     expect(Math.abs(c.lat)).toBeLessThanOrEqual(t.w[c.seg] / 2);
+  });
+
+  it("hitting a barrier costs a lot of speed, and a harder hit costs more", () => {
+    const t = makeTrack("2026-12-16");
+    const afterHit = (angle: number) => {
+      const c = newCar(t);
+      c.heading += angle;
+      c.vx = 45 * dcos(c.heading);
+      c.vz = 45 * dsin(c.heading);
+      for (let i = 0; i < 120 && !c.wall; i++) step(t, c, 1);
+      return speedOf(c);
+    };
+    const glance = afterHit(0.25);
+    const hard = afterHit(0.6);
+    expect(glance).toBeLessThan(45 * 0.8);
+    expect(hard).toBeLessThan(glance * 0.75);
   });
 });

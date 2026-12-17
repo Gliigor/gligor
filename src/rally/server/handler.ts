@@ -5,7 +5,7 @@
  * A run only counts after the server replays the submitted key presses on that
  * day's track and sees it reach the finish. The time stored is the replayed one.
  */
-import { decodeInputs, encodeInputs, replay } from "../sim/car";
+import { RULES_VERSION, decodeInputs, encodeInputs, replay } from "../sim/car";
 import { dayKey, makeTrack, Track } from "../sim/track";
 
 export interface Row {
@@ -94,6 +94,9 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
   } catch {
     return { status: 400, body: { error: "bad json" } };
   }
+  // A page loaded before a game update drives with the old rules: its run can't be checked.
+  if ((typeof b.v === "number" ? b.v : 1) !== RULES_VERSION)
+    return { status: 409, body: { error: "The game was just updated — refresh the page to race the new track." } };
   const day = typeof b.day === "string" ? b.day : "";
   if (!openDays(now).includes(day)) return { status: 400, body: { error: "That track is closed — a new one is up today." } };
   const name = cleanName(b.name);

@@ -3,8 +3,9 @@
  * same key presses always gives exactly the same drive. That's what makes runs
  * replayable (ghosts) and lets the server check a leaderboard time.
  *
- * Arcade rules: the car can't roll over, snowbanks keep it on the road, and it
- * grips well with a little slide on the snow.
+ * Arcade rules: the car can't roll over and grips well with a little slide on
+ * the snow. Crash barriers line the road: brushing one costs speed, hitting one
+ * head-on nearly stops you, so the clean line is the fast line.
  */
 import { DS, Track } from "./track";
 import { clamp, dcos, dsin, wrap } from "./dmath";
@@ -17,6 +18,12 @@ export const KEY_DOWN = 2;
 export const KEY_LEFT = 4;
 export const KEY_RIGHT = 8;
 
+/**
+ * Bump this whenever the physics or the track generator change: runs made under
+ * other rules can't be replayed, so each version gets its own leaderboard.
+ */
+export const RULES_VERSION = 2;
+
 const G = 24;
 const ENGINE = 21;
 const VMAX = 56;
@@ -27,6 +34,10 @@ const STEER = 2.7;
 /** Share of sideways speed kept each step on the ground: lower = more grip. */
 const SLIDE_KEEP = 0.86;
 const CAR_HALF = 1.1;
+/** Speed kept per step while scraping a barrier (about 40% per second). */
+const SCRAPE_KEEP = 0.985;
+/** Extra speed lost along the barrier per m/s of impact into it. */
+const IMPACT_LOSS = 1.1;
 
 export interface Car {
   tick: number;
@@ -48,8 +59,10 @@ export interface Car {
   /** Tick each checkpoint was reached. */
   splits: number[];
   finished: number | null;
-  /** Set for one step when the car hits a snowbank (for sound/shake). */
+  /** Set for one step when the car hits a barrier, with the impact speed (for sound/shake). */
   bump: number;
+  /** True while the car touches a barrier. */
+  wall: boolean;
   /** Set for one step on landing, with the landing speed. */
   landed: number;
   steer: number;
@@ -73,6 +86,7 @@ export function newCar(t: Track): Car {
     splits: [],
     finished: null,
     bump: 0,
+    wall: false,
     landed: 0,
     steer: 0,
   };
@@ -116,6 +130,7 @@ export const groundAt = (y: number, bank: number, lat: number) => y - bank * lat
 /** Advance the car by one step with the given keys. */
 export function step(t: Track, c: Car, keys: number): void {
   c.bump = 0;
+  c.wall = false;
   c.landed = 0;
   if (c.finished !== null) keys = KEY_DOWN; // roll to a stop after the line
   const up = (keys & KEY_UP) !== 0;
@@ -171,15 +186,25 @@ export function step(t: Track, c: Car, keys: number): void {
     c.z -= nz * over;
     const vn = c.vx * nx + c.vz * nz;
     if ((over > 0 && vn > 0) || (over < 0 && vn < 0)) {
-      c.vx -= nx * vn * 1.25;
-      c.vz -= nz * vn * 1.25;
-      c.bump = vn < 0 ? -vn : vn;
+      const hit = vn < 0 ? -vn : vn;
+      // Kill the speed into the barrier (with a small bounce)...
+      c.vx -= nx * vn * 1.15;
+      c.vz -= nz * vn * 1.15;
+      // ...and lose speed along it too: the harder the hit, the bigger the loss.
+      const sp = Math.sqrt(c.vx * c.vx + c.vz * c.vz);
+      if (sp > 0.01) {
+        const keep = clamp((sp - hit * IMPACT_LOSS) / sp, 0.1, 1);
+        c.vx *= keep;
+        c.vz *= keep;
+      }
+      c.bump = hit;
     }
-    // Scrape a little speed off and turn the nose back along the road.
-    c.vx *= 0.992;
-    c.vz *= 0.992;
+    // Scraping along a barrier drags you down.
+    c.vx *= SCRAPE_KEEP;
+    c.vz *= SCRAPE_KEEP;
+    c.wall = true;
     const diff = wrap(at.heading - c.heading);
-    if (diff < 1.4 && diff > -1.4) c.heading += diff * 0.06;
+    if (diff < 1.4 && diff > -1.4) c.heading += diff * 0.02;
     at = locate(t, c.x, c.z, at.i);
   }
   // A wall behind the start.
