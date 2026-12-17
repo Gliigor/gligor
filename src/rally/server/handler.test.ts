@@ -63,4 +63,52 @@ describe("leaderboard server", () => {
     expect(cleanName("<script>")).toBe("script");
     expect(openDays(new Date("2026-12-16T23:30:00Z"))).toEqual(["2026-12-17", "2026-12-16"]);
   });
+
+  it("shows a driver's profile, their run by player, and podium days", async () => {
+    const store = memoryStore();
+    const fast = botRun(1);
+    const slow = botRun(0.8);
+    // Yesterday: A beat B. Today: only B.
+    const yesterday = "2026-12-15";
+    const NOW2 = new Date("2026-12-16T00:30:00Z"); // 01:30 in Amsterdam: yesterday still open
+    const t15 = makeTrack(yesterday);
+    const run15 = (skill: number) => {
+      const c = newCar(t15);
+      const keys: number[] = [];
+      while (c.finished === null && c.tick < HZ * 200) {
+        const k = botKeys(t15, c, skill);
+        keys.push(k);
+        step(t15, c, k);
+      }
+      return encodeInputs(keys);
+    };
+    const postAt = (body: object, now: Date) => handle("POST", new URL("http://x/api/rally"), JSON.stringify({ v: RULES_VERSION, ...body }), store, now);
+    await postAt({ day: yesterday, name: "A", color: "#ff0000", player: "aaaaaaaaaaaa", inputs: run15(1) }, NOW2);
+    await postAt({ day: yesterday, name: "B", color: "#00ff00", player: "bbbbbbbbbbbb", inputs: run15(0.8) }, NOW2);
+    await post(store, { day: DAY, name: "B", color: "#00ff00", player: "bbbbbbbbbbbb", inputs: slow.packed });
+    await post(store, { day: DAY, name: "A", color: "#ff0000", player: "aaaaaaaaaaaa", inputs: fast.packed });
+
+    const prof = (await get(store, "profile=bbbbbbbbbbbb")).body as {
+      name: string;
+      podium: { firsts: number; seconds: number };
+      days: { day: string; rank: number; par: number | null }[];
+    };
+    expect(prof.name).toBe("B");
+    expect(prof.days.map((d) => [d.day, d.rank])).toEqual([
+      [DAY, 2],
+      [yesterday, 2],
+    ]);
+    expect(prof.days[0].par).toBeGreaterThan(0);
+    // Only finished days count towards the podium.
+    expect(prof.podium).toMatchObject({ firsts: 0, seconds: 1 });
+
+    const ghost = (await get(store, `day=${DAY}&ghost_player=bbbbbbbbbbbb`)).body as { ticks: number };
+    expect(ghost.ticks).toBe(slow.ticks);
+
+    const hall = (await get(store, "hall=1")).body as { rows: { name: string; firsts: number; seconds: number }[] };
+    expect(hall.rows.map((r) => [r.name, r.firsts, r.seconds])).toEqual([
+      ["A", 1, 0],
+      ["B", 0, 1],
+    ]);
+  });
 });

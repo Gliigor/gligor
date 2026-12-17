@@ -42,8 +42,19 @@ export async function fetchBoard(day: string, player?: string): Promise<Board> {
   return (await r.json()) as Board;
 }
 
-export async function fetchGhost(day: string, rank = 1): Promise<{ name: string; color: string; ticks: number; inputs: Uint8Array } | null> {
-  const r = await fetch(`${BASE}?${new URLSearchParams({ day, ghost: String(rank) })}`);
+export interface GhostData {
+  name: string;
+  color: string;
+  ticks: number;
+  inputs: Uint8Array;
+}
+
+/** A saved run: by place on today's board (1 = fastest) or by driver. */
+export async function fetchGhost(day: string, who: number | { player: string } = 1): Promise<GhostData | null> {
+  const q = new URLSearchParams({ day });
+  if (typeof who === "number") q.set("ghost", String(who));
+  else q.set("ghost_player", who.player);
+  const r = await fetch(`${BASE}?${q}`);
   if (!r.ok) return null;
   const j = (await r.json()) as { name: string; color: string; ticks: number; inputs: string } | null;
   if (!j?.inputs) return null;
@@ -69,4 +80,44 @@ export async function submitRun(day: string, name: string, color: string, inputs
   const j = (await r.json().catch(() => ({}))) as SubmitResult;
   if (!r.ok) return { ok: false, error: j.error || `HTTP ${r.status}` };
   return j;
+}
+
+export interface ProfileDay {
+  day: string;
+  ticks: number;
+  par: number | null;
+  rank: number;
+  total: number;
+  name: string;
+  color: string;
+}
+
+export interface Profile {
+  player: string;
+  name: string | null;
+  color: string | null;
+  podium: { firsts: number; seconds: number; thirds: number };
+  days: ProfileDay[];
+}
+
+export async function fetchProfile(player: string): Promise<Profile> {
+  const r = await fetch(`${BASE}?${new URLSearchParams({ profile: player })}`);
+  if (!r.ok) throw new Error(`profile ${r.status}`);
+  return (await r.json()) as Profile;
+}
+
+export interface HallRow {
+  player: string;
+  name: string;
+  color: string;
+  firsts: number;
+  seconds: number;
+  thirds: number;
+  days: number;
+}
+
+export async function fetchHall(): Promise<{ before: string; rows: HallRow[] }> {
+  const r = await fetch(`${BASE}?hall=1`);
+  if (!r.ok) throw new Error(`hall ${r.status}`);
+  return (await r.json()) as { before: string; rows: HallRow[] };
 }

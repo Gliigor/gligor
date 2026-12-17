@@ -3,7 +3,7 @@
  * Built into supabase/functions/rally/index.js by `npm run build:rally-fn`.
  * gligor.xyz reaches it at /api/rally (a rewrite in vercel.json).
  */
-import { handle, Row, Store } from "./handler";
+import { HallRow, handle, ProfileDay, Row, Store } from "./handler";
 import { RULES_VERSION } from "../sim/car";
 
 declare const Deno: {
@@ -37,6 +37,10 @@ async function rest(path: string, init: RequestInit = {}) {
   return r;
 }
 const enc = encodeURIComponent;
+async function rpc(fn: string, args: Record<string, unknown>) {
+  const r = await rest(`rpc/${fn}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+  return r.json();
+}
 const COLS = "player,name,color,ticks";
 /** Only runs made under the current rules. */
 const V = `ver=eq.${RULES_VERSION}`;
@@ -56,12 +60,35 @@ const store: Store = {
     const rows = (await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)).json()) as Row[];
     return rows[0] ?? null;
   },
-  save: async (day, row, inputs) => {
+  save: async (day, row, inputs, par) => {
     await rest("rpc/rally_save", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ p_day: day, p_ver: RULES_VERSION, p_player: row.player, p_name: row.name, p_color: row.color, p_ticks: row.ticks, p_inputs: inputs }),
+      body: JSON.stringify({
+        p_day: day,
+        p_ver: RULES_VERSION,
+        p_player: row.player,
+        p_name: row.name,
+        p_color: row.color,
+        p_ticks: row.ticks,
+        p_inputs: inputs,
+        p_par: par,
+      }),
     });
+  },
+  ghostOf: async (day, player) => {
+    const rows = (await (
+      await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)
+    ).json()) as (Row & { inputs: string })[];
+    return rows[0] ?? null;
+  },
+  profile: async (player) => {
+    const rows = (await rpc("rally_profile", { p_player: player })) as ProfileDay[];
+    return rows.map((r) => ({ ...r, rank: Number(r.rank), total: Number(r.total) }));
+  },
+  hall: async (before) => {
+    const rows = (await rpc("rally_hall", { p_before: before })) as HallRow[];
+    return rows.map((r) => ({ ...r, firsts: +r.firsts, seconds: +r.seconds, thirds: +r.thirds, days: +r.days }));
   },
   ghost: async (day, rank) => {
     const rows = (await (

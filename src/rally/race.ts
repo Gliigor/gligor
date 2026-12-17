@@ -41,6 +41,8 @@ export interface RaceEvents {
   exit: () => void;
   /** Asked on every restart, so a new personal best becomes the ghost straight away. */
   ghosts?: () => GhostRun[];
+  /** G was pressed: show or hide all ghosts. */
+  toggleGhosts?: () => void;
 }
 
 /** A floating name tag above a ghost, so you can spot it from far away. */
@@ -153,6 +155,8 @@ export class RallyRace {
   private ghosts: { run: GhostRun; r: Runner; done: boolean; tag: THREE.Sprite }[] = [];
   private keys = 0;
   private touch = 0;
+  /** Show the ghost cars (the G key / ghost button). */
+  ghostsOn = true;
   private inputs: number[] = [];
   private phase: Hud["phase"] = "countdown";
   private countdownT = 0;
@@ -312,6 +316,8 @@ export class RallyRace {
       e.preventDefault();
       this.audio.start();
       this.restart();
+    } else if (e.code === "KeyG") {
+      this.events.toggleGhosts?.();
     } else if (e.code === "Escape") {
       this.events.exit();
     }
@@ -366,7 +372,7 @@ export class RallyRace {
       g.r.pose(a);
       // Fade a ghost out once it has finished, or when it sits right on top of you.
       const d = g.r.model.group.position.distanceTo(this.me.model.group.position);
-      g.r.model.group.visible = !g.done && d > 1.6;
+      g.r.model.group.visible = this.ghostsOn && !g.done && d > 1.6;
     }
     this.updateCamera(p, dt);
     this.world.updateSnow(this.camera, dt);
@@ -395,7 +401,7 @@ export class RallyRace {
         x: c.x,
         z: c.z,
         heading: c.heading,
-        ghosts: this.ghosts.filter((g) => !g.done).map((g) => ({ id: g.run.id, x: g.r.car.x, z: g.r.car.z, color: g.run.color })),
+        ghosts: this.ghosts.filter((g) => this.ghostsOn && !g.done).map((g) => ({ id: g.run.id, x: g.r.car.x, z: g.r.car.z, color: g.run.color })),
       });
     }
   };

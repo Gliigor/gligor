@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeTrack } from "./track";
 import { HZ, decodeInputs, encodeInputs, newCar, replay, speedOf, step } from "./car";
 import { botKeys } from "./bot";
+import { medalFor, medalTimes, parTicks } from "./medals";
 import { dcos, dsin } from "./dmath";
 
 const drive = (day: string, skill = 1) => {
@@ -52,7 +53,7 @@ describe("daily track", () => {
 });
 
 describe("driving", () => {
-  it("bots finish 40 different days in roughly a minute to a minute and a half", () => {
+  it("bots finish 40 different days in about 40 seconds", () => {
     const times: number[] = [];
     for (let d = 0; d < 40; d++) {
       const date = new Date(Date.UTC(2026, 11, 1 + d)).toISOString().slice(0, 10);
@@ -63,8 +64,8 @@ describe("driving", () => {
     }
     const avg = times.reduce((a, b) => a + b, 0) / times.length;
     console.log("bot times", Math.min(...times).toFixed(1), avg.toFixed(1), Math.max(...times).toFixed(1));
-    expect(Math.min(...times)).toBeGreaterThan(45);
-    expect(Math.max(...times)).toBeLessThan(100);
+    expect(Math.min(...times)).toBeGreaterThan(32);
+    expect(Math.max(...times)).toBeLessThan(52);
   });
 
   it("a replay of the key presses gives exactly the same time", () => {
@@ -112,5 +113,32 @@ describe("driving", () => {
     const hard = afterHit(0.6);
     expect(glance).toBeLessThan(45 * 0.8);
     expect(hard).toBeLessThan(glance * 0.75);
+  });
+
+  it("after the finish the car coasts to a stop and never reverses", () => {
+    const { t, c } = drive("2026-12-16");
+    let minV = Infinity;
+    for (let i = 0; i < HZ * 8; i++) {
+      step(t, c, 2);
+      minV = Math.min(minV, c.vx * dcos(c.heading) + c.vz * dsin(c.heading));
+    }
+    expect(speedOf(c)).toBeLessThan(0.01);
+    expect(minV).toBeGreaterThan(-0.01);
+  });
+});
+
+describe("medals", () => {
+  it("par is the autopilot's time, and the bands go elite < gold < silver < bronze", () => {
+    const t = makeTrack("2026-12-16");
+    const par = parTicks(t);
+    expect(par).toBe(drive("2026-12-16").c.finished);
+    const m = medalTimes(par);
+    expect(m.elite).toBeLessThan(m.gold);
+    expect(m.gold).toBeLessThan(m.silver);
+    expect(medalFor(m.elite - 1, par)).toBe("elite");
+    expect(medalFor(m.elite, par)).toBe("gold");
+    expect(medalFor(par - 1, par)).toBe("gold");
+    expect(medalFor(par, par)).toBe("silver");
+    expect(medalFor(m.silver, par)).toBe("bronze");
   });
 });
