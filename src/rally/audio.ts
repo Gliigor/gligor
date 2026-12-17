@@ -1,5 +1,11 @@
-/** Tiny synthesised sounds for the race: engine, wind, bumps, start beeps, finish jingle. */
+/** Tiny synthesised sounds for the race (engine, wind, bumps, beeps, jingle) and the music. */
+import { RaceMusic, getOwnTrack } from "./music";
+
 const LS_MUTE = "pepe-rally/muted";
+const LS_MUSIC = "pepe-rally/music-off";
+/** Sound effects stay quiet under the music. */
+const SFX_VOL = 0.22;
+const MUSIC_VOL = 0.32;
 
 export class RallyAudio {
   private ctx: AudioContext | null = null;
@@ -9,16 +15,22 @@ export class RallyAudio {
   private engGain: GainNode | null = null;
   private filter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private music: RaceMusic | null = null;
   muted: boolean;
+  musicOff: boolean;
 
   constructor() {
     let m = false;
+    let off = false;
     try {
       m = localStorage.getItem(LS_MUTE) === "1";
+      off = localStorage.getItem(LS_MUSIC) === "1";
     } catch {
       /* ignore */
     }
     this.muted = m;
+    this.musicOff = off;
   }
 
   /** Must be called from a key press or click (browsers block sound until then). */
@@ -32,22 +44,28 @@ export class RallyAudio {
     const ctx = new AC();
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.55;
+    this.master.gain.value = this.muted ? 0 : SFX_VOL;
     this.master.connect(ctx.destination);
+    this.musicGain = ctx.createGain();
+    this.musicGain.gain.value = this.musicOff ? 0 : MUSIC_VOL;
+    this.musicGain.connect(ctx.destination);
+    this.music = new RaceMusic(ctx, this.musicGain);
+    if (!this.musicOff) this.music.play(getOwnTrack()?.url ?? null);
 
+    // A soft, low hum rather than a buzz: triangle + sine through a gentle low-pass.
     this.filter = ctx.createBiquadFilter();
     this.filter.type = "lowpass";
-    this.filter.frequency.value = 700;
-    this.filter.Q.value = 2;
+    this.filter.frequency.value = 420;
+    this.filter.Q.value = 0.7;
     this.engGain = ctx.createGain();
     this.engGain.gain.value = 0;
     this.filter.connect(this.engGain).connect(this.master);
     this.engA = ctx.createOscillator();
-    this.engA.type = "sawtooth";
+    this.engA.type = "triangle";
     this.engB = ctx.createOscillator();
-    this.engB.type = "square";
+    this.engB.type = "sine";
     const bGain = ctx.createGain();
-    bGain.gain.value = 0.35;
+    bGain.gain.value = 0.5;
     this.engA.connect(this.filter);
     this.engB.connect(bGain).connect(this.filter);
     this.engA.start();
@@ -76,7 +94,26 @@ export class RallyAudio {
     } catch {
       /* ignore */
     }
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.05);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : SFX_VOL, this.ctx.currentTime, 0.05);
+  }
+
+  setMusicOff(off: boolean) {
+    this.musicOff = off;
+    try {
+      localStorage.setItem(LS_MUSIC, off ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    if (!this.music || !this.musicGain || !this.ctx) return;
+    this.musicGain.gain.setTargetAtTime(off ? 0 : MUSIC_VOL, this.ctx.currentTime, 0.05);
+    if (off) this.music.stop();
+    else if (!this.music.isPlaying) this.music.play(getOwnTrack()?.url ?? null);
+  }
+
+  /** Restart the music (e.g. after picking your own file). */
+  restartMusic() {
+    if (!this.music || this.musicOff) return;
+    this.music.play(getOwnTrack()?.url ?? null);
   }
 
   /** Call every frame. speed in m/s, throttle 0..1. */
@@ -89,9 +126,9 @@ export class RallyAudio {
     const f = 55 + gear * 14 + inGear * 75 + throttle * 12 + (air ? 25 : 0);
     this.engA.frequency.setTargetAtTime(f, t, 0.05);
     this.engB.frequency.setTargetAtTime(f * 0.5, t, 0.05);
-    this.filter.frequency.setTargetAtTime(500 + throttle * 900 + speed * 12, t, 0.08);
-    this.engGain.gain.setTargetAtTime(0.06 + throttle * 0.07, t, 0.08);
-    this.windGain.gain.setTargetAtTime(Math.min(0.12, speed * speed * 0.00004), t, 0.2);
+    this.filter.frequency.setTargetAtTime(320 + throttle * 380 + speed * 6, t, 0.12);
+    this.engGain.gain.setTargetAtTime(0.05 + throttle * 0.05, t, 0.12);
+    this.windGain.gain.setTargetAtTime(Math.min(0.05, speed * speed * 0.000015), t, 0.3);
   }
 
   silence() {
@@ -116,17 +153,17 @@ export class RallyAudio {
   }
 
   beep(go: boolean) {
-    this.blip(go ? 880 : 440, go ? 0.5 : 0.22, "square", 0.12);
+    this.blip(go ? 880 : 440, go ? 0.45 : 0.2, "sine", 0.18);
   }
 
   checkpoint(faster: boolean | null) {
-    this.blip(faster === false ? 520 : 780, 0.12, "triangle", 0.2);
-    this.blip(faster === false ? 440 : 1040, 0.16, "triangle", 0.2, 0.09);
+    this.blip(faster === false ? 520 : 780, 0.12, "sine", 0.16);
+    this.blip(faster === false ? 440 : 1040, 0.16, "sine", 0.16, 0.09);
   }
 
   bump(strength: number) {
     if (!this.ctx || !this.master || strength < 2) return;
-    this.blip(70 + Math.random() * 20, 0.18, "sine", Math.min(0.5, strength * 0.04));
+    this.blip(70 + Math.random() * 20, 0.16, "sine", Math.min(0.3, strength * 0.025));
   }
 
   finish(best: boolean) {
@@ -135,6 +172,8 @@ export class RallyAudio {
   }
 
   dispose() {
+    this.music?.dispose();
+    this.music = null;
     void this.ctx?.close();
     this.ctx = null;
   }

@@ -3,8 +3,8 @@
  * Built into supabase/functions/rally/index.js by `npm run build:rally-fn`.
  * gligor.xyz reaches it at /api/rally (a rewrite in vercel.json).
  */
-import { HallRow, handle, ProfileDay, Row, Store } from "./handler";
-import { RULES_VERSION } from "../sim/car";
+import { Account, Deps, HallRow, handle, ProfileDay, Row, Store } from "./handler";
+import { rulesFor } from "../sim/car";
 
 declare const Deno: {
   env: { get(k: string): string | undefined };
@@ -42,22 +42,54 @@ async function rpc(fn: string, args: Record<string, unknown>) {
   return r.json();
 }
 const COLS = "player,name,color,ticks";
-/** Only runs made under the current rules. */
-const V = `ver=eq.${RULES_VERSION}`;
+/** Only runs made under that day's rules. */
+const V = (day: string) => `ver=eq.${rulesFor(day)}`;
 
-async function countWhere(filter: string) {
-  const r = await rest(`rally_runs?select=player&${filter}`, { headers: { prefer: "count=exact", range: "0-0" } });
+async function countWhere(filter: string, table = "rally_runs", col = "player") {
+  const r = await rest(`${table}?select=${col}&${filter}`, { headers: { prefer: "count=exact", range: "0-0" } });
   const range = r.headers.get("content-range") || "*/0";
   return parseInt(range.split("/")[1] || "0", 10) || 0;
 }
 
+const json = (body: unknown, extra: Record<string, string> = {}): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json", ...extra },
+  body: JSON.stringify(body),
+});
+const ACC = "id,email,player,created_at";
+const one = async <T>(path: string) => ((await (await rest(path)).json()) as T[])[0] ?? null;
+
 const store: Store = {
+  addLoginToken: async (hash, email, expires) => {
+    await rest("rally_login_tokens", json({ token_hash: hash, email, expires_at: expires.toISOString() }));
+  },
+  loginTokensSince: (email, since) => countWhere(`email=eq.${enc(email)}&created_at=gte.${enc(since.toISOString())}`, "rally_login_tokens", "email"),
+  useLoginToken: async (hash) => ((await rpc("rally_use_token", { p_hash: hash })) as string | null) || null,
+  accountByEmail: (email) => one<Account>(`rally_accounts?select=${ACC}&email=eq.${enc(email)}`),
+  accountByPlayer: (player) => one<Account>(`rally_accounts?select=${ACC}&player=eq.${enc(player)}`),
+  createAccount: async (email, player) =>
+    ((await (await rest("rally_accounts", json({ email, player }, { prefer: "return=representation" }))).json()) as Account[])[0],
+  addSession: async (hash, accountId) => {
+    await rest("rally_sessions", json({ token_hash: hash, account_id: accountId }));
+  },
+  accountBySession: async (hash) => {
+    const r = await one<{ account: Account | null }>(`rally_sessions?select=account:rally_accounts(${ACC})&token_hash=eq.${enc(hash)}`);
+    return r?.account ?? null;
+  },
+  dropSession: async (hash) => {
+    await rest(`rally_sessions?token_hash=eq.${enc(hash)}`, { method: "DELETE" });
+  },
+  mergePlayer: async (from, to) => {
+    await rpc("rally_merge_player", { p_from: from, p_to: to });
+  },
+  firstDay: async (player) => (await one<{ day: string }>(`rally_runs?select=day&player=eq.${enc(player)}&order=day.asc&limit=1`))?.day ?? null,
+  lastLook: (player) => one<{ name: string; color: string }>(`rally_runs?select=name,color&player=eq.${enc(player)}&order=improved_at.desc&limit=1`),
   top: async (day, limit) =>
-    (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&order=ticks.asc,improved_at.asc&limit=${limit}`)).json() as Promise<Row[]>,
-  count: (day) => countWhere(`day=eq.${enc(day)}&${V}`),
-  faster: (day, ticks) => countWhere(`day=eq.${enc(day)}&${V}&ticks=lt.${ticks}`),
+    (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V(day)}&order=ticks.asc,improved_at.asc&limit=${limit}`)).json() as Promise<Row[]>,
+  count: (day) => countWhere(`day=eq.${enc(day)}&${V(day)}`),
+  faster: (day, ticks) => countWhere(`day=eq.${enc(day)}&${V(day)}&ticks=lt.${ticks}`),
   get: async (day, player) => {
-    const rows = (await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)).json()) as Row[];
+    const rows = (await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V(day)}&player=eq.${enc(player)}`)).json()) as Row[];
     return rows[0] ?? null;
   },
   save: async (day, row, inputs, par) => {
@@ -66,7 +98,7 @@ const store: Store = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         p_day: day,
-        p_ver: RULES_VERSION,
+        p_ver: rulesFor(day),
         p_player: row.player,
         p_name: row.name,
         p_color: row.color,
@@ -78,7 +110,7 @@ const store: Store = {
   },
   ghostOf: async (day, player) => {
     const rows = (await (
-      await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)
+      await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V(day)}&player=eq.${enc(player)}`)
     ).json()) as (Row & { inputs: string })[];
     return rows[0] ?? null;
   },
@@ -92,10 +124,42 @@ const store: Store = {
   },
   ghost: async (day, rank) => {
     const rows = (await (
-      await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V}&order=ticks.asc,improved_at.asc&offset=${rank - 1}&limit=1`)
+      await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V(day)}&order=ticks.asc,improved_at.asc&offset=${rank - 1}&limit=1`)
     ).json()) as (Row & { inputs: string })[];
     return rows[0] ?? null;
   },
+};
+
+const RESEND_KEY = Deno.env.get("RESEND_API_KEY");
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+const deps: Deps = {
+  linkBase: "https://gligor.xyz",
+  sendLoginEmail: RESEND_KEY
+    ? async (to, link) => {
+        // Now and then, clear out old login links.
+        if (Math.random() < 0.1) rpc("rally_cleanup_tokens", {}).catch(() => {});
+        const html = `<div style="font-family:system-ui,sans-serif;max-width:440px;margin:auto;padding:24px;color:#0d1b2c">
+  <h1 style="font-size:22px;margin:0 0 8px">❄️ Pepe Rally</h1>
+  <p>Tap the button to log in. No password needed.</p>
+  <p style="margin:24px 0"><a href="${esc(link)}" style="background:#f5d37a;color:#1b1604;padding:12px 20px;border-radius:12px;font-weight:700;text-decoration:none">Log in to Pepe Rally</a></p>
+  <p style="font-size:13px;color:#5b6b7d">The link works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.</p>
+</div>`;
+        const r = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { authorization: `Bearer ${RESEND_KEY}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            from: "Pepe Rally <rally@gligor.ai>",
+            to: [to],
+            subject: "Your Pepe Rally login link",
+            html,
+            text: `Log in to Pepe Rally: ${link}\n\nThe link works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.`,
+          }),
+        });
+        if (!r.ok) console.error("resend", r.status, await r.text());
+        return r.ok;
+      }
+    : undefined,
 };
 
 const CORS = {
@@ -108,12 +172,13 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   try {
     const body = req.method === "POST" ? await req.text() : null;
-    const r = await handle(req.method, new URL(req.url), body, store);
+    const r = await handle(req.method, new URL(req.url), body, store, new Date(), deps);
     return new Response(JSON.stringify(r.body), {
       status: r.status,
       headers: {
         ...CORS,
         "content-type": "application/json",
+        // Profiles and boards can be cached briefly; account replies never.
         "cache-control": req.method === "GET" ? "public, max-age=5" : "no-store",
       },
     });

@@ -5,7 +5,7 @@
  * A run only counts after the server replays the submitted key presses on that
  * day's track and sees it reach the finish. The time stored is the replayed one.
  */
-import { RULES_VERSION, decodeInputs, encodeInputs, replay } from "../sim/car";
+import { decodeInputs, encodeInputs, replay, rulesFor } from "../sim/car";
 import { dayKey, makeTrack, Track } from "../sim/track";
 import { parTicks } from "../sim/medals";
 
@@ -16,7 +16,39 @@ export interface Row {
   ticks: number;
 }
 
-export interface Store {
+export interface Account {
+  id: string;
+  email: string;
+  player: string;
+  created_at: string;
+}
+
+/** Email-link accounts. Tokens are only ever stored as SHA-256 hashes. */
+export interface AccountStore {
+  addLoginToken(hash: string, email: string, expires: Date): Promise<void>;
+  loginTokensSince(email: string, since: Date): Promise<number>;
+  /** Mark a login token used; returns its email if it was valid, unused and not expired. */
+  useLoginToken(hash: string): Promise<string | null>;
+  accountByEmail(email: string): Promise<Account | null>;
+  accountByPlayer(player: string): Promise<Account | null>;
+  createAccount(email: string, player: string): Promise<Account>;
+  addSession(hash: string, accountId: string): Promise<void>;
+  accountBySession(hash: string): Promise<Account | null>;
+  dropSession(hash: string): Promise<void>;
+  /** Move one driver id's runs onto another, keeping the faster time per day. */
+  mergePlayer(from: string, to: string): Promise<void>;
+  firstDay(player: string): Promise<string | null>;
+  lastLook(player: string): Promise<{ name: string; color: string } | null>;
+}
+
+export interface Deps {
+  /** Sends the login email; resolves false if it couldn't be sent. Missing = email login is off. */
+  sendLoginEmail?: (to: string, link: string) => Promise<boolean>;
+  /** Where login links point. */
+  linkBase?: string;
+}
+
+export interface Store extends AccountStore {
   top(day: string, limit: number): Promise<Row[]>;
   count(day: string): Promise<number>;
   /** How many players beat this time. */
@@ -61,6 +93,68 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 const PLAYER_RE = /^[a-z0-9]{8,40}$/;
 const MAX_BODY = 120_000;
+const EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+const TOKEN_RE = /^[0-9a-f]{48}$/;
+const SESSION_RE = /^[0-9a-f]{64}$/;
+const LOGIN_TTL_MIN = 30;
+const LOGINS_PER_15_MIN = 3;
+
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+export const randomHex = (bytes: number) => hex(crypto.getRandomValues(new Uint8Array(bytes)));
+export async function sha256(s: string) {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
+}
+
+async function accountInfo(store: Store, a: Account) {
+  const [firstDay, look] = await Promise.all([store.firstDay(a.player), store.lastLook(a.player)]);
+  return { email: a.email, player: a.player, since: a.created_at.slice(0, 10), firstDay, name: look?.name ?? null, color: look?.color ?? null };
+}
+
+async function handleAccount(action: string, b: Record<string, unknown>, store: Store, now: Date, deps: Deps): Promise<Reply> {
+  const str = (k: string) => (typeof b[k] === "string" ? (b[k] as string) : "");
+  if (action === "login") {
+    const email = str("email").trim().toLowerCase();
+    if (email.length > 254 || !EMAIL_RE.test(email)) return { status: 400, body: { error: "That doesn't look like an email address." } };
+    if (!deps.sendLoginEmail) return { status: 503, body: { error: "Email login isn't switched on yet — try again later." } };
+    if ((await store.loginTokensSince(email, new Date(now.getTime() - 15 * 60_000))) >= LOGINS_PER_15_MIN)
+      return { status: 429, body: { error: "We just sent you a few links — check your inbox (and spam), or try again in 15 minutes." } };
+    const token = randomHex(24);
+    await store.addLoginToken(await sha256(token), email, new Date(now.getTime() + LOGIN_TTL_MIN * 60_000));
+    const link = `${deps.linkBase ?? "https://gligor.xyz"}/#/rally?login=${token}`;
+    if (!(await deps.sendLoginEmail(email, link))) return { status: 502, body: { error: "Couldn't send the email — try again in a moment." } };
+    return { status: 200, body: { ok: true } };
+  }
+  if (action === "verify") {
+    const token = str("token");
+    if (!TOKEN_RE.test(token)) return { status: 400, body: { error: "That login link isn't valid." } };
+    const email = await store.useLoginToken(await sha256(token));
+    if (!email) return { status: 400, body: { error: "This login link has expired or was already used — ask for a new one." } };
+    const anon = PLAYER_RE.test(str("player")) ? str("player") : null;
+    const anonFree = anon ? !(await store.accountByPlayer(anon)) : false;
+    let acc = await store.accountByEmail(email);
+    if (!acc) {
+      // A new account keeps this browser's driver id, so today's times come along.
+      acc = await store.createAccount(email, anon && anonFree ? anon : randomHex(10));
+    } else if (anon && anonFree && anon !== acc.player) {
+      // Logging in on another browser: bring its anonymous times over.
+      await store.mergePlayer(anon, acc.player);
+    }
+    const session = randomHex(32);
+    await store.addSession(await sha256(session), acc.id);
+    return { status: 200, body: { ok: true, session, account: await accountInfo(store, acc) } };
+  }
+  const session = str("session");
+  if (action === "me") {
+    const acc = SESSION_RE.test(session) ? await store.accountBySession(await sha256(session)) : null;
+    if (!acc) return { status: 401, body: { error: "You're logged out." } };
+    return { status: 200, body: { ok: true, account: await accountInfo(store, acc) } };
+  }
+  if (action === "logout") {
+    if (SESSION_RE.test(session)) await store.dropSession(await sha256(session));
+    return { status: 200, body: { ok: true } };
+  }
+  return { status: 400, body: { error: "unknown action" } };
+}
 
 /** Days that still accept runs: today and yesterday (a run started before midnight). */
 export function openDays(now: Date): string[] {
@@ -92,7 +186,7 @@ function trackFor(day: string) {
 
 const rank = (rows: Row[]) => rows.map((r, i) => ({ rank: i + 1, ...r }));
 
-export async function handle(method: string, url: URL, rawBody: string | null, store: Store, now = new Date()): Promise<Reply> {
+export async function handle(method: string, url: URL, rawBody: string | null, store: Store, now = new Date(), deps: Deps = {}): Promise<Reply> {
   if (method === "GET") {
     const day = url.searchParams.get("day") || dayKey(now);
     if (!DAY_RE.test(day)) return { status: 400, body: { error: "bad day" } };
@@ -109,10 +203,13 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
       const today = dayKey(now);
       const done = days.filter((d) => d.day < today);
       const count = (r: number) => done.filter((d) => d.rank === r).length;
+      const [firstDay, acc] = await Promise.all([store.firstDay(prof), store.accountByPlayer(prof)]);
       return {
         status: 200,
         body: {
           player: prof,
+          firstDay,
+          member: !!acc,
           name: days[0]?.name ?? null,
           color: days[0]?.color ?? null,
           podium: { firsts: count(1), seconds: count(2), thirds: count(3) },
@@ -148,16 +245,23 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
   } catch {
     return { status: 400, body: { error: "bad json" } };
   }
-  // A page loaded before a game update drives with the old rules: its run can't be checked.
-  if ((typeof b.v === "number" ? b.v : 1) !== RULES_VERSION)
-    return { status: 409, body: { error: "The game was just updated — refresh the page to race the new track." } };
+  if (typeof b.action === "string") return handleAccount(b.action, b, store, now, deps);
   const day = typeof b.day === "string" ? b.day : "";
   if (!openDays(now).includes(day)) return { status: 400, body: { error: "That track is closed — a new one is up today." } };
+  // A page loaded before a game update drives with the old rules: its run can't be checked.
+  if ((typeof b.v === "number" ? b.v : 1) !== rulesFor(day))
+    return { status: 409, body: { error: "The game was just updated — refresh the page to race the new track." } };
   const name = cleanName(b.name);
   if (!name) return { status: 400, body: { error: "Pick a name first." } };
   const color = typeof b.color === "string" && COLOR_RE.test(b.color) ? b.color.toLowerCase() : "#3fae5a";
   const player = typeof b.player === "string" && PLAYER_RE.test(b.player) ? b.player : null;
   if (!player) return { status: 400, body: { error: "bad player id" } };
+  // A driver with an account can only race from a browser that's logged in to it.
+  const owner = await store.accountByPlayer(player);
+  if (owner) {
+    const sess = typeof b.session === "string" && SESSION_RE.test(b.session) ? await store.accountBySession(await sha256(b.session)) : null;
+    if (!sess || sess.id !== owner.id) return { status: 403, body: { error: "This driver has an account — log in to save times as them." } };
+  }
   const packed = typeof b.inputs === "string" ? b.inputs : "";
   const inputs = decodeInputs(packed);
   if (!inputs) return { status: 400, body: { error: "bad inputs" } };
@@ -180,8 +284,12 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
 }
 
 /** An in-memory store, for tests and local development. */
-export function memoryStore(): Store & { rows: Map<string, Row & { inputs: string; par?: number }> } {
+export function memoryStore(clock: () => Date = () => new Date()): Store & { rows: Map<string, Row & { inputs: string; par?: number }>; sent: { to: string; link: string }[] } {
   const rows = new Map<string, Row & { inputs: string; par?: number }>();
+  const tokens = new Map<string, { email: string; at: Date; expires: Date; used: boolean }>();
+  const accounts: Account[] = [];
+  const sessions = new Map<string, string>();
+  const ofPlayer = (player: string) => [...rows.entries()].filter(([, v]) => v.player === player);
   const ofDay = (day: string) =>
     [...rows.entries()]
       .filter(([k]) => k.startsWith(day + "|"))
@@ -189,6 +297,48 @@ export function memoryStore(): Store & { rows: Map<string, Row & { inputs: strin
       .sort((a, b) => a.ticks - b.ticks);
   return {
     rows,
+    sent: [],
+    addLoginToken: async (hash, email, expires) => {
+      tokens.set(hash, { email, at: clock(), expires, used: false });
+    },
+    loginTokensSince: async (email, since) => [...tokens.values()].filter((t) => t.email === email && t.at >= since).length,
+    useLoginToken: async (hash) => {
+      const t = tokens.get(hash);
+      if (!t || t.used || t.expires < clock()) return null;
+      t.used = true;
+      return t.email;
+    },
+    accountByEmail: async (email) => accounts.find((a) => a.email === email) ?? null,
+    accountByPlayer: async (player) => accounts.find((a) => a.player === player) ?? null,
+    createAccount: async (email, player) => {
+      const a = { id: String(accounts.length + 1), email, player, created_at: new Date().toISOString() };
+      accounts.push(a);
+      return a;
+    },
+    addSession: async (hash, id) => {
+      sessions.set(hash, id);
+    },
+    accountBySession: async (hash) => accounts.find((a) => a.id === sessions.get(hash)) ?? null,
+    dropSession: async (hash) => {
+      sessions.delete(hash);
+    },
+    mergePlayer: async (from, to) => {
+      for (const [k, v] of ofPlayer(from)) {
+        const day = k.split("|")[0];
+        const kk = `${day}|${to}`;
+        const old = rows.get(kk);
+        if (!old || v.ticks < old.ticks) rows.set(kk, { ...v, player: to });
+        rows.delete(k);
+      }
+    },
+    firstDay: async (player) =>
+      ofPlayer(player)
+        .map(([k]) => k.split("|")[0])
+        .sort()[0] ?? null,
+    lastLook: async (player) => {
+      const r = ofPlayer(player).pop();
+      return r ? { name: r[1].name, color: r[1].color } : null;
+    },
     top: async (day, limit) => ofDay(day).slice(0, limit).map(({ inputs: _i, ...r }) => r),
     count: async (day) => ofDay(day).length,
     faster: async (day, ticks) => ofDay(day).filter((r) => r.ticks < ticks).length,

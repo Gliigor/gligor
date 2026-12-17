@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeTrack } from "./track";
-import { HZ, decodeInputs, encodeInputs, newCar, replay, speedOf, step } from "./car";
+import { HZ, decodeInputs, encodeInputs, formatTime, newCar, replay, speedOf, step } from "./car";
+import { rulesFor } from "./track";
 import { botKeys } from "./bot";
 import { medalFor, medalTimes, parTicks } from "./medals";
 import { dcos, dsin } from "./dmath";
@@ -124,6 +125,52 @@ describe("driving", () => {
     }
     expect(speedOf(c)).toBeLessThan(0.01);
     expect(minV).toBeGreaterThan(-0.01);
+  });
+});
+
+describe("rules from 18 December", () => {
+  it("today keeps the old rules, tomorrow gets the new ones", () => {
+    expect(rulesFor("2026-12-17")).toBe(4);
+    expect(rulesFor("2026-12-18")).toBe(5);
+    expect(makeTrack("2026-12-18").rules).toBe(5);
+  });
+
+  const speedLost = (day: string, keys: number) => {
+    const t = makeTrack(day);
+    const c = newCar(t);
+    c.vx = 30 * dcos(c.heading);
+    c.vz = 30 * dsin(c.heading);
+    // Speed lost in a quarter second (short enough to stay clear of the barriers).
+    for (let i = 0; i < 15; i++) step(t, c, keys);
+    return 30 - speedOf(c);
+  };
+
+  it("brakes bite harder in a straight line, softer while steering", () => {
+    // Straight-line braking got stronger, braking while steering got softer.
+    expect(speedLost("2026-12-18", 2)).toBeGreaterThan(speedLost("2026-12-17", 2));
+    expect(speedLost("2026-12-18", 2 | 4)).toBeLessThan(speedLost("2026-12-17", 2 | 4));
+  });
+
+  it("walls are a bit sticky: you pull away slower after a hit", () => {
+    const after = (day: string) => {
+      const t = makeTrack(day);
+      const c = newCar(t);
+      c.heading += 0.4;
+      c.vx = 40 * dcos(c.heading);
+      c.vz = 40 * dsin(c.heading);
+      for (let i = 0; i < 120 && !c.wall; i++) step(t, c, 1);
+      const v0 = speedOf(c);
+      for (let i = 0; i < HZ / 2; i++) step(t, c, 1);
+      return speedOf(c) - v0;
+    };
+    expect(after("2026-12-18")).toBeLessThan(after("2026-12-17"));
+  });
+});
+
+describe("times", () => {
+  it("show four decimals", () => {
+    expect(formatTime(HZ * 41.45)).toBe("0:41.4500");
+    expect(formatTime(HZ * 65 + 1)).toBe("1:05.0167");
   });
 });
 

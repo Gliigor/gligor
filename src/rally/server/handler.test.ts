@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cleanName, handle, memoryStore, openDays } from "./handler";
-import { HZ, RULES_VERSION, encodeInputs, newCar, step } from "../sim/car";
+import { cleanName, handle, memoryStore, memoryStore as memStore, openDays } from "./handler";
+import { HZ, encodeInputs, newCar, rulesFor, step } from "../sim/car";
 import { makeTrack } from "../sim/track";
 import { botKeys } from "../sim/bot";
 
@@ -19,7 +19,7 @@ const botRun = (skill: number) => {
   return { ticks: c.finished!, packed: encodeInputs(keys) };
 };
 
-const post = (store: ReturnType<typeof memoryStore>, body: object, v: number = RULES_VERSION) =>
+const post = (store: ReturnType<typeof memoryStore>, body: object, v: number = rulesFor(DAY)) =>
   handle("POST", new URL("http://x/api/rally"), JSON.stringify({ v, ...body }), store, NOW);
 const get = (store: ReturnType<typeof memoryStore>, q: string) => handle("GET", new URL("http://x/api/rally?" + q), null, store, NOW);
 
@@ -54,7 +54,7 @@ describe("leaderboard server", () => {
     expect((await post(store, { ...base, inputs: "nope" })).status).toBe(400);
     expect((await post(store, { ...base, name: "  ", inputs: botRun(1).packed })).status).toBe(400);
     // A page from before a game update gets a "refresh" message instead of a wrong check.
-    expect((await post(store, { ...base, inputs: botRun(1).packed }, RULES_VERSION - 1)).status).toBe(409);
+    expect((await post(store, { ...base, inputs: botRun(1).packed }, rulesFor(DAY) - 1)).status).toBe(409);
     expect(store.rows.size).toBe(0);
   });
 
@@ -82,7 +82,7 @@ describe("leaderboard server", () => {
       }
       return encodeInputs(keys);
     };
-    const postAt = (body: object, now: Date) => handle("POST", new URL("http://x/api/rally"), JSON.stringify({ v: RULES_VERSION, ...body }), store, now);
+    const postAt = (body: object, now: Date) => handle("POST", new URL("http://x/api/rally"), JSON.stringify({ v: rulesFor((body as { day: string }).day), ...body }), store, now);
     await postAt({ day: yesterday, name: "A", color: "#ff0000", player: "aaaaaaaaaaaa", inputs: run15(1) }, NOW2);
     await postAt({ day: yesterday, name: "B", color: "#00ff00", player: "bbbbbbbbbbbb", inputs: run15(0.8) }, NOW2);
     await post(store, { day: DAY, name: "B", color: "#00ff00", player: "bbbbbbbbbbbb", inputs: slow.packed });
@@ -110,5 +110,76 @@ describe("leaderboard server", () => {
       ["A", 1, 0],
       ["B", 0, 1],
     ]);
+  });
+});
+
+describe("accounts (email login link)", () => {
+  const memoryStore = () => memStore(() => NOW);
+  const mailer = () => {
+    const sent: { to: string; link: string }[] = [];
+    return { sent, deps: { sendLoginEmail: async (to: string, link: string) => (sent.push({ to, link }), true), linkBase: "https://gligor.xyz" } };
+  };
+  const call = (store: ReturnType<typeof memoryStore>, body: object, deps = {}) =>
+    handle("POST", new URL("http://x/api/rally"), JSON.stringify(body), store, NOW, deps);
+  const tokenOf = (link: string) => new URL(link.replace("#/rally?", "?")).searchParams.get("login")!;
+
+  it("logs in with a one-time link, keeps the driver and protects it", async () => {
+    const store = memoryStore();
+    const m = mailer();
+    const run = botRun(1);
+    // Race anonymously first.
+    await post(store, { day: DAY, name: "Gligor", color: "#ff0000", player: "aaaaaaaaaaaa", inputs: run.packed });
+
+    expect((await call(store, { action: "login", email: "nope" }, m.deps)).status).toBe(400);
+    expect((await call(store, { action: "login", email: "Me@Example.com" })).status).toBe(503);
+    expect((await call(store, { action: "login", email: "Me@Example.com" }, m.deps)).status).toBe(200);
+    expect(m.sent[0].to).toBe("me@example.com");
+    expect(m.sent[0].link).toMatch(/^https:\/\/gligor\.xyz\/#\/rally\?login=[0-9a-f]{48}$/);
+
+    const token = tokenOf(m.sent[0].link);
+    const v = await call(store, { action: "verify", token, player: "aaaaaaaaaaaa" });
+    expect(v.status).toBe(200);
+    const { session, account } = v.body as { session: string; account: { player: string; firstDay: string; email: string } };
+    expect(account).toMatchObject({ player: "aaaaaaaaaaaa", firstDay: DAY, email: "me@example.com" });
+    // The link only works once.
+    expect((await call(store, { action: "verify", token, player: "aaaaaaaaaaaa" })).status).toBe(400);
+
+    // Nobody else can save times as this driver now...
+    expect((await post(store, { day: DAY, name: "Imposter", color: "#000000", player: "aaaaaaaaaaaa", inputs: run.packed })).status).toBe(403);
+    // ...but the owner can.
+    expect((await post(store, { day: DAY, name: "Gligor", color: "#ff0000", player: "aaaaaaaaaaaa", inputs: run.packed, session })).status).toBe(200);
+
+    expect((await call(store, { action: "me", session })).body).toMatchObject({ account: { player: "aaaaaaaaaaaa" } });
+    const prof = (await get(store, "profile=aaaaaaaaaaaa")).body as { member: boolean; firstDay: string };
+    expect(prof).toMatchObject({ member: true, firstDay: DAY });
+
+    await call(store, { action: "logout", session });
+    expect((await call(store, { action: "me", session })).status).toBe(401);
+  });
+
+  it("logging in on a second device brings that device's times along", async () => {
+    const store = memoryStore();
+    const m = mailer();
+    const fast = botRun(1);
+    const slow = botRun(0.8);
+    await post(store, { day: DAY, name: "Gligor", color: "#ff0000", player: "aaaaaaaaaaaa", inputs: slow.packed });
+    await call(store, { action: "login", email: "me@example.com" }, m.deps);
+    await call(store, { action: "verify", token: tokenOf(m.sent[0].link), player: "aaaaaaaaaaaa" });
+    // Phone: raced anonymously, faster.
+    await post(store, { day: DAY, name: "Gligor", color: "#ff0000", player: "dddddddddddd", inputs: fast.packed });
+    await call(store, { action: "login", email: "me@example.com" }, m.deps);
+    const v = await call(store, { action: "verify", token: tokenOf(m.sent[1].link), player: "dddddddddddd" });
+    expect((v.body as { account: { player: string } }).account.player).toBe("aaaaaaaaaaaa");
+    const board = (await get(store, `day=${DAY}`)).body as { total: number; entries: { ticks: number }[] };
+    expect(board.total).toBe(1);
+    expect(board.entries[0].ticks).toBe(fast.ticks);
+  });
+
+  it("limits how many links one address can ask for", async () => {
+    const store = memoryStore();
+    const m = mailer();
+    for (let i = 0; i < 3; i++) expect((await call(store, { action: "login", email: "me@example.com" }, m.deps)).status).toBe(200);
+    expect((await call(store, { action: "login", email: "me@example.com" }, m.deps)).status).toBe(429);
+    expect(m.sent.length).toBe(3);
   });
 });

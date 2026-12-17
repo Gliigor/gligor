@@ -19,10 +19,11 @@ export const KEY_LEFT = 4;
 export const KEY_RIGHT = 8;
 
 /**
- * Bump this whenever the physics or the track generator change: runs made under
- * other rules can't be replayed, so each version gets its own leaderboard.
+ * The rules version a day's runs are made under. Bump (via rulesFor in track.ts)
+ * whenever the physics or the track generator change: runs made under other
+ * rules can't be replayed, so each version gets its own leaderboard.
  */
-export const RULES_VERSION = 4;
+export { rulesFor } from "./track";
 
 const G = 24;
 /** Most the tyres can push at low speed (m/s²). */
@@ -33,6 +34,12 @@ const POWER = 200;
 const AIR = 0.001;
 const ROLL = 0.4;
 const BRAKE = 25;
+/** Rules 5: full braking in a straight line, less while steering (you can't do both at once). */
+const BRAKE_STRAIGHT = 30;
+const BRAKE_TURNING = 18;
+/** Rules 5: after touching a barrier the car pulls away more slowly for a moment. */
+const STICK_TICKS = 30;
+const STICK_POWER = 0.45;
 const REVERSE = 12;
 const REV_MAX = 14;
 const STEER = 2.7;
@@ -68,6 +75,8 @@ export interface Car {
   bump: number;
   /** True while the car touches a barrier. */
   wall: boolean;
+  /** Steps left of reduced pull after touching a barrier (rules 5). */
+  stick: number;
   /** Set for one step on landing, with the landing speed. */
   landed: number;
   steer: number;
@@ -92,6 +101,7 @@ export function newCar(t: Track): Car {
     finished: null,
     bump: 0,
     wall: false,
+    stick: 0,
     landed: 0,
     steer: 0,
   };
@@ -136,6 +146,7 @@ export const groundAt = (y: number, bank: number, lat: number) => y - bank * lat
 export function step(t: Track, c: Car, keys: number): void {
   c.bump = 0;
   c.wall = false;
+  if (c.stick > 0) c.stick--;
   c.landed = 0;
   // After the line: hands off, and the car coasts to a stop (never reverses).
   const done = c.finished !== null;
@@ -154,8 +165,11 @@ export function step(t: Track, c: Car, keys: number): void {
 
   if (c.ground) {
     let a = 0;
-    if (up && !down) a = vf < -0.5 ? BRAKE : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION);
-    else if (down && !up) a = vf > 0.5 ? -BRAKE : -REVERSE * (1 + vf / REV_MAX);
+    const v5 = t.rules >= 5;
+    const steerAbs = c.steer < 0 ? -c.steer : c.steer;
+    const brake = v5 ? BRAKE_STRAIGHT - (BRAKE_STRAIGHT - BRAKE_TURNING) * steerAbs : BRAKE;
+    if (up && !down) a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1);
+    else if (down && !up) a = vf > 0.5 ? -brake : -REVERSE * (1 + vf / REV_MAX);
     // Rolling resistance and air drag.
     a -= AIR * vf * (vf < 0 ? -vf : vf) + (vf > 0.2 ? ROLL : vf < -0.2 ? -ROLL : vf * 2);
     // Hills: uphill slows you, downhill speeds you up.
@@ -211,6 +225,7 @@ export function step(t: Track, c: Car, keys: number): void {
     c.vx *= SCRAPE_KEEP;
     c.vz *= SCRAPE_KEEP;
     c.wall = true;
+    if (t.rules >= 5) c.stick = STICK_TICKS;
     const diff = wrap(at.heading - c.heading);
     if (diff < 1.4 && diff > -1.4) c.heading += diff * 0.02;
     at = locate(t, c.x, c.z, at.i);
@@ -306,10 +321,13 @@ export function decodeInputs(s: string, limit = MAX_TICKS): Uint8Array | null {
   return out;
 }
 
+/** m:ss.ffff — four decimals (ten-thousandths of a second). */
 export const formatTime = (ticks: number) => {
-  const ms = Math.round((ticks * 1000) / HZ);
-  const m = Math.floor(ms / 60000);
-  const s = Math.floor((ms % 60000) / 1000);
-  const r = ms % 1000;
-  return `${m}:${String(s).padStart(2, "0")}.${String(r).padStart(3, "0")}`;
+  const tt = Math.round((ticks * 10000) / HZ);
+  const m = Math.floor(tt / 600000);
+  const s = Math.floor((tt % 600000) / 10000);
+  const r = tt % 10000;
+  return `${m}:${String(s).padStart(2, "0")}.${String(r).padStart(4, "0")}`;
 };
+/** A gap in seconds with four decimals, e.g. "0.4167". */
+export const formatGap = (ticks: number) => (Math.abs(ticks) / HZ).toFixed(4);

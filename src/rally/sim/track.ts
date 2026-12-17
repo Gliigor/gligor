@@ -9,6 +9,23 @@
 import { clamp, dcos, dsin, hashSeed, rng } from "./dmath";
 
 export const DS = 2;
+
+/**
+ * Rules (physics) version per day. Runs are replayed with the rules of their
+ * day, so a change only starts with the next day's track and never upsets a
+ * leaderboard that's already running. Each version gets its own leaderboard.
+ *
+ *  4 — until 17 Dec 2026
+ *  5 — from 18 Dec 2026: brakes bite harder in a straight line than mid-turn,
+ *      and barriers are stickier (slower to pull away after a hit).
+ */
+export const LATEST_RULES = 5;
+const RULES_FROM: [string, number][] = [["2026-12-18", 5]];
+export function rulesFor(day: string): number {
+  let v = 4;
+  for (const [from, ver] of RULES_FROM) if (day >= from) v = ver;
+  return v;
+}
 export const WIDTH = 13;
 const MAX_HEADING = 1.45;
 const TARGET_LENGTH = 1480;
@@ -26,6 +43,8 @@ export interface Turn {
 
 export interface Track {
   day: string;
+  /** Rules version for this day (see rulesFor). */
+  rules: number;
   n: number;
   x: Float64Array;
   z: Float64Array;
@@ -213,6 +232,7 @@ export function makeTrack(day: string): Track {
 
   return {
     day,
+    rules: rulesFor(day),
     n,
     x: Float64Array.from(xs),
     z: Float64Array.from(zs),
