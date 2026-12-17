@@ -22,12 +22,17 @@ export const KEY_RIGHT = 8;
  * Bump this whenever the physics or the track generator change: runs made under
  * other rules can't be replayed, so each version gets its own leaderboard.
  */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 const G = 24;
-const ENGINE = 21;
-const VMAX = 56;
-const BRAKE = 34;
+/** Most the tyres can push at low speed (m/s²). */
+const TRACTION = 16;
+/** Engine power per kg: pull fades as speed rises, so top speed takes a long straight. */
+const POWER = 200;
+/** Air drag: sets the top speed (about 200 km/h). */
+const AIR = 0.001;
+const ROLL = 0.4;
+const BRAKE = 25;
 const REVERSE = 12;
 const REV_MAX = 14;
 const STEER = 2.7;
@@ -147,10 +152,10 @@ export function step(t: Track, c: Car, keys: number): void {
 
   if (c.ground) {
     let a = 0;
-    if (up && !down) a = vf < -0.5 ? BRAKE : ENGINE * (1 - vf / VMAX);
+    if (up && !down) a = vf < -0.5 ? BRAKE : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION);
     else if (down && !up) a = vf > 0.5 ? -BRAKE : -REVERSE * (1 + vf / REV_MAX);
     // Rolling resistance and air drag.
-    a -= vf * 0.05 + (vf > 0.2 ? 0.8 : vf < -0.2 ? -0.8 : vf * 4);
+    a -= AIR * vf * (vf < 0 ? -vf : vf) + (vf > 0.2 ? ROLL : vf < -0.2 ? -ROLL : vf * 2);
     // Hills: uphill slows you, downhill speeds you up.
     a -= G * here.grade * 0.85;
     vf += a * DT;
