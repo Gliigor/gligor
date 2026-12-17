@@ -7,6 +7,7 @@
  */
 import { RULES_VERSION, decodeInputs, encodeInputs, replay } from "../sim/car";
 import { dayKey, makeTrack, Track } from "../sim/track";
+import { parTicks } from "../sim/medals";
 
 export interface Row {
   player: string;
@@ -22,8 +23,33 @@ export interface Store {
   faster(day: string, ticks: number): Promise<number>;
   get(day: string, player: string): Promise<Row | null>;
   /** Save a run, keeping the player's faster time if they already have one. */
-  save(day: string, row: Row, inputs: string): Promise<void>;
+  save(day: string, row: Row, inputs: string, par: number): Promise<void>;
   ghost(day: string, rank: number): Promise<(Row & { inputs: string }) | null>;
+  ghostOf(day: string, player: string): Promise<(Row & { inputs: string }) | null>;
+  /** A driver's results per day, newest first (each day's final standings). */
+  profile(player: string): Promise<ProfileDay[]>;
+  /** Podium counts over the days before `before`. */
+  hall(before: string): Promise<HallRow[]>;
+}
+
+export interface ProfileDay {
+  day: string;
+  ticks: number;
+  par: number | null;
+  rank: number;
+  total: number;
+  name: string;
+  color: string;
+}
+
+export interface HallRow {
+  player: string;
+  name: string;
+  color: string;
+  firsts: number;
+  seconds: number;
+  thirds: number;
+  days: number;
 }
 
 export interface Reply {
@@ -70,6 +96,34 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
   if (method === "GET") {
     const day = url.searchParams.get("day") || dayKey(now);
     if (!DAY_RE.test(day)) return { status: 400, body: { error: "bad day" } };
+    const of = url.searchParams.get("ghost_player");
+    if (of) {
+      if (!PLAYER_RE.test(of)) return { status: 400, body: { error: "bad player id" } };
+      const g = await store.ghostOf(day, of);
+      return { status: 200, body: g ? { name: g.name, color: g.color, ticks: g.ticks, inputs: g.inputs } : null };
+    }
+    const prof = url.searchParams.get("profile");
+    if (prof) {
+      if (!PLAYER_RE.test(prof)) return { status: 400, body: { error: "bad player id" } };
+      const days = await store.profile(prof);
+      const today = dayKey(now);
+      const done = days.filter((d) => d.day < today);
+      const count = (r: number) => done.filter((d) => d.rank === r).length;
+      return {
+        status: 200,
+        body: {
+          player: prof,
+          name: days[0]?.name ?? null,
+          color: days[0]?.color ?? null,
+          podium: { firsts: count(1), seconds: count(2), thirds: count(3) },
+          days,
+        },
+      };
+    }
+    if (url.searchParams.has("hall")) {
+      const today = dayKey(now);
+      return { status: 200, body: { before: today, rows: await store.hall(today) } };
+    }
     const ghost = url.searchParams.get("ghost");
     if (ghost) {
       const r = Math.max(1, Math.min(100, parseInt(ghost, 10) || 1));
@@ -108,7 +162,8 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
   const inputs = decodeInputs(packed);
   if (!inputs) return { status: 400, body: { error: "bad inputs" } };
 
-  const result = replay(trackFor(day), inputs);
+  const track = trackFor(day);
+  const result = replay(track, inputs);
   if (result.finished === null) return { status: 422, body: { error: "That run doesn't reach the finish when replayed." } };
   const ticks = result.finished;
   // Store only the presses up to the finish line.
@@ -117,7 +172,7 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
   const before = await store.get(day, player);
   const improved = !before || ticks < before.ticks;
   if (improved || before?.name !== name || before?.color !== color) {
-    await store.save(day, { player, name, color, ticks: improved ? ticks : before!.ticks }, trimmed);
+    await store.save(day, { player, name, color, ticks: improved ? ticks : before!.ticks }, trimmed, parTicks(track));
   }
   const best = improved ? ticks : before!.ticks;
   const r = (await store.faster(day, best)) + 1;
@@ -125,8 +180,8 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
 }
 
 /** An in-memory store, for tests and local development. */
-export function memoryStore(): Store & { rows: Map<string, Row & { inputs: string }> } {
-  const rows = new Map<string, Row & { inputs: string }>();
+export function memoryStore(): Store & { rows: Map<string, Row & { inputs: string; par?: number }> } {
+  const rows = new Map<string, Row & { inputs: string; par?: number }>();
   const ofDay = (day: string) =>
     [...rows.entries()]
       .filter(([k]) => k.startsWith(day + "|"))
@@ -143,12 +198,42 @@ export function memoryStore(): Store & { rows: Map<string, Row & { inputs: strin
       const { inputs: _i, ...row } = r;
       return row;
     },
-    save: async (day, row, inputs) => {
+    save: async (day, row, inputs, par) => {
       const k = `${day}|${row.player}`;
       const old = rows.get(k);
-      if (old && old.ticks <= row.ticks) rows.set(k, { ...old, name: row.name, color: row.color });
-      else rows.set(k, { ...row, inputs });
+      if (old && old.ticks <= row.ticks) rows.set(k, { ...old, name: row.name, color: row.color, par });
+      else rows.set(k, { ...row, inputs, par });
     },
     ghost: async (day, r) => ofDay(day)[r - 1] ?? null,
+    ghostOf: async (day, player) => rows.get(`${day}|${player}`) ?? null,
+    profile: async (player) => {
+      const out: ProfileDay[] = [];
+      for (const [k, v] of rows) {
+        if (v.player !== player) continue;
+        const day = k.split("|")[0];
+        const all = ofDay(day);
+        out.push({ day, ticks: v.ticks, par: v.par ?? null, rank: all.indexOf(v) + 1, total: all.length, name: v.name, color: v.color });
+      }
+      return out.sort((a, b) => (a.day < b.day ? 1 : -1));
+    },
+    hall: async (before) => {
+      const by = new Map<string, HallRow>();
+      const days = new Set([...rows.keys()].map((k) => k.split("|")[0]).filter((d) => d < before));
+      for (const day of [...days].sort()) {
+        ofDay(day).forEach((r, i) => {
+          const h = by.get(r.player) ?? { player: r.player, name: r.name, color: r.color, firsts: 0, seconds: 0, thirds: 0, days: 0 };
+          h.name = r.name;
+          h.color = r.color;
+          h.days++;
+          if (i === 0) h.firsts++;
+          if (i === 1) h.seconds++;
+          if (i === 2) h.thirds++;
+          by.set(r.player, h);
+        });
+      }
+      return [...by.values()]
+        .filter((h) => h.firsts + h.seconds + h.thirds > 0)
+        .sort((a, b) => b.firsts - a.firsts || b.seconds - a.seconds || b.thirds - a.thirds || b.days - a.days);
+    },
   };
 }

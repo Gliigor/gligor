@@ -74,7 +74,8 @@ function projectUVs(g: THREE.BufferGeometry) {
       const xr = (x + L / 2) / L;
       let u: number;
       let v: number;
-      if (side && n.z > 0) {
+      // n points into the body here (the cross product is taken b→c × a→b), so n.z < 0 is the +z side.
+      if (side && n.z < 0) {
         u = xr / 3;
         v = (y - minY) / (maxY - minY);
       } else if (side) {

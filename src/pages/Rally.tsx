@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Brush, Flag, Ghost, Paintbrush, Play, RotateCcw, Trophy, Undo2, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Brush, Flag, Ghost, Paintbrush, Play, RotateCcw, Trophy, Undo2, User, Volume2, VolumeX, X } from "lucide-react";
 import { dayKey, makeTrack, Track } from "@/rally/sim/track";
-import { HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, decodeInputs, encodeInputs, formatTime, RULES_VERSION } from "@/rally/sim/car";
+import { HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, decodeInputs, encodeInputs, formatTime, replay, RULES_VERSION } from "@/rally/sim/car";
+import { MEDALS, Medal, medalFor, medalInfo, medalTimes, parTicks } from "@/rally/sim/medals";
 import { PaintJob, PATTERNS, Pattern, SWATCHES } from "@/rally/paint";
 import { Garage } from "@/rally/garage";
 import { GhostRun, Hud, RallyRace } from "@/rally/race";
-import { Board, fetchBoard, fetchGhost, playerId, submitRun } from "@/rally/api";
+import { Board, BoardEntry, fetchBoard, fetchGhost, fetchHall, fetchProfile, HallRow, playerId, Profile, submitRun } from "@/rally/api";
 import { loadName, saveName } from "@/games/shell";
 
 const btn = "rounded-xl px-4 py-2.5 font-bold transition active:scale-[0.97] disabled:opacity-40";
@@ -47,7 +48,11 @@ const PATTERN_NAME: Record<Pattern, string> = {
 };
 
 const niceDay = (day: string) =>
-  new Date(day + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  new Date(day + "T12:00:00Z").toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
 
 /* ------------------------------------------------------------------ */
 
@@ -71,6 +76,7 @@ const Swatches = ({ value, onPick }: { value: string; onPick: (c: string) => voi
 
 /** A saved run being watched back. */
 interface Watch {
+  player: string;
   rank: number;
   name: string;
   color: string;
@@ -78,64 +84,116 @@ interface Watch {
   inputs: Uint8Array;
 }
 
-const WatchBtn = ({ rank, onWatch }: { rank: number; onWatch?: (rank: number) => void }) =>
-  onWatch && rank <= 100 ? (
+type WhoRef = { player: string; rank: number };
+
+const WatchBtn = ({ who, onWatch }: { who: WhoRef; onWatch?: (w: WhoRef) => void }) =>
+  onWatch ? (
     <button
       className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] font-bold text-[#cfe0f4] hover:bg-white/25"
       title="Watch this run"
-      onClick={() => onWatch(rank)}
+      onClick={() => onWatch(who)}
     >
       <Play size={11} className="inline" /> Watch
     </button>
   ) : null;
+
+const MedalIcon = ({ medal, size = "text-base" }: { medal: Medal | null; size?: string }) =>
+  medal ? (
+    <span className={size} title={medalInfo(medal).label}>
+      {medalInfo(medal).icon}
+    </span>
+  ) : (
+    <span className={`${size} opacity-0`}>·</span>
+  );
+
+/** 1st, 2nd and 3rd as coloured badges (the medal icons are for medal times). */
+const RankBadge = ({ rank }: { rank: number }) => {
+  const c =
+    rank === 1 ? "bg-[#f5d37a] text-[#1b1604]" : rank === 2 ? "bg-[#d6dde6] text-[#1d1f24]" : rank === 3 ? "bg-[#d9935a] text-[#1b1004]" : "text-[#a9c4e0]";
+  return <span className={`inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-md px-1 text-xs font-black ${c}`}>{rank}</span>;
+};
+
+const MedalTargets = ({ par, ticks }: { par: number; ticks?: number | null }) => {
+  const m = medalTimes(par);
+  const cut: Record<Medal, string> = {
+    elite: `< ${formatTime(m.elite)}`,
+    gold: `< ${formatTime(m.gold)}`,
+    silver: `< ${formatTime(m.silver)}`,
+    bronze: "finish",
+  };
+  const mine = ticks ? medalFor(ticks, par) : null;
+  return (
+    <div className="grid grid-cols-4 gap-1 text-center">
+      {MEDALS.map((x) => (
+        <div
+          key={x.id}
+          className={`rounded-lg border px-1 py-1 ${mine === x.id ? "border-white/70 bg-white/15" : "border-white/10 bg-black/20"}`}
+          title={x.label}
+        >
+          <div className="text-lg leading-none">{x.icon}</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: x.color }}>
+            {x.label}
+          </div>
+          <div className="font-mono text-[11px] text-[#cfe0f4]">{cut[x.id]}</div>
+        </div>
+      ))}
+    </div>
+  );
+};
 
 const Leaderboard = ({
   board,
   me,
   error,
   compact = false,
+  par,
   onWatch,
+  onProfile,
 }: {
   board: Board | null;
   me: string;
   error: string | null;
   compact?: boolean;
-  onWatch?: (rank: number) => void;
+  par: number;
+  onWatch?: (w: WhoRef) => void;
+  onProfile?: (player: string) => void;
 }) => {
   if (error) return <p className="text-sm text-[#ffb4a8]">{error}</p>;
   if (!board) return <p className="text-sm text-[#a9c4e0]">Loading the leaderboard…</p>;
   if (!board.entries.length) return <p className="text-sm text-[#a9c4e0]">No times yet today — be the first!</p>;
   const rows = board.entries.slice(0, compact ? 8 : 50);
   const mine = board.me && !rows.some((r) => r.player === me) ? board.me : null;
+  const row = (e: BoardEntry) => (
+    <li key={e.player} className={`flex items-center gap-2 rounded-lg px-2 py-1 text-sm ${e.player === me ? "bg-[#f5d37a]/20 text-[#fff1c4]" : "bg-white/5"}`}>
+      <RankBadge rank={e.rank} />
+      <span className="h-3 w-3 shrink-0 rounded-full border border-white/30" style={{ background: e.color }} />
+      <button
+        className="min-w-0 flex-1 truncate text-left hover:underline disabled:no-underline"
+        title="See this driver's profile"
+        disabled={!onProfile}
+        onClick={() => onProfile?.(e.player)}
+      >
+        {e.name}
+      </button>
+      <MedalIcon medal={medalFor(e.ticks, par)} />
+      <span className="font-mono tabular-nums">{formatTime(e.ticks)}</span>
+      <WatchBtn who={e} onWatch={onWatch} />
+    </li>
+  );
   return (
     <div>
       <ol className="space-y-1">
-        {rows.map((e) => (
-          <li
-            key={e.player}
-            className={`flex items-center gap-2 rounded-lg px-2 py-1 text-sm ${e.player === me ? "bg-[#f5d37a]/20 text-[#fff1c4]" : "bg-white/5"}`}
-          >
-            <span className="w-6 text-right font-bold text-[#a9c4e0]">{e.rank === 1 ? "🥇" : e.rank === 2 ? "🥈" : e.rank === 3 ? "🥉" : e.rank}</span>
-            <span className="h-3 w-3 shrink-0 rounded-full border border-white/30" style={{ background: e.color }} />
-            <span className="min-w-0 flex-1 truncate">{e.name}</span>
-            <span className="font-mono tabular-nums">{formatTime(e.ticks)}</span>
-            <WatchBtn rank={e.rank} onWatch={onWatch} />
-          </li>
-        ))}
+        {rows.map(row)}
         {mine && (
           <>
             <li className="text-center text-xs text-[#a9c4e0]">⋯</li>
-            <li className="flex items-center gap-2 rounded-lg bg-[#f5d37a]/20 px-2 py-1 text-sm text-[#fff1c4]">
-              <span className="w-6 text-right font-bold">{mine.rank}</span>
-              <span className="h-3 w-3 shrink-0 rounded-full border border-white/30" style={{ background: mine.color }} />
-              <span className="min-w-0 flex-1 truncate">{mine.name}</span>
-              <span className="font-mono tabular-nums">{formatTime(mine.ticks)}</span>
-              <WatchBtn rank={mine.rank} onWatch={onWatch} />
-            </li>
+            {row(mine)}
           </>
         )}
       </ol>
-      <p className="mt-2 text-right text-[11px] text-[#a9c4e0]">{board.total} driver{board.total === 1 ? "" : "s"} today</p>
+      <p className="mt-2 text-right text-[11px] text-[#a9c4e0]">
+        {board.total} driver{board.total === 1 ? "" : "s"} today
+      </p>
     </div>
   );
 };
@@ -182,7 +240,9 @@ const Minimap = ({ track, hud }: { track: Track; hud: Hud | null }) => {
           strokeWidth={0.8}
         />
       ))}
-      {hud?.ghosts.map((g) => <circle key={g.id} cx={geo.px(g.x)} cy={geo.pz(g.z)} r={2} fill={g.color} opacity={0.7} />)}
+      {hud?.ghosts.map((g) => (
+        <circle key={g.id} cx={geo.px(g.x)} cy={geo.pz(g.z)} r={2} fill={g.color} opacity={0.7} />
+      ))}
       {hud && <circle cx={geo.px(hud.x)} cy={geo.pz(hud.z)} r={3.2} fill="#f5d37a" stroke="#1b1604" strokeWidth={1} />}
     </svg>
   );
@@ -224,6 +284,223 @@ const TouchPad = ({ race }: { race: RallyRace | null }) => {
 
 /* ------------------------------------------------------------------ */
 
+const shortDay = (day: string) =>
+  new Date(day + "T12:00:00Z").toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+
+/** A driver's profile: podium days, medals, today's run checkpoint by checkpoint, and their history. */
+const ProfilePanel = ({
+  player,
+  track,
+  par,
+  onClose,
+  onWatch,
+}: {
+  player: string;
+  track: Track;
+  par: number;
+  onClose: () => void;
+  onWatch: (w: WhoRef) => void;
+}) => {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [splits, setSplits] = useState<number[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const isMe = player === playerId();
+  const mySplits = isMe ? null : (loadPb(track.day)?.splits ?? null);
+
+  useEffect(() => {
+    let live = true;
+    fetchProfile(player)
+      .then((p) => live && setProfile(p))
+      .catch(() => live && setError("Couldn't load this profile — try again in a moment."));
+    fetchGhost(track.day, { player })
+      .then((g) => {
+        if (live && g) setSplits(replay(track, g.inputs).splits);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [player, track]);
+
+  const today = profile?.days.find((d) => d.day === track.day) ?? null;
+  const medalCount = (m: Medal) => profile?.days.filter((d) => d.par && medalFor(d.ticks, d.par) === m).length ?? 0;
+  const cpCount = track.checkpoints.length;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3" onClick={onClose}>
+      <div
+        className={`${panel} max-h-[92vh] w-full max-w-lg overflow-y-auto p-5 text-[#eaf4ff]`}
+        style={{ fontFamily: "'Exo 2', sans-serif" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-3">
+          <span className="h-5 w-5 shrink-0 rounded-full border-2 border-white/40" style={{ background: profile?.color ?? "#9aa5b1" }} />
+          <h2 className="min-w-0 flex-1 truncate text-2xl font-black" style={DISPLAY}>
+            {profile?.name ?? "Driver"}
+            {isMe && <span className="ml-2 rounded-md bg-[#f5d37a] px-1.5 py-0.5 align-middle text-xs text-[#1b1604]">YOU</span>}
+          </h2>
+          <button className="rounded-lg bg-white/10 p-1.5 hover:bg-white/25" onClick={onClose} aria-label="Close">
+            <X size={18} />
+          </button>
+        </div>
+        {error && <p className="mt-3 text-sm text-[#ffb4a8]">{error}</p>}
+        {!profile && !error && <p className="mt-3 text-sm text-[#a9c4e0]">Loading…</p>}
+        {profile && (
+          <>
+            <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+              {(
+                [
+                  ["1st", profile.podium.firsts, "bg-[#f5d37a] text-[#1b1604]"],
+                  ["2nd", profile.podium.seconds, "bg-[#d6dde6] text-[#1d1f24]"],
+                  ["3rd", profile.podium.thirds, "bg-[#d9935a] text-[#1b1004]"],
+                ] as const
+              ).map(([label, n, cls]) => (
+                <div key={label} className="rounded-xl bg-black/25 p-2">
+                  <div className={`mx-auto inline-block rounded-md px-2 text-xs font-black ${cls}`}>{label}</div>
+                  <div className="text-2xl font-black" style={DISPLAY}>
+                    {n}
+                  </div>
+                  <div className="text-[11px] text-[#a9c4e0]">day{n === 1 ? "" : "s"}</div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 flex justify-center gap-3 text-sm">
+              {MEDALS.map((m) => (
+                <span key={m.id} title={`${m.label} medals`}>
+                  {m.icon} <b>{medalCount(m.id)}</b>
+                </span>
+              ))}
+              <span className="text-[#a9c4e0]">
+                · {profile.days.length} day
+                {profile.days.length === 1 ? "" : "s"} raced
+              </span>
+            </div>
+
+            <div className="mt-4 rounded-xl bg-black/25 p-3">
+              <div className="flex items-center gap-2">
+                <p className="flex-1 text-xs font-bold uppercase tracking-widest text-[#a9c4e0]">Today's run</p>
+                {today && <WatchBtn who={{ player, rank: today.rank }} onWatch={onWatch} />}
+              </div>
+              {today ? (
+                <>
+                  <div className="mt-1 flex items-baseline gap-3">
+                    <span className="text-3xl font-black tabular-nums text-[#fff1c4]" style={DISPLAY}>
+                      {formatTime(today.ticks)}
+                    </span>
+                    <MedalIcon medal={medalFor(today.ticks, par)} size="text-2xl" />
+                    <span className="text-sm text-[#cfe0f4]">
+                      #{today.rank} of {today.total}
+                    </span>
+                  </div>
+                  {splits && (
+                    <table className="mt-2 w-full text-sm tabular-nums">
+                      <thead>
+                        <tr className="text-left text-[11px] uppercase tracking-wider text-[#a9c4e0]">
+                          <th className="font-semibold">Checkpoint</th>
+                          <th className="text-right font-semibold">Time</th>
+                          <th className="text-right font-semibold">Sector</th>
+                          {mySplits && <th className="text-right font-semibold">vs you</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {splits.slice(0, cpCount).map((t, k) => {
+                          const sector = t - (k ? splits[k - 1] : 0);
+                          const d = mySplits && mySplits[k] !== undefined ? t - mySplits[k] : null;
+                          return (
+                            <tr key={k} className="border-t border-white/10">
+                              <td className="py-0.5">{k === cpCount - 1 ? "🏁 Finish" : `CP ${k + 1}`}</td>
+                              <td className="text-right font-mono">{formatTime(t)}</td>
+                              <td className="text-right font-mono text-[#cfe0f4]">{(sector / HZ).toFixed(2)}s</td>
+                              {mySplits && (
+                                <td className={`text-right font-mono font-bold ${d === null ? "" : d <= 0 ? "text-[#7dff9a]" : "text-[#ffb4a8]"}`}>
+                                  {d === null ? "–" : `${d <= 0 ? "−" : "+"}${(Math.abs(d) / HZ).toFixed(2)}`}
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                  {mySplits && <p className="mt-1 text-[11px] text-[#a9c4e0]">Green: they were faster than your best there. Red: you were faster.</p>}
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-[#a9c4e0]">No run on today's track yet.</p>
+              )}
+            </div>
+
+            {profile.days.length > 0 && (
+              <div className="mt-4">
+                <p className="mb-1 text-xs font-bold uppercase tracking-widest text-[#a9c4e0]">History</p>
+                <ol className="space-y-1">
+                  {profile.days.map((d) => (
+                    <li key={d.day} className="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1 text-sm">
+                      <span className="w-24 shrink-0 text-[#cfe0f4]">{shortDay(d.day)}</span>
+                      <RankBadge rank={d.rank} />
+                      <span className="flex-1 text-xs text-[#a9c4e0]">of {d.total}</span>
+                      <MedalIcon medal={d.par ? medalFor(d.ticks, d.par) : null} />
+                      <span className="font-mono">{formatTime(d.ticks)}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/** All-time: how many days each driver finished 1st, 2nd or 3rd. */
+const HallBoard = ({ me, onProfile }: { me: string; onProfile: (player: string) => void }) => {
+  const [rows, setRows] = useState<HallRow[] | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    fetchHall()
+      .then((h) => setRows(h.rows))
+      .catch(() => setError(true));
+  }, []);
+  if (error) return <p className="text-sm text-[#ffb4a8]">The podium table is offline right now.</p>;
+  if (!rows) return <p className="text-sm text-[#a9c4e0]">Loading…</p>;
+  if (!rows.length) return <p className="text-sm text-[#a9c4e0]">Nobody has finished a day on the podium yet. Days count once they're over (at midnight).</p>;
+  return (
+    <div>
+      <div className="mb-1 flex items-center gap-2 px-2 text-[10px] font-bold uppercase tracking-wider text-[#a9c4e0]">
+        <span className="w-5" />
+        <span className="flex-1">Driver</span>
+        <span className="w-8 text-center">1st</span>
+        <span className="w-8 text-center">2nd</span>
+        <span className="w-8 text-center">3rd</span>
+        <span className="w-10 text-right">Days</span>
+      </div>
+      <ol className="space-y-1">
+        {rows.map((r, i) => (
+          <li
+            key={r.player}
+            className={`flex items-center gap-2 rounded-lg px-2 py-1 text-sm ${r.player === me ? "bg-[#f5d37a]/20 text-[#fff1c4]" : "bg-white/5"}`}
+          >
+            <span className="w-5 text-right text-xs font-bold text-[#a9c4e0]">{i + 1}</span>
+            <span className="h-3 w-3 shrink-0 rounded-full border border-white/30" style={{ background: r.color }} />
+            <button className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => onProfile(r.player)}>
+              {r.name}
+            </button>
+            <span className="w-8 text-center font-black text-[#f5d37a]">{r.firsts}</span>
+            <span className="w-8 text-center font-bold text-[#d6dde6]">{r.seconds}</span>
+            <span className="w-8 text-center font-bold text-[#d9935a]">{r.thirds}</span>
+            <span className="w-10 text-right text-xs text-[#a9c4e0]">{r.days}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-2 text-right text-[11px] text-[#a9c4e0]">Counts finished days · today joins at midnight</p>
+    </div>
+  );
+};
+
 const GarageScreen = ({
   paint,
   track,
@@ -232,8 +509,10 @@ const GarageScreen = ({
   board,
   boardError,
   pb,
+  par,
   onRace,
   onWatch,
+  onProfile,
 }: {
   paint: PaintJob;
   track: Track;
@@ -242,9 +521,12 @@ const GarageScreen = ({
   board: Board | null;
   boardError: string | null;
   pb: Pb | null;
+  par: number;
   onRace: () => void;
-  onWatch: (rank: number) => void;
+  onWatch: (w: WhoRef) => void;
+  onProfile: (player: string) => void;
 }) => {
+  const [tab, setTab] = useState<"today" | "hall">("today");
   const host = useRef<HTMLDivElement>(null);
   const garage = useRef<Garage | null>(null);
   const [, force] = useState(0);
@@ -361,7 +643,11 @@ const GarageScreen = ({
               <p className="text-xs uppercase tracking-widest text-[#a9c4e0]">Number</p>
               <input
                 value={L.number}
-                onChange={(e) => set({ number: e.target.value.replace(/[^0-9A-Za-z]/g, "").slice(0, 2) })}
+                onChange={(e) =>
+                  set({
+                    number: e.target.value.replace(/[^0-9A-Za-z]/g, "").slice(0, 2),
+                  })
+                }
                 className="w-16 rounded-lg border border-white/20 bg-black/30 px-2 py-1 text-center font-bold outline-none focus:border-[#f5d37a]"
               />
               <button className="ml-auto text-xs text-[#a9c4e0] underline" onClick={() => set({})} title="Start over from the colours and style above">
@@ -385,16 +671,38 @@ const GarageScreen = ({
             {pb && (
               <>
                 <br />
-                Your best today: <b className="font-mono text-[#fff1c4]">{formatTime(pb.ticks)}</b>
+                Your best today: <b className="font-mono text-[#fff1c4]">{formatTime(pb.ticks)}</b> <MedalIcon medal={medalFor(pb.ticks, par)} size="text-sm" />
               </>
             )}
           </p>
+          <div className="mt-3">
+            <p className="mb-1 text-center text-[11px] uppercase tracking-widest text-[#a9c4e0]">Today's medal times</p>
+            <MedalTargets par={par} ticks={pb?.ticks} />
+          </div>
+          <button className="mt-3 w-full text-center text-xs text-[#a9c4e0] underline" onClick={() => onProfile(playerId())}>
+            <User size={12} className="mr-1 inline" /> My profile
+          </button>
         </div>
         <div className={`${panel} p-4`}>
-          <p className="mb-2 flex items-center gap-2 font-bold text-[#eaf4ff]">
-            <Trophy size={16} className="text-[#f5d37a]" /> Today's fastest
-          </p>
-          <Leaderboard board={board} me={playerId()} error={boardError} compact onWatch={onWatch} />
+          <div className="mb-2 flex gap-1.5">
+            <button
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-bold ${tab === "today" ? "bg-white/20 text-white" : "text-[#a9c4e0] hover:bg-white/10"}`}
+              onClick={() => setTab("today")}
+            >
+              <Trophy size={14} className="text-[#f5d37a]" /> Today's fastest
+            </button>
+            <button
+              className={`rounded-lg px-2.5 py-1 text-sm font-bold ${tab === "hall" ? "bg-white/20 text-white" : "text-[#a9c4e0] hover:bg-white/10"}`}
+              onClick={() => setTab("hall")}
+            >
+              🏆 Podium days
+            </button>
+          </div>
+          {tab === "today" ? (
+            <Leaderboard board={board} me={playerId()} error={boardError} compact par={par} onWatch={onWatch} onProfile={onProfile} />
+          ) : (
+            <HallBoard me={playerId()} onProfile={onProfile} />
+          )}
         </div>
       </div>
     </div>
@@ -403,7 +711,14 @@ const GarageScreen = ({
 
 /* ------------------------------------------------------------------ */
 
-type Result = { ticks: number; newPb: boolean; prevPb: number | null; status: "sending" | "sent" | "failed"; rank?: number; error?: string };
+type Result = {
+  ticks: number;
+  newPb: boolean;
+  prevPb: number | null;
+  status: "sending" | "sent" | "failed";
+  rank?: number;
+  error?: string;
+};
 
 const RaceScreen = ({
   paint,
@@ -414,7 +729,9 @@ const RaceScreen = ({
   reloadBoard,
   onGarage,
   watch,
+  par,
   onWatch,
+  onProfile,
   onRaceSelf,
 }: {
   paint: PaintJob;
@@ -426,17 +743,25 @@ const RaceScreen = ({
   onGarage: () => void;
   /** Set when watching someone's saved run instead of racing. */
   watch: Watch | null;
-  onWatch: (rank: number) => void;
+  par: number;
+  onWatch: (w: WhoRef) => void;
+  onProfile: (player: string) => void;
   onRaceSelf: () => void;
 }) => {
   const host = useRef<HTMLDivElement>(null);
   const [race, setRace] = useState<RallyRace | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
-  const [split, setSplit] = useState<{ k: number; delta: number | null; at: number } | null>(null);
+  const [split, setSplit] = useState<{
+    k: number;
+    delta: number | null;
+    at: number;
+  } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [muted, setMuted] = useState(false);
   const [ghostPb, setGhostPb] = useState(true);
   const [ghostTop, setGhostTop] = useState(true);
+  const [ghostsOn, setGhostsOn] = useState(true);
+  const ghostsOnRef = useRef(true);
   const leader = useRef<GhostRun | null>(null);
   const watchRef = useRef(watch);
   watchRef.current = watch;
@@ -452,6 +777,11 @@ const RaceScreen = ({
       if (g) {
         setGhostPb(!!g.pb);
         setGhostTop(!!g.top);
+        if (g.on === false) {
+          setGhostsOn(false);
+          ghostsOnRef.current = false;
+          if (raceRef.current) raceRef.current.ghostsOn = false;
+        }
       }
     } catch {
       /* ignore */
@@ -463,7 +793,13 @@ const RaceScreen = ({
     const pb = pbRef.current;
     if (opts.current.ghostPb && pb) {
       const inputs = decodeInputs(pb.inputs);
-      if (inputs) out.push({ id: "pb", label: `Your best ${formatTime(pb.ticks)}`, color: "#22d3ee", inputs });
+      if (inputs)
+        out.push({
+          id: "pb",
+          label: `Your best ${formatTime(pb.ticks)}`,
+          color: "#22d3ee",
+          inputs,
+        });
     }
     const lead = leader.current;
     const mine = lead && pb && lead.inputs.length === decodeInputs(pb.inputs)?.length && encodeInputs(lead.inputs) === pb.inputs;
@@ -479,7 +815,12 @@ const RaceScreen = ({
     fetchGhost(track.day, 1)
       .then((g) => {
         if (!live || !g) return;
-        leader.current = { id: "top", label: `#1 ${g.name}`, color: g.color, inputs: g.inputs };
+        leader.current = {
+          id: "top",
+          label: `#1 ${g.name}`,
+          color: g.color,
+          inputs: g.inputs,
+        };
         if (opts.current.ghostTop) raceRef.current?.refreshGhosts();
       })
       .catch(() => {});
@@ -501,45 +842,72 @@ const RaceScreen = ({
       g.fillRect(0, 0, 8, 8);
       livery = { accent: "#ffffff", rims: "#e8eef6" };
     }
-    const r = new RallyRace(host.current, track, canvas, livery, {
-      hud: setHud,
-      split: (k, ticks) => {
-        const pb = pbRef.current;
-        const delta = pb && pb.splits[k] !== undefined ? ticks - pb.splits[k] : null;
-        setSplit({ k, delta, at: Date.now() });
-        r.audio.checkpoint(delta === null ? null : delta <= 0);
-      },
-      finish: (ticks, inputs, splits) => {
-        if (watch) {
-          r.audio.finish(false);
-          setResult({ ticks, newPb: false, prevPb: pbRef.current?.ticks ?? null, status: "sent", rank: watch.rank });
-          return;
-        }
-        const prev = pbRef.current;
-        const newPb = !prev || ticks < prev.ticks;
-        if (newPb) {
-          pbRef.current = { ticks, splits, inputs: encodeInputs(inputs) };
-          savePb(track.day, pbRef.current);
-        }
-        r.audio.finish(newPb);
-        setResult({ ticks, newPb, prevPb: prev?.ticks ?? null, status: "sending" });
-        const clean = name.trim().slice(0, 16);
-        submitRun(track.day, clean, paint.livery.body, inputs)
-          .then((res) => {
-            setResult((cur) =>
-              cur && cur.ticks === ticks
-                ? res.ok
-                  ? { ...cur, status: "sent", rank: res.rank }
-                  : { ...cur, status: "failed", error: res.error }
-                : cur,
+    const r = new RallyRace(
+      host.current,
+      track,
+      canvas,
+      livery,
+      {
+        hud: setHud,
+        split: (k, ticks) => {
+          const pb = pbRef.current;
+          const delta = pb && pb.splits[k] !== undefined ? ticks - pb.splits[k] : null;
+          setSplit({ k, delta, at: Date.now() });
+          r.audio.checkpoint(delta === null ? null : delta <= 0);
+        },
+        finish: (ticks, inputs, splits) => {
+          if (watch) {
+            r.audio.finish(false);
+            setResult({
+              ticks,
+              newPb: false,
+              prevPb: pbRef.current?.ticks ?? null,
+              status: "sent",
+              rank: watch.rank,
+            });
+            return;
+          }
+          const prev = pbRef.current;
+          const newPb = !prev || ticks < prev.ticks;
+          if (newPb) {
+            pbRef.current = { ticks, splits, inputs: encodeInputs(inputs) };
+            savePb(track.day, pbRef.current);
+          }
+          r.audio.finish(newPb);
+          setResult({
+            ticks,
+            newPb,
+            prevPb: prev?.ticks ?? null,
+            status: "sending",
+          });
+          const clean = name.trim().slice(0, 16);
+          submitRun(track.day, clean, paint.livery.body, inputs)
+            .then((res) => {
+              setResult((cur) =>
+                cur && cur.ticks === ticks ? (res.ok ? { ...cur, status: "sent", rank: res.rank } : { ...cur, status: "failed", error: res.error }) : cur,
+              );
+              reloadBoard();
+            })
+            .catch(() =>
+              setResult((cur) =>
+                cur && cur.ticks === ticks
+                  ? {
+                      ...cur,
+                      status: "failed",
+                      error: "Couldn't reach the leaderboard.",
+                    }
+                  : cur,
+              ),
             );
-            reloadBoard();
-          })
-          .catch(() => setResult((cur) => (cur && cur.ticks === ticks ? { ...cur, status: "failed", error: "Couldn't reach the leaderboard." } : cur)));
+        },
+        exit: onGarage,
+        ghosts,
+        toggleGhosts: () => toggleAllRef.current(),
       },
-      exit: onGarage,
-      ghosts,
-    }, [], watch?.inputs ?? null);
+      [],
+      watch?.inputs ?? null,
+    );
+    r.ghostsOn = ghostsOnRef.current;
     setMuted(r.audio.muted);
     setRace(r);
     raceRef.current = r;
@@ -555,23 +923,49 @@ const RaceScreen = ({
     if (hud?.phase === "countdown" && result) setResult(null);
   }, [hud?.phase, result]);
 
+  const saveGhostPrefs = (v: { pb: boolean; top: boolean; on: boolean }) => {
+    try {
+      localStorage.setItem(LS_GHOSTS, JSON.stringify(v));
+    } catch {
+      /* ignore */
+    }
+  };
   const toggleGhost = async (which: "pb" | "top") => {
-    const next = { pb: which === "pb" ? !ghostPb : ghostPb, top: which === "top" ? !ghostTop : ghostTop };
+    const next = {
+      pb: which === "pb" ? !ghostPb : ghostPb,
+      top: which === "top" ? !ghostTop : ghostTop,
+    };
     if (which === "top" && next.top && !leader.current) {
       const g = await fetchGhost(track.day, 1).catch(() => null);
-      if (g) leader.current = { id: "top", label: `#1 ${g.name}`, color: g.color, inputs: g.inputs };
+      if (g)
+        leader.current = {
+          id: "top",
+          label: `#1 ${g.name}`,
+          color: g.color,
+          inputs: g.inputs,
+        };
     }
     setGhostPb(next.pb);
     setGhostTop(next.top);
     opts.current = { ghostPb: next.pb, ghostTop: next.top };
-    try {
-      localStorage.setItem(LS_GHOSTS, JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
-    if (which === "top" && next.top) race?.refreshGhosts();
-    else race?.restart();
+    saveGhostPrefs({ ...next, on: ghostsOnRef.current });
+    // Swap the ghosts in place: no need to restart your run.
+    race?.refreshGhosts();
   };
+  /** The main ghost switch (button or G key): hide or show every ghost. */
+  const toggleAll = () => {
+    const on = !ghostsOnRef.current;
+    ghostsOnRef.current = on;
+    setGhostsOn(on);
+    if (raceRef.current) raceRef.current.ghostsOn = on;
+    saveGhostPrefs({
+      pb: opts.current.ghostPb,
+      top: opts.current.ghostTop,
+      on,
+    });
+  };
+  const toggleAllRef = useRef(toggleAll);
+  toggleAllRef.current = toggleAll;
 
   const showSplit = split && Date.now() - split.at < 2600;
   const pb = pbRef.current;
@@ -602,18 +996,28 @@ const RaceScreen = ({
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
           </div>
-          <div className="flex gap-2 text-xs">
-            <button className={`rounded-lg px-2 py-1 ${ghostPb ? "bg-white/25" : "bg-black/40 text-white/60"}`} onClick={() => toggleGhost("pb")}>
-              <Ghost size={12} className="mr-1 inline" />
-              My best
-            </button>
+          <div className="flex flex-wrap gap-2 text-xs">
             <button
-              className={`rounded-lg px-2 py-1 ${ghostTop ? "bg-white/25" : "bg-black/40 text-white/60"} ${watch ? "hidden" : ""}`}
-              onClick={() => toggleGhost("top")}
+              className={`rounded-lg px-2.5 py-1 font-bold ${ghostsOn ? "bg-[#7c3aed]/80 text-white" : "bg-black/45 text-white/70"}`}
+              onClick={toggleAll}
+              title="Show or hide all ghosts (G)"
             >
-              <Ghost size={12} className="mr-1 inline" />
-              #1 today
+              <Ghost size={13} className="mr-1 inline" />
+              Ghosts {ghostsOn ? "on" : "off"} <span className="opacity-60">(G)</span>
             </button>
+            {ghostsOn && (
+              <>
+                <button className={`rounded-lg px-2 py-1 ${ghostPb ? "bg-white/25" : "bg-black/40 text-white/60"}`} onClick={() => toggleGhost("pb")}>
+                  My best
+                </button>
+                <button
+                  className={`rounded-lg px-2 py-1 ${ghostTop ? "bg-white/25" : "bg-black/40 text-white/60"} ${watch ? "hidden" : ""}`}
+                  onClick={() => toggleGhost("top")}
+                >
+                  #1 today
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -667,7 +1071,7 @@ const RaceScreen = ({
           <div className="text-8xl font-black text-white drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]" style={DISPLAY}>
             {Math.ceil(hud.countdown)}
           </div>
-          <p className="mt-3 rounded-xl bg-black/45 px-4 py-2 text-sm">W gas · S brake · A/D steer · R restart · Esc garage</p>
+          <p className="mt-3 rounded-xl bg-black/45 px-4 py-2 text-sm">W gas · S brake · A/D steer · R restart · G ghosts · Esc garage</p>
         </div>
       )}
       {hud?.phase === "racing" && hud.ticks < HZ * 0.8 && (
@@ -693,7 +1097,9 @@ const RaceScreen = ({
         <div className="text-xs tracking-widest text-white/80">KM/H</div>
       </div>
       {!touch && (
-        <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs text-white/70 sm:block">W/S gas & brake · A/D steer · R restart · Esc garage</p>
+        <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs text-white/70 sm:block">
+          W/S gas & brake · A/D steer · R restart · G ghosts · Esc garage
+        </p>
       )}
       {touch && !watch && hud?.phase !== "finished" && <TouchPad race={race} />}
 
@@ -707,6 +1113,28 @@ const RaceScreen = ({
             <p className="text-center text-5xl font-black tabular-nums text-[#fff1c4]" style={DISPLAY}>
               {formatTime(result.ticks)}
             </p>
+            {(() => {
+              const m = medalFor(result.ticks, par);
+              const info = medalInfo(m);
+              const t = medalTimes(par);
+              const next = m === "bronze" ? ["silver", t.silver] : m === "silver" ? ["gold", t.gold] : m === "gold" ? ["elite", t.elite] : null;
+              return (
+                <div className="mt-1 text-center">
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-lg font-black"
+                    style={{ background: info.color + "33", color: info.color }}
+                  >
+                    {info.icon} {info.label}
+                  </span>
+                  {next && (
+                    <p className="mt-0.5 text-xs text-[#cfe0f4]">
+                      {((result.ticks - (next[1] as number) + 1) / HZ).toFixed(2)}s faster for {medalInfo(next[0] as Medal).icon}{" "}
+                      {medalInfo(next[0] as Medal).label}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
             {result.prevPb !== null && (
               <p className={`text-center text-sm font-bold ${result.ticks <= result.prevPb ? "text-[#7dff9a]" : "text-[#ffb4a8]"}`}>
                 {result.ticks <= result.prevPb ? "−" : "+"}
@@ -721,7 +1149,7 @@ const RaceScreen = ({
                   : `Not on the leaderboard: ${result.error}`}
             </p>
             <div className="mt-4 max-h-[38vh] overflow-y-auto">
-              <Leaderboard board={board} me={playerId()} error={boardError} onWatch={onWatch} />
+              <Leaderboard board={board} me={playerId()} error={boardError} par={par} onWatch={onWatch} onProfile={onProfile} />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2">
               {watch ? (
@@ -749,6 +1177,8 @@ const RaceScreen = ({
 const Rally = () => {
   const [day, setDay] = useState(() => dayKey(new Date()));
   const track = useMemo(() => makeTrack(day), [day]);
+  const par = useMemo(() => parTicks(track), [track]);
+  const [profileOf, setProfileOf] = useState<string | null>(null);
   const paint = useMemo(() => new PaintJob(), []);
   const [ready, setReady] = useState(false);
   const [screen, setScreen] = useState<"garage" | "race">("garage");
@@ -759,18 +1189,27 @@ const Rally = () => {
   const [watchError, setWatchError] = useState<string | null>(null);
 
   const startWatch = useCallback(
-    async (rank: number) => {
+    async (who: WhoRef) => {
       setWatchError(null);
-      const g = await fetchGhost(day, rank).catch(() => null);
+      const g = await fetchGhost(day, { player: who.player }).catch(() => null);
       if (!g) {
         setWatchError("Couldn't load that run — try again in a moment.");
         return;
       }
-      setWatch({ rank, name: g.name, color: g.color, ticks: g.ticks, inputs: g.inputs });
+      setProfileOf(null);
+      setWatch({
+        player: who.player,
+        rank: who.rank,
+        name: g.name,
+        color: g.color,
+        ticks: g.ticks,
+        inputs: g.inputs,
+      });
       setScreen("race");
     },
     [day],
   );
+  const profile = profileOf && <ProfilePanel player={profileOf} track={track} par={par} onClose={() => setProfileOf(null)} onWatch={startWatch} />;
 
   useEffect(() => {
     paint.restore().then(() => setReady(true));
@@ -813,25 +1252,36 @@ const Rally = () => {
 
   if (screen === "race")
     return (
-      <RaceScreen
-        paint={paint}
-        track={track}
-        name={name}
-        board={board}
-        boardError={boardError}
-        reloadBoard={reloadBoard}
-        onGarage={() => {
-          setWatch(null);
-          setScreen("garage");
-        }}
-        watch={watch}
-        onWatch={startWatch}
-        onRaceSelf={() => setWatch(null)}
-      />
+      <>
+        <RaceScreen
+          paint={paint}
+          track={track}
+          name={name}
+          board={board}
+          boardError={boardError}
+          reloadBoard={reloadBoard}
+          onGarage={() => {
+            setWatch(null);
+            setScreen("garage");
+          }}
+          watch={watch}
+          par={par}
+          onWatch={startWatch}
+          onProfile={setProfileOf}
+          onRaceSelf={() => setWatch(null)}
+        />
+        {profile}
+      </>
     );
 
   return (
-    <div className="min-h-screen text-[#eaf4ff]" style={{ background: "linear-gradient(180deg,#0b1d2e 0%,#132c47 55%,#1d3d5e 100%)", fontFamily: "'Exo 2', sans-serif" }}>
+    <div
+      className="min-h-screen text-[#eaf4ff]"
+      style={{
+        background: "linear-gradient(180deg,#0b1d2e 0%,#132c47 55%,#1d3d5e 100%)",
+        fontFamily: "'Exo 2', sans-serif",
+      }}
+    >
       <div className="flex h-14 items-center justify-between px-4">
         <Link to="/play" className="inline-flex items-center gap-1 text-sm text-[#a9c4e0] hover:text-white">
           <ArrowLeft size={16} /> Lobby
@@ -851,15 +1301,18 @@ const Rally = () => {
           board={board}
           boardError={boardError}
           pb={loadPb(day)}
+          par={par}
           onRace={() => {
             setWatch(null);
             setScreen("race");
           }}
           onWatch={startWatch}
+          onProfile={setProfileOf}
         />
       ) : (
         <p className="p-8 text-center text-[#a9c4e0]">Warming up the engine…</p>
       )}
+      {profile}
     </div>
   );
 };

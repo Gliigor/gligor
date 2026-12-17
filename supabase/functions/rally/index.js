@@ -43,14 +43,14 @@ function hashSeed(s) {
 var DS = 2;
 var WIDTH = 13;
 var MAX_HEADING = 1.45;
-var TARGET_LENGTH = 2800;
+var TARGET_LENGTH = 1480;
 function makeTrack(day) {
   const seed = hashSeed("pepe-rally/" + day);
   const r = rng(seed);
   const pick = (a, b) => a + (b - a) * r();
-  const pieces = [{ kind: "straight", len: 90, jump: false }];
+  const pieces = [{ kind: "straight", len: 70, jump: false }];
   let heading = 0;
-  let len = 90;
+  let len = 70;
   let jumps = 0;
   let lastWasTurn = false;
   const roomFor = (dir) => dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
@@ -65,16 +65,16 @@ function makeTrack(day) {
     len += sl;
     lastWasTurn = false;
   };
-  const hardCount = 2 + (r() < 0.5 ? 1 : 0);
+  const hardCount = 2 + (r() < 0.4 ? 1 : 0);
   const hardAt = [];
   for (let k = 0; k < hardCount; k++) {
-    const span = (TARGET_LENGTH - 700) / hardCount;
-    hardAt.push(Math.round(380 + span * k + pick(0.1, 0.7) * span));
+    const span = (TARGET_LENGTH - 520) / hardCount;
+    hardAt.push(Math.round(240 + span * k + pick(0.1, 0.6) * span));
   }
-  while (len < TARGET_LENGTH - 140) {
+  while (len < TARGET_LENGTH - 110) {
     if (hardAt.length && len >= hardAt[0]) {
       hardAt.shift();
-      addStraight(Math.round(pick(70, 120)));
+      addStraight(Math.round(pick(55, 90)));
       const dir2 = heading <= 0 ? 1 : -1;
       const hairpinAngle = Math.min(pick(1.6, 2.5), roomFor(dir2) - 0.02);
       if (r() < 0.55 && hairpinAngle >= 1.3) {
@@ -85,20 +85,20 @@ function makeTrack(day) {
         addStraight(Math.round(pick(4, 10)));
         addTurn(Math.round(pick(20, 28)), -a * dir2, true);
       }
-      addStraight(Math.round(pick(50, 90)));
+      addStraight(Math.round(pick(35, 60)));
       continue;
     }
     const roll = r();
-    if (lastWasTurn && roll < 0.3) {
-      const sl = Math.round(pick(40, 160));
-      const jump = sl >= 110 && jumps < 3 && len > 300 && r() < 0.55;
+    if (lastWasTurn && roll < 0.24) {
+      const sl = Math.round(roll < 0.06 ? pick(110, 150) : pick(25, 70));
+      const jump = sl >= 110 && jumps < 2 && len > 250 && r() < 0.6;
       if (jump) jumps++;
       addStraight(sl, jump);
       continue;
     }
     const style = r();
-    const radius = style < 0.25 ? pick(30, 50) : style < 0.75 ? pick(55, 100) : pick(110, 200);
-    let angle = style < 0.25 ? pick(0.9, 1.6) : pick(0.4, 1.2);
+    const radius = style < 0.35 ? pick(28, 45) : style < 0.8 ? pick(48, 85) : pick(95, 160);
+    let angle = style < 0.35 ? pick(0.8, 1.5) : pick(0.45, 1.15);
     let dir = r() < 0.5 ? -1 : 1;
     if (heading > 0.5 && r() < 0.75) dir = -1;
     if (heading < -0.5 && r() < 0.75) dir = 1;
@@ -107,7 +107,7 @@ function makeTrack(day) {
     if (angle < 0.25) continue;
     addTurn(radius, angle * dir);
   }
-  pieces.push({ kind: "straight", len: 140, jump: false });
+  pieces.push({ kind: "straight", len: 110, jump: false });
   const xs = [0];
   const zs = [0];
   const hs = [0];
@@ -185,7 +185,7 @@ function makeTrack(day) {
   const w = new Float64Array(n).fill(WIDTH);
   const finish = length - 70;
   const checkpoints = [];
-  const CP = 6;
+  const CP = 5;
   for (let k = 1; k < CP; k++) checkpoints.push(Math.round(finish * k / CP));
   checkpoints.push(finish);
   return {
@@ -223,7 +223,7 @@ var KEY_UP = 1;
 var KEY_DOWN = 2;
 var KEY_LEFT = 4;
 var KEY_RIGHT = 8;
-var RULES_VERSION = 3;
+var RULES_VERSION = 4;
 var G = 24;
 var TRACTION = 16;
 var POWER = 200;
@@ -260,6 +260,7 @@ function newCar(t) {
     steer: 0
   };
 }
+var forwardSpeed = (c) => c.vx * dcos(c.heading) + c.vz * dsin(c.heading);
 function locate(t, x, z, hint) {
   let i = clamp(hint, 0, t.n - 2);
   let along = 0;
@@ -291,7 +292,8 @@ function step(t, c, keys) {
   c.bump = 0;
   c.wall = false;
   c.landed = 0;
-  if (c.finished !== null) keys = KEY_DOWN;
+  const done = c.finished !== null;
+  if (done) keys = 0;
   const up = (keys & KEY_UP) !== 0;
   const down = (keys & KEY_DOWN) !== 0;
   const steerIn = ((keys & KEY_RIGHT) !== 0 ? 1 : 0) - ((keys & KEY_LEFT) !== 0 ? 1 : 0);
@@ -309,6 +311,7 @@ function step(t, c, keys) {
     a -= G * here.grade * 0.85;
     vf += a * DT;
     if (!up && !down && vf > -0.3 && vf < 0.3) vf = 0;
+    if (done) vf = vf > 0 ? Math.max(0, vf - 14 * DT) : Math.min(0, vf + 14 * DT);
     const sp = vf < 0 ? -vf : vf;
     const turnRate = STEER * clamp(sp / 7, 0, 1) / (1 + sp / 18);
     c.heading += c.steer * turnRate * (vf < 0 ? -1 : 1) * DT;
@@ -433,6 +436,48 @@ function decodeInputs(s, limit = MAX_TICKS) {
   return out;
 }
 
+// src/rally/sim/bot.ts
+var STEER2 = 2.7;
+var cornerSpeed = (r) => (-1 + Math.sqrt(1 + 4 * STEER2 * r / 18)) * 9 * 0.92;
+function botKeys(t, c, skill = 1) {
+  const v = forwardSpeed(c);
+  const look = 10 + Math.max(0, v) * 0.35;
+  const i = Math.min(t.n - 1, c.seg + Math.round(look / DS));
+  const dx = t.x[i] - c.x;
+  const dz = t.z[i] - c.z;
+  let diff = Math.atan2(dz, dx) - c.heading;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  let keys = 0;
+  if (diff > 0.03) keys |= KEY_RIGHT;
+  if (diff < -0.03) keys |= KEY_LEFT;
+  const reach = Math.min(t.n - 2, c.seg + Math.round((20 + v * v / (2 * 22)) / DS));
+  let target = 99;
+  for (let j = c.seg; j < reach; j++) {
+    const k = Math.abs(t.h[j + 1] - t.h[j]) / DS;
+    if (k > 1e-6) {
+      const dist = (j - c.seg) * DS;
+      const vc = cornerSpeed(1 / k) * skill;
+      target = Math.min(target, Math.sqrt(vc * vc + 2 * 22 * dist));
+    }
+  }
+  if (v < target - 0.5) keys |= KEY_UP;
+  else if (v > target + 1.5) keys |= KEY_DOWN;
+  return keys;
+}
+
+// src/rally/sim/medals.ts
+var cache = /* @__PURE__ */ new Map();
+function parTicks(t) {
+  const hit = cache.get(t.day);
+  if (hit) return hit;
+  const c = newCar(t);
+  while (c.finished === null && c.tick < HZ * 300) step(t, c, botKeys(t, c, 1));
+  const par = c.finished ?? HZ * 300;
+  cache.set(t.day, par);
+  if (cache.size > 8) cache.delete(cache.keys().next().value);
+  return par;
+}
+
 // src/rally/server/handler.ts
 var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 var COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -461,6 +506,34 @@ async function handle(method, url, rawBody, store2, now = /* @__PURE__ */ new Da
   if (method === "GET") {
     const day2 = url.searchParams.get("day") || dayKey(now);
     if (!DAY_RE.test(day2)) return { status: 400, body: { error: "bad day" } };
+    const of = url.searchParams.get("ghost_player");
+    if (of) {
+      if (!PLAYER_RE.test(of)) return { status: 400, body: { error: "bad player id" } };
+      const g = await store2.ghostOf(day2, of);
+      return { status: 200, body: g ? { name: g.name, color: g.color, ticks: g.ticks, inputs: g.inputs } : null };
+    }
+    const prof = url.searchParams.get("profile");
+    if (prof) {
+      if (!PLAYER_RE.test(prof)) return { status: 400, body: { error: "bad player id" } };
+      const days = await store2.profile(prof);
+      const today = dayKey(now);
+      const done = days.filter((d) => d.day < today);
+      const count = (r2) => done.filter((d) => d.rank === r2).length;
+      return {
+        status: 200,
+        body: {
+          player: prof,
+          name: days[0]?.name ?? null,
+          color: days[0]?.color ?? null,
+          podium: { firsts: count(1), seconds: count(2), thirds: count(3) },
+          days
+        }
+      };
+    }
+    if (url.searchParams.has("hall")) {
+      const today = dayKey(now);
+      return { status: 200, body: { before: today, rows: await store2.hall(today) } };
+    }
     const ghost = url.searchParams.get("ghost");
     if (ghost) {
       const r2 = Math.max(1, Math.min(100, parseInt(ghost, 10) || 1));
@@ -496,14 +569,15 @@ async function handle(method, url, rawBody, store2, now = /* @__PURE__ */ new Da
   const packed = typeof b.inputs === "string" ? b.inputs : "";
   const inputs = decodeInputs(packed);
   if (!inputs) return { status: 400, body: { error: "bad inputs" } };
-  const result = replay(trackFor(day), inputs);
+  const track = trackFor(day);
+  const result = replay(track, inputs);
   if (result.finished === null) return { status: 422, body: { error: "That run doesn't reach the finish when replayed." } };
   const ticks = result.finished;
   const trimmed = encodeInputs(inputs.subarray(0, ticks));
   const before = await store2.get(day, player);
   const improved = !before || ticks < before.ticks;
   if (improved || before?.name !== name || before?.color !== color) {
-    await store2.save(day, { player, name, color, ticks: improved ? ticks : before.ticks }, trimmed);
+    await store2.save(day, { player, name, color, ticks: improved ? ticks : before.ticks }, trimmed, parTicks(track));
   }
   const best = improved ? ticks : before.ticks;
   const r = await store2.faster(day, best) + 1;
@@ -535,6 +609,10 @@ async function rest(path, init = {}) {
   return r;
 }
 var enc = encodeURIComponent;
+async function rpc(fn, args) {
+  const r = await rest(`rpc/${fn}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+  return r.json();
+}
 var COLS = "player,name,color,ticks";
 var V = `ver=eq.${RULES_VERSION}`;
 async function countWhere(filter) {
@@ -550,12 +628,33 @@ var store = {
     const rows = await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)).json();
     return rows[0] ?? null;
   },
-  save: async (day, row, inputs) => {
+  save: async (day, row, inputs, par) => {
     await rest("rpc/rally_save", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ p_day: day, p_ver: RULES_VERSION, p_player: row.player, p_name: row.name, p_color: row.color, p_ticks: row.ticks, p_inputs: inputs })
+      body: JSON.stringify({
+        p_day: day,
+        p_ver: RULES_VERSION,
+        p_player: row.player,
+        p_name: row.name,
+        p_color: row.color,
+        p_ticks: row.ticks,
+        p_inputs: inputs,
+        p_par: par
+      })
     });
+  },
+  ghostOf: async (day, player) => {
+    const rows = await (await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)).json();
+    return rows[0] ?? null;
+  },
+  profile: async (player) => {
+    const rows = await rpc("rally_profile", { p_player: player });
+    return rows.map((r) => ({ ...r, rank: Number(r.rank), total: Number(r.total) }));
+  },
+  hall: async (before) => {
+    const rows = await rpc("rally_hall", { p_before: before });
+    return rows.map((r) => ({ ...r, firsts: +r.firsts, seconds: +r.seconds, thirds: +r.thirds, days: +r.days }));
   },
   ghost: async (day, rank2) => {
     const rows = await (await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V}&order=ticks.asc,improved_at.asc&offset=${rank2 - 1}&limit=1`)).json();

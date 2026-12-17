@@ -22,7 +22,7 @@ export const KEY_RIGHT = 8;
  * Bump this whenever the physics or the track generator change: runs made under
  * other rules can't be replayed, so each version gets its own leaderboard.
  */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 const G = 24;
 /** Most the tyres can push at low speed (m/s²). */
@@ -137,7 +137,9 @@ export function step(t: Track, c: Car, keys: number): void {
   c.bump = 0;
   c.wall = false;
   c.landed = 0;
-  if (c.finished !== null) keys = KEY_DOWN; // roll to a stop after the line
+  // After the line: hands off, and the car coasts to a stop (never reverses).
+  const done = c.finished !== null;
+  if (done) keys = 0;
   const up = (keys & KEY_UP) !== 0;
   const down = (keys & KEY_DOWN) !== 0;
   const steerIn = ((keys & KEY_RIGHT) !== 0 ? 1 : 0) - ((keys & KEY_LEFT) !== 0 ? 1 : 0);
@@ -160,6 +162,7 @@ export function step(t: Track, c: Car, keys: number): void {
     a -= G * here.grade * 0.85;
     vf += a * DT;
     if (!up && !down && vf > -0.3 && vf < 0.3) vf = 0;
+    if (done) vf = vf > 0 ? Math.max(0, vf - 14 * DT) : Math.min(0, vf + 14 * DT);
 
     const sp = vf < 0 ? -vf : vf;
     const turnRate = STEER * clamp(sp / 7, 0, 1) / (1 + sp / 18);

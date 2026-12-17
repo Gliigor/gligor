@@ -11,7 +11,7 @@ import { clamp, dcos, dsin, hashSeed, rng } from "./dmath";
 export const DS = 2;
 export const WIDTH = 13;
 const MAX_HEADING = 1.45;
-const TARGET_LENGTH = 2800;
+const TARGET_LENGTH = 1480;
 
 export interface Turn {
   /** Where the turn starts and ends, in metres along the track. */
@@ -53,9 +53,9 @@ export function makeTrack(day: string): Track {
   const pick = (a: number, b: number) => a + (b - a) * r();
 
   // 1. Lay out straights and turns.
-  const pieces: Piece[] = [{ kind: "straight", len: 90, jump: false }];
+  const pieces: Piece[] = [{ kind: "straight", len: 70, jump: false }];
   let heading = 0;
-  let len = 90;
+  let len = 70;
   let jumps = 0;
   let lastWasTurn = false;
   const roomFor = (dir: number) => (dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading);
@@ -72,18 +72,18 @@ export function makeTrack(day: string): Track {
   };
 
   // A few tricky spots, spread out along the track (never bunched together).
-  const hardCount = 2 + (r() < 0.5 ? 1 : 0);
+  const hardCount = 2 + (r() < 0.4 ? 1 : 0);
   const hardAt: number[] = [];
   for (let k = 0; k < hardCount; k++) {
-    const span = (TARGET_LENGTH - 700) / hardCount;
-    hardAt.push(Math.round(380 + span * k + pick(0.1, 0.7) * span));
+    const span = (TARGET_LENGTH - 520) / hardCount;
+    hardAt.push(Math.round(240 + span * k + pick(0.1, 0.6) * span));
   }
 
-  while (len < TARGET_LENGTH - 140) {
+  while (len < TARGET_LENGTH - 110) {
     if (hardAt.length && len >= hardAt[0]) {
       hardAt.shift();
       // A straight first, so there's room to brake.
-      addStraight(Math.round(pick(70, 120)));
+      addStraight(Math.round(pick(55, 90)));
       const dir = heading <= 0 ? 1 : -1;
       const hairpinAngle = Math.min(pick(1.6, 2.5), roomFor(dir) - 0.02);
       if (r() < 0.55 && hairpinAngle >= 1.3) {
@@ -96,21 +96,22 @@ export function makeTrack(day: string): Track {
         addStraight(Math.round(pick(4, 10)));
         addTurn(Math.round(pick(20, 28)), -a * dir, true);
       }
-      addStraight(Math.round(pick(50, 90)));
+      addStraight(Math.round(pick(35, 60)));
       continue;
     }
     const roll = r();
-    if (lastWasTurn && roll < 0.3) {
-      const sl = Math.round(pick(40, 160));
-      const jump = sl >= 110 && jumps < 3 && len > 300 && r() < 0.55;
+    // Mostly bends: only now and then a straight long enough to reach full speed.
+    if (lastWasTurn && roll < 0.24) {
+      const sl = Math.round(roll < 0.06 ? pick(110, 150) : pick(25, 70));
+      const jump = sl >= 110 && jumps < 2 && len > 250 && r() < 0.6;
       if (jump) jumps++;
       addStraight(sl, jump);
       continue;
     }
     // Tight bends, medium bends and fast sweepers.
     const style = r();
-    const radius = style < 0.25 ? pick(30, 50) : style < 0.75 ? pick(55, 100) : pick(110, 200);
-    let angle = style < 0.25 ? pick(0.9, 1.6) : pick(0.4, 1.2);
+    const radius = style < 0.35 ? pick(28, 45) : style < 0.8 ? pick(48, 85) : pick(95, 160);
+    let angle = style < 0.35 ? pick(0.8, 1.5) : pick(0.45, 1.15);
     // Turn back towards the middle when the road has wandered far to one side.
     let dir = r() < 0.5 ? -1 : 1;
     if (heading > 0.5 && r() < 0.75) dir = -1;
@@ -120,7 +121,7 @@ export function makeTrack(day: string): Track {
     if (angle < 0.25) continue;
     addTurn(radius, angle * dir);
   }
-  pieces.push({ kind: "straight", len: 140, jump: false });
+  pieces.push({ kind: "straight", len: 110, jump: false });
 
   // 2. Walk the pieces and sample the centre line.
   const xs: number[] = [0];
@@ -206,7 +207,7 @@ export function makeTrack(day: string): Track {
   const w = new Float64Array(n).fill(WIDTH);
   const finish = length - 70;
   const checkpoints: number[] = [];
-  const CP = 6;
+  const CP = 5;
   for (let k = 1; k < CP; k++) checkpoints.push(Math.round((finish * k) / CP));
   checkpoints.push(finish);
 
