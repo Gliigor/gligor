@@ -19,14 +19,14 @@ export function botKeys(t: Track, c: Car, skill = 1): number {
   if (diff > 0.03) keys |= KEY_RIGHT;
   if (diff < -0.03) keys |= KEY_LEFT;
   // Slow down for the tightest bend within braking distance.
-  const reach = Math.min(t.n - 2, c.seg + Math.round((20 + (v * v) / (2 * 30)) / DS));
+  const reach = Math.min(t.n - 2, c.seg + Math.round((20 + (v * v) / (2 * 22)) / DS));
   let target = 99;
   for (let j = c.seg; j < reach; j++) {
     const k = Math.abs(t.h[j + 1] - t.h[j]) / DS;
     if (k > 1e-6) {
       const dist = (j - c.seg) * DS;
       const vc = cornerSpeed(1 / k) * skill;
-      target = Math.min(target, Math.sqrt(vc * vc + 2 * 30 * dist));
+      target = Math.min(target, Math.sqrt(vc * vc + 2 * 22 * dist));
     }
   }
   if (v < target - 0.5) keys |= KEY_UP;

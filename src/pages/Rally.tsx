@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Brush, Flag, Ghost, Paintbrush, RotateCcw, Trophy, Undo2, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Brush, Flag, Ghost, Paintbrush, Play, RotateCcw, Trophy, Undo2, Volume2, VolumeX } from "lucide-react";
 import { dayKey, makeTrack, Track } from "@/rally/sim/track";
 import { HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, decodeInputs, encodeInputs, formatTime, RULES_VERSION } from "@/rally/sim/car";
 import { PaintJob, PATTERNS, Pattern, SWATCHES } from "@/rally/paint";
@@ -69,7 +69,39 @@ const Swatches = ({ value, onPick }: { value: string; onPick: (c: string) => voi
   </div>
 );
 
-const Leaderboard = ({ board, me, error, compact = false }: { board: Board | null; me: string; error: string | null; compact?: boolean }) => {
+/** A saved run being watched back. */
+interface Watch {
+  rank: number;
+  name: string;
+  color: string;
+  ticks: number;
+  inputs: Uint8Array;
+}
+
+const WatchBtn = ({ rank, onWatch }: { rank: number; onWatch?: (rank: number) => void }) =>
+  onWatch && rank <= 100 ? (
+    <button
+      className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] font-bold text-[#cfe0f4] hover:bg-white/25"
+      title="Watch this run"
+      onClick={() => onWatch(rank)}
+    >
+      <Play size={11} className="inline" /> Watch
+    </button>
+  ) : null;
+
+const Leaderboard = ({
+  board,
+  me,
+  error,
+  compact = false,
+  onWatch,
+}: {
+  board: Board | null;
+  me: string;
+  error: string | null;
+  compact?: boolean;
+  onWatch?: (rank: number) => void;
+}) => {
   if (error) return <p className="text-sm text-[#ffb4a8]">{error}</p>;
   if (!board) return <p className="text-sm text-[#a9c4e0]">Loading the leaderboard…</p>;
   if (!board.entries.length) return <p className="text-sm text-[#a9c4e0]">No times yet today — be the first!</p>;
@@ -87,6 +119,7 @@ const Leaderboard = ({ board, me, error, compact = false }: { board: Board | nul
             <span className="h-3 w-3 shrink-0 rounded-full border border-white/30" style={{ background: e.color }} />
             <span className="min-w-0 flex-1 truncate">{e.name}</span>
             <span className="font-mono tabular-nums">{formatTime(e.ticks)}</span>
+            <WatchBtn rank={e.rank} onWatch={onWatch} />
           </li>
         ))}
         {mine && (
@@ -97,6 +130,7 @@ const Leaderboard = ({ board, me, error, compact = false }: { board: Board | nul
               <span className="h-3 w-3 shrink-0 rounded-full border border-white/30" style={{ background: mine.color }} />
               <span className="min-w-0 flex-1 truncate">{mine.name}</span>
               <span className="font-mono tabular-nums">{formatTime(mine.ticks)}</span>
+              <WatchBtn rank={mine.rank} onWatch={onWatch} />
             </li>
           </>
         )}
@@ -199,6 +233,7 @@ const GarageScreen = ({
   boardError,
   pb,
   onRace,
+  onWatch,
 }: {
   paint: PaintJob;
   track: Track;
@@ -208,6 +243,7 @@ const GarageScreen = ({
   boardError: string | null;
   pb: Pb | null;
   onRace: () => void;
+  onWatch: (rank: number) => void;
 }) => {
   const host = useRef<HTMLDivElement>(null);
   const garage = useRef<Garage | null>(null);
@@ -358,7 +394,7 @@ const GarageScreen = ({
           <p className="mb-2 flex items-center gap-2 font-bold text-[#eaf4ff]">
             <Trophy size={16} className="text-[#f5d37a]" /> Today's fastest
           </p>
-          <Leaderboard board={board} me={playerId()} error={boardError} compact />
+          <Leaderboard board={board} me={playerId()} error={boardError} compact onWatch={onWatch} />
         </div>
       </div>
     </div>
@@ -377,6 +413,9 @@ const RaceScreen = ({
   boardError,
   reloadBoard,
   onGarage,
+  watch,
+  onWatch,
+  onRaceSelf,
 }: {
   paint: PaintJob;
   track: Track;
@@ -385,6 +424,10 @@ const RaceScreen = ({
   boardError: string | null;
   reloadBoard: () => void;
   onGarage: () => void;
+  /** Set when watching someone's saved run instead of racing. */
+  watch: Watch | null;
+  onWatch: (rank: number) => void;
+  onRaceSelf: () => void;
 }) => {
   const host = useRef<HTMLDivElement>(null);
   const [race, setRace] = useState<RallyRace | null>(null);
@@ -393,8 +436,11 @@ const RaceScreen = ({
   const [result, setResult] = useState<Result | null>(null);
   const [muted, setMuted] = useState(false);
   const [ghostPb, setGhostPb] = useState(true);
-  const [ghostTop, setGhostTop] = useState(false);
+  const [ghostTop, setGhostTop] = useState(true);
   const leader = useRef<GhostRun | null>(null);
+  const watchRef = useRef(watch);
+  watchRef.current = watch;
+  const raceRef = useRef<RallyRace | null>(null);
   const opts = useRef({ ghostPb, ghostTop });
   opts.current = { ghostPb, ghostTop };
   const pbRef = useRef<Pb | null>(loadPb(track.day));
@@ -417,15 +463,45 @@ const RaceScreen = ({
     const pb = pbRef.current;
     if (opts.current.ghostPb && pb) {
       const inputs = decodeInputs(pb.inputs);
-      if (inputs) out.push({ id: "pb", label: "Your best", color: "#ffffff", inputs });
+      if (inputs) out.push({ id: "pb", label: `Your best ${formatTime(pb.ticks)}`, color: "#22d3ee", inputs });
     }
-    if (opts.current.ghostTop && leader.current) out.push(leader.current);
+    const lead = leader.current;
+    const mine = lead && pb && lead.inputs.length === decodeInputs(pb.inputs)?.length && encodeInputs(lead.inputs) === pb.inputs;
+    if (opts.current.ghostTop && lead && !mine && !watchRef.current) out.push(lead);
     return out;
   }, []);
 
+  // Keep the #1 ghost up to date: load it now, and again whenever the top time changes.
+  const topTicks = board?.entries[0]?.ticks ?? null;
+  useEffect(() => {
+    if (topTicks === null) return;
+    let live = true;
+    fetchGhost(track.day, 1)
+      .then((g) => {
+        if (!live || !g) return;
+        leader.current = { id: "top", label: `#1 ${g.name}`, color: g.color, inputs: g.inputs };
+        if (opts.current.ghostTop) raceRef.current?.refreshGhosts();
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [topTicks, track.day]);
+
   useEffect(() => {
     if (!host.current) return;
-    const r = new RallyRace(host.current, track, paint.canvas, paint.livery, {
+    // Watching someone else: their car in their colour, driven by their saved run.
+    let canvas = paint.canvas;
+    let livery: { accent: string; rims: string } = paint.livery;
+    if (watch) {
+      canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 8;
+      const g = canvas.getContext("2d")!;
+      g.fillStyle = watch.color;
+      g.fillRect(0, 0, 8, 8);
+      livery = { accent: "#ffffff", rims: "#e8eef6" };
+    }
+    const r = new RallyRace(host.current, track, canvas, livery, {
       hud: setHud,
       split: (k, ticks) => {
         const pb = pbRef.current;
@@ -434,6 +510,11 @@ const RaceScreen = ({
         r.audio.checkpoint(delta === null ? null : delta <= 0);
       },
       finish: (ticks, inputs, splits) => {
+        if (watch) {
+          r.audio.finish(false);
+          setResult({ ticks, newPb: false, prevPb: pbRef.current?.ticks ?? null, status: "sent", rank: watch.rank });
+          return;
+        }
         const prev = pbRef.current;
         const newPb = !prev || ticks < prev.ticks;
         if (newPb) {
@@ -458,12 +539,16 @@ const RaceScreen = ({
       },
       exit: onGarage,
       ghosts,
-    });
+    }, [], watch?.inputs ?? null);
     setMuted(r.audio.muted);
     setRace(r);
-    return () => r.dispose();
+    raceRef.current = r;
+    return () => {
+      raceRef.current = null;
+      r.dispose();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [track, paint]);
+  }, [track, paint, watch]);
 
   // Clear the result panel when a new run starts.
   useEffect(() => {
@@ -474,7 +559,7 @@ const RaceScreen = ({
     const next = { pb: which === "pb" ? !ghostPb : ghostPb, top: which === "top" ? !ghostTop : ghostTop };
     if (which === "top" && next.top && !leader.current) {
       const g = await fetchGhost(track.day, 1).catch(() => null);
-      if (g) leader.current = { id: "top", label: `${g.name} (#1)`, color: g.color, inputs: g.inputs };
+      if (g) leader.current = { id: "top", label: `#1 ${g.name}`, color: g.color, inputs: g.inputs };
     }
     setGhostPb(next.pb);
     setGhostTop(next.top);
@@ -484,7 +569,8 @@ const RaceScreen = ({
     } catch {
       /* ignore */
     }
-    race?.restart();
+    if (which === "top" && next.top) race?.refreshGhosts();
+    else race?.restart();
   };
 
   const showSplit = split && Date.now() - split.at < 2600;
@@ -521,7 +607,10 @@ const RaceScreen = ({
               <Ghost size={12} className="mr-1 inline" />
               My best
             </button>
-            <button className={`rounded-lg px-2 py-1 ${ghostTop ? "bg-white/25" : "bg-black/40 text-white/60"}`} onClick={() => toggleGhost("top")}>
+            <button
+              className={`rounded-lg px-2 py-1 ${ghostTop ? "bg-white/25" : "bg-black/40 text-white/60"} ${watch ? "hidden" : ""}`}
+              onClick={() => toggleGhost("top")}
+            >
               <Ghost size={12} className="mr-1 inline" />
               #1 today
             </button>
@@ -536,6 +625,11 @@ const RaceScreen = ({
             Checkpoint {Math.min(hud?.cp ?? 0, cpCount - 1)}/{cpCount - 1}
             {pb && <span className="ml-2">· best {formatTime(pb.ticks)}</span>}
           </div>
+          {watch && (
+            <div className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[#7c3aed]/80 px-3 py-1 text-sm font-bold">
+              <Play size={13} /> Replay · #{watch.rank} {watch.name} · {formatTime(watch.ticks)}
+            </div>
+          )}
           {showSplit && split && (
             <div
               className={`mt-1 inline-block rounded-lg px-3 py-1 text-lg font-black tabular-nums ${
@@ -601,13 +695,15 @@ const RaceScreen = ({
       {!touch && (
         <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs text-white/70 sm:block">W/S gas & brake · A/D steer · R restart · Esc garage</p>
       )}
-      {touch && hud?.phase !== "finished" && <TouchPad race={race} />}
+      {touch && !watch && hud?.phase !== "finished" && <TouchPad race={race} />}
 
       {/* Finish */}
       {result && hud?.phase === "finished" && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/35 p-4">
           <div className={`${panel} w-full max-w-md p-5`}>
-            <p className="text-center text-sm uppercase tracking-widest text-[#a9c4e0]">{result.newPb ? "New personal best!" : "Finished"}</p>
+            <p className="text-center text-sm uppercase tracking-widest text-[#a9c4e0]">
+              {watch ? `#${watch.rank} ${watch.name}'s run` : result.newPb ? "New personal best!" : "Finished"}
+            </p>
             <p className="text-center text-5xl font-black tabular-nums text-[#fff1c4]" style={DISPLAY}>
               {formatTime(result.ticks)}
             </p>
@@ -617,7 +713,7 @@ const RaceScreen = ({
                 {(Math.abs(result.ticks - result.prevPb) / HZ).toFixed(3)} vs your best
               </p>
             )}
-            <p className="mt-1 text-center text-sm text-[#cfe0f4]">
+            <p className={`mt-1 text-center text-sm text-[#cfe0f4] ${watch ? "hidden" : ""}`}>
               {result.status === "sending"
                 ? "Checking your run…"
                 : result.status === "sent"
@@ -625,12 +721,18 @@ const RaceScreen = ({
                   : `Not on the leaderboard: ${result.error}`}
             </p>
             <div className="mt-4 max-h-[38vh] overflow-y-auto">
-              <Leaderboard board={board} me={playerId()} error={boardError} />
+              <Leaderboard board={board} me={playerId()} error={boardError} onWatch={onWatch} />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <button className={`${btn} bg-[#f5d37a] text-[#1b1604]`} onClick={() => race?.restart()}>
-                <RotateCcw size={16} className="mr-1 inline" /> Again (R)
-              </button>
+              {watch ? (
+                <button className={`${btn} bg-[#f5d37a] text-[#1b1604]`} onClick={onRaceSelf}>
+                  <Flag size={16} className="mr-1 inline" /> Race it yourself
+                </button>
+              ) : (
+                <button className={`${btn} bg-[#f5d37a] text-[#1b1604]`} onClick={() => race?.restart()}>
+                  <RotateCcw size={16} className="mr-1 inline" /> Again (R)
+                </button>
+              )}
               <button className={`${btn} border border-white/25 bg-white/5`} onClick={onGarage}>
                 <Paintbrush size={16} className="mr-1 inline" /> Garage
               </button>
@@ -653,6 +755,22 @@ const Rally = () => {
   const [name, setNameState] = useState(loadName);
   const [board, setBoard] = useState<Board | null>(null);
   const [boardError, setBoardError] = useState<string | null>(null);
+  const [watch, setWatch] = useState<Watch | null>(null);
+  const [watchError, setWatchError] = useState<string | null>(null);
+
+  const startWatch = useCallback(
+    async (rank: number) => {
+      setWatchError(null);
+      const g = await fetchGhost(day, rank).catch(() => null);
+      if (!g) {
+        setWatchError("Couldn't load that run — try again in a moment.");
+        return;
+      }
+      setWatch({ rank, name: g.name, color: g.color, ticks: g.ticks, inputs: g.inputs });
+      setScreen("race");
+    },
+    [day],
+  );
 
   useEffect(() => {
     paint.restore().then(() => setReady(true));
@@ -702,7 +820,13 @@ const Rally = () => {
         board={board}
         boardError={boardError}
         reloadBoard={reloadBoard}
-        onGarage={() => setScreen("garage")}
+        onGarage={() => {
+          setWatch(null);
+          setScreen("garage");
+        }}
+        watch={watch}
+        onWatch={startWatch}
+        onRaceSelf={() => setWatch(null)}
       />
     );
 
@@ -717,6 +841,7 @@ const Rally = () => {
         </h1>
         <span className="w-14" />
       </div>
+      {watchError && <p className="mx-auto max-w-md rounded-lg bg-[#d62828]/30 px-3 py-2 text-center text-sm">{watchError}</p>}
       {ready ? (
         <GarageScreen
           paint={paint}
@@ -726,7 +851,11 @@ const Rally = () => {
           board={board}
           boardError={boardError}
           pb={loadPb(day)}
-          onRace={() => setScreen("race")}
+          onRace={() => {
+            setWatch(null);
+            setScreen("race");
+          }}
+          onWatch={startWatch}
         />
       ) : (
         <p className="p-8 text-center text-[#a9c4e0]">Warming up the engine…</p>
