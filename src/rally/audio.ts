@@ -5,7 +5,9 @@ const LS_MUTE = "pepe-rally/muted";
 const LS_MUSIC = "pepe-rally/music-off";
 /** Sound effects stay quiet under the music. */
 const SFX_VOL = 0.22;
-const MUSIC_VOL = 0.32;
+const LS_MUSIC_VOL = "pepe-rally/music-volume";
+/** Music gain at 100% on the slider; the slider starts at 50%. */
+const MUSIC_MAX = 0.64;
 
 export class RallyAudio {
   private ctx: AudioContext | null = null;
@@ -19,18 +21,28 @@ export class RallyAudio {
   private music: RaceMusic | null = null;
   muted: boolean;
   musicOff: boolean;
+  /** Music volume from the slider, 0..1. */
+  musicVolume: number;
 
   constructor() {
     let m = false;
     let off = false;
+    let vol = 0.5;
     try {
       m = localStorage.getItem(LS_MUTE) === "1";
       off = localStorage.getItem(LS_MUSIC) === "1";
+      const v = parseFloat(localStorage.getItem(LS_MUSIC_VOL) ?? "");
+      if (v >= 0 && v <= 1) vol = v;
     } catch {
       /* ignore */
     }
     this.muted = m;
     this.musicOff = off;
+    this.musicVolume = vol;
+  }
+
+  private get musicLevel() {
+    return this.musicOff ? 0 : this.musicVolume * MUSIC_MAX;
   }
 
   /** Must be called from a key press or click (browsers block sound until then). */
@@ -47,7 +59,7 @@ export class RallyAudio {
     this.master.gain.value = this.muted ? 0 : SFX_VOL;
     this.master.connect(ctx.destination);
     this.musicGain = ctx.createGain();
-    this.musicGain.gain.value = this.musicOff ? 0 : MUSIC_VOL;
+    this.musicGain.gain.value = this.musicLevel;
     this.musicGain.connect(ctx.destination);
     this.music = new RaceMusic(ctx, this.musicGain);
     if (!this.musicOff) this.music.play(getOwnTrack()?.url ?? null);
@@ -105,9 +117,19 @@ export class RallyAudio {
       /* ignore */
     }
     if (!this.music || !this.musicGain || !this.ctx) return;
-    this.musicGain.gain.setTargetAtTime(off ? 0 : MUSIC_VOL, this.ctx.currentTime, 0.05);
+    this.musicGain.gain.setTargetAtTime(this.musicLevel, this.ctx.currentTime, 0.05);
     if (off) this.music.stop();
     else if (!this.music.isPlaying) this.music.play(getOwnTrack()?.url ?? null);
+  }
+
+  setMusicVolume(v: number) {
+    this.musicVolume = Math.min(1, Math.max(0, v));
+    try {
+      localStorage.setItem(LS_MUSIC_VOL, String(this.musicVolume));
+    } catch {
+      /* ignore */
+    }
+    if (this.musicGain && this.ctx) this.musicGain.gain.setTargetAtTime(this.musicLevel, this.ctx.currentTime, 0.05);
   }
 
   /** Restart the music (e.g. after picking your own file). */
