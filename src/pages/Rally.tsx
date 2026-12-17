@@ -1,6 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, BadgeCheck, Brush, Flag, Ghost, LogOut, Mail, Music, Paintbrush, Play, RotateCcw, Trophy, Undo2, User, Volume2, VolumeX, X } from "lucide-react";
+import {
+  ArrowLeft,
+  BadgeCheck,
+  Brush,
+  Flag,
+  Ghost,
+  LogOut,
+  Mail,
+  Music,
+  Paintbrush,
+  Pencil,
+  Play,
+  RotateCcw,
+  Trophy,
+  Undo2,
+  User,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { dayKey, makeTrack, Track } from "@/rally/sim/track";
 import { HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, decodeInputs, encodeInputs, formatGap, formatTime, replay, rulesFor } from "@/rally/sim/car";
 import { MEDALS, Medal, medalFor, medalInfo, medalTimes, parTicks } from "@/rally/sim/medals";
@@ -21,6 +40,7 @@ import {
   playerId,
   Profile,
   requestLogin,
+  setAccountName,
   submitRun,
   verifyLogin,
 } from "@/rally/api";
@@ -360,7 +380,10 @@ const ProfilePanel = ({
             {profile?.name ?? "Driver"}
             {isMe && <span className="ml-2 rounded-md bg-[#f5d37a] px-1.5 py-0.5 align-middle text-xs text-[#1b1604]">YOU</span>}
             {profile?.member && (
-              <span className="ml-2 inline-flex items-center gap-0.5 rounded-md bg-[#38bdf8]/25 px-1.5 py-0.5 align-middle text-xs text-[#bae6fd]" title="Has an account">
+              <span
+                className="ml-2 inline-flex items-center gap-0.5 rounded-md bg-[#38bdf8]/25 px-1.5 py-0.5 align-middle text-xs text-[#bae6fd]"
+                title="Has an account"
+              >
                 <BadgeCheck size={12} /> Member
               </span>
             )}
@@ -528,92 +551,278 @@ const HallBoard = ({ me, onProfile }: { me: string; onProfile: (player: string) 
   );
 };
 
-/** Log in with an emailed link (no password): keeps your times, Day #1 and rank on every device. */
-const AccountBox = ({
-  account,
-  setAccount,
-  onProfile,
-}: {
-  account: AccountInfo | null;
-  setAccount: (a: AccountInfo | null) => void;
-  onProfile: (player: string) => void;
-}) => {
+const LS_STARTED = "pepe-rally/started";
+const loadStarted = () => {
+  try {
+    return localStorage.getItem(LS_STARTED) === "1";
+  } catch {
+    return false;
+  }
+};
+const saveStarted = (on: boolean) => {
+  try {
+    if (on) localStorage.setItem(LS_STARTED, "1");
+    else localStorage.removeItem(LS_STARTED);
+  } catch {
+    /* ignore */
+  }
+};
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const input =
+  "w-full rounded-xl border border-white/20 bg-black/30 px-3 py-2.5 text-base text-white outline-none placeholder:text-white/35 focus:border-[#f5d37a]";
+
+/** Email field + "Email me a link". Shows "check your inbox" once sent. */
+const LoginForm = ({ big = false }: { big?: boolean }) => {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState<string | null>(null);
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-
-  if (account)
+  const valid = EMAIL_OK.test(email.trim());
+  if (state === "sent")
     return (
-      <div className="mt-3 rounded-xl bg-black/25 p-3 text-sm">
-        <p className="flex items-center gap-1.5 truncate">
-          <BadgeCheck size={15} className="shrink-0 text-[#7dd3fc]" />
-          <span className="truncate">{account.email}</span>
+      <div className="rounded-xl bg-[#14532d]/40 p-3 text-sm text-[#bbf7d0]">
+        <p className="font-bold">📬 Check your inbox</p>
+        <p className="mt-1">
+          We sent a login link to <b>{email.trim()}</b>. Tap it on this device and you're in. It works for 30 minutes; check spam if you don't see it.
         </p>
-        {account.firstDay && <p className="mt-0.5 text-xs text-[#a9c4e0]">Day #1: {shortDay(account.firstDay)}</p>}
-        <div className="mt-2 flex gap-2">
-          <button className="flex-1 rounded-lg bg-white/10 px-2 py-1.5 text-xs font-bold hover:bg-white/20" onClick={() => onProfile(account.player)}>
-            <User size={12} className="mr-1 inline" /> My profile
-          </button>
-          <button
-            className="rounded-lg bg-white/10 px-2 py-1.5 text-xs font-bold hover:bg-white/20"
-            onClick={async () => {
-              await logout();
-              setAccount(null);
-            }}
-          >
-            <LogOut size={12} className="mr-1 inline" /> Log out
-          </button>
-        </div>
+        <button className="mt-2 text-xs text-[#a9c4e0] underline" onClick={() => setState("idle")}>
+          Use another email
+        </button>
       </div>
     );
-
   return (
-    <div className="mt-3 rounded-xl bg-black/25 p-3 text-sm">
-      {state === "sent" ? (
-        <p className="text-[#bbf7d0]">
-          📬 Check your inbox for <b>{email.trim()}</b> and tap the link (it works for 30 minutes). Check spam if it doesn't show up.
-          <button className="mt-1 block text-xs text-[#a9c4e0] underline" onClick={() => setState("idle")}>
-            Use another email
-          </button>
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!valid) return;
+        setState("sending");
+        setError(null);
+        const r = await requestLogin(email.trim()).catch(() => ({ ok: false, error: "Couldn't reach the server." }));
+        if (r.ok) setState("sent");
+        else {
+          setState("idle");
+          setError(r.error ?? "Something went wrong.");
+        }
+      }}
+    >
+      <div className={big ? "space-y-2" : "flex gap-2"}>
+        <input
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+          className={big ? input : "min-w-0 flex-1 rounded-lg border border-white/20 bg-black/30 px-2.5 py-1.5 text-sm text-white placeholder:text-white/35"}
+        />
+        <button
+          className={big ? `${btn} w-full bg-[#2563eb] text-white` : "rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-bold disabled:opacity-40"}
+          disabled={!valid || state === "sending"}
+        >
+          <Mail size={big ? 16 : 12} className="mr-1.5 inline" />
+          {state === "sending" ? "Sending…" : "Email me a login link"}
+        </button>
+      </div>
+      {error && <p className="mt-1.5 text-xs text-[#ffb4a8]">{error}</p>}
+    </form>
+  );
+};
+
+/** First screen: log in (or sign up) with your email, or play as a guest. */
+const WelcomeScreen = ({ track, par, board, onGuest }: { track: Track; par: number; board: Board | null; onGuest: (name: string) => void }) => {
+  const [guest, setGuest] = useState(() => loadName());
+  const ok = !!guest.trim();
+  const top = board?.entries.slice(0, 3) ?? [];
+  return (
+    <div className="mx-auto max-w-4xl px-4 pb-10 pt-2">
+      <div className="text-center">
+        <p className="text-sm text-[#a9c4e0]">
+          {shortDay(track.day)} · {(track.finish / 1000).toFixed(1)} km · a new snowy track every midnight
         </p>
-      ) : (
+        <h2 className="mt-2 text-3xl font-black sm:text-4xl" style={DISPLAY}>
+          Today's time trial
+        </h2>
+        <p className="mx-auto mt-2 max-w-xl text-[#cfe0f4]">
+          One car, one track, pure skill. Paint your car, set your fastest time and chase the gold medal. Everyone races the same track today.
+        </p>
+      </div>
+
+      <div className="mt-6 grid gap-3 md:grid-cols-2">
+        <div className={`${panel} p-5`}>
+          <h3 className="flex items-center gap-2 text-lg font-black">
+            <BadgeCheck size={20} className="text-[#7dd3fc]" /> Log in or sign up
+          </h3>
+          <p className="mb-3 mt-1 text-sm text-[#a9c4e0]">No password. We email you a link. Your name, times, Day #1 and rank follow you to every device.</p>
+          <LoginForm big />
+          <p className="mt-2 text-xs text-[#a9c4e0]">New here? The same link makes your account.</p>
+        </div>
         <form
-          onSubmit={async (e) => {
+          className={`${panel} p-5`}
+          onSubmit={(e) => {
             e.preventDefault();
-            if (!validEmail) return;
-            setState("sending");
-            setError(null);
-            const r = await requestLogin(email.trim()).catch(() => ({ ok: false, error: "Couldn't reach the server." }));
-            if (r.ok) setState("sent");
-            else {
-              setState("idle");
-              setError(r.error ?? "Something went wrong.");
-            }
+            if (ok) onGuest(guest.trim().slice(0, 16));
           }}
         >
-          <p className="mb-1.5 text-xs text-[#a9c4e0]">
-            Save your times, Day #1 and rank on every device. No password — we email you a login link.
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="min-w-0 flex-1 rounded-lg border border-white/20 bg-black/30 px-2.5 py-1.5 text-sm text-white placeholder:text-white/35"
-            />
-            <button className="rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-bold disabled:opacity-40" disabled={!validEmail || state === "sending"}>
-              <Mail size={12} className="mr-1 inline" />
-              {state === "sending" ? "Sending…" : "Email me a link"}
+          <h3 className="flex items-center gap-2 text-lg font-black">
+            <User size={20} className="text-[#f5d37a]" /> Play as guest
+          </h3>
+          <p className="mb-3 mt-1 text-sm text-[#a9c4e0]">Pick a driver name and go. Your times stay on this device; log in later and they come along.</p>
+          <div className="space-y-2">
+            <input value={guest} onChange={(e) => setGuest(e.target.value)} maxLength={16} placeholder="Driver name" className={input} />
+            <button className={`${btn} w-full bg-[#f5d37a] text-[#1b1604]`} disabled={!ok}>
+              <Flag size={16} className="mr-1.5 inline" /> {ok ? "Start racing" : "Type a name to start"}
             </button>
           </div>
-          {error && <p className="mt-1.5 text-xs text-[#ffb4a8]">{error}</p>}
-          <button type="button" className="mt-2 text-xs text-[#a9c4e0] underline" onClick={() => onProfile(playerId())}>
-            <User size={12} className="mr-1 inline" /> My profile
-          </button>
         </form>
-      )}
+      </div>
+
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <div className={`${panel} p-4`}>
+          <p className="mb-2 text-center text-[11px] uppercase tracking-widest text-[#a9c4e0]">Today's medal times</p>
+          <MedalTargets par={par} />
+        </div>
+        <div className={`${panel} p-4`}>
+          <p className="mb-2 flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-widest text-[#a9c4e0]">
+            <Trophy size={12} className="text-[#f5d37a]" /> Fastest today
+          </p>
+          {top.length ? (
+            top.map((e) => (
+              <div key={e.player} className="flex items-center gap-2 py-0.5 text-sm">
+                <RankBadge rank={e.rank} />
+                <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: e.color }} />
+                <span className="min-w-0 flex-1 truncate">{e.name}</span>
+                <span className="font-mono">{formatTime(e.ticks)}</span>
+              </div>
+            ))
+          ) : (
+            <p className="text-center text-sm text-[#a9c4e0]">{board ? "No times yet — be the first!" : "Loading…"}</p>
+          )}
+        </div>
+      </div>
+      <p className="mt-4 text-center text-xs text-[#a9c4e0]">W gas · S brake · A/D steer · R restart · G ghosts · Esc garage</p>
+    </div>
+  );
+};
+
+/** Shown once after logging in if the account has no driver name yet. */
+const NamePrompt = ({ onSave }: { onSave: (name: string) => Promise<string | null> }) => {
+  const [n, setN] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <form
+        className={`${panel} w-full max-w-sm p-5 text-[#eaf4ff]`}
+        style={{ fontFamily: "'Exo 2', sans-serif" }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!n.trim()) return;
+          setBusy(true);
+          setError(await onSave(n.trim()));
+          setBusy(false);
+        }}
+      >
+        <h2 className="text-xl font-black" style={DISPLAY}>
+          Pick your driver name
+        </h2>
+        <p className="mb-3 mt-1 text-sm text-[#a9c4e0]">You only do this once — it's saved on your account and shown on the leaderboard.</p>
+        <input autoFocus value={n} onChange={(e) => setN(e.target.value)} maxLength={16} placeholder="Driver name" className={input} />
+        {error && <p className="mt-1.5 text-xs text-[#ffb4a8]">{error}</p>}
+        <button className={`${btn} mt-3 w-full bg-[#f5d37a] text-[#1b1604]`} disabled={!n.trim() || busy}>
+          {busy ? "Saving…" : "Save and race"}
+        </button>
+      </form>
+    </div>
+  );
+};
+
+/** Top of the garage: who you're racing as, with a quick name change. */
+const DriverCard = ({
+  name,
+  color,
+  account,
+  onRename,
+  onProfile,
+}: {
+  name: string;
+  color: string;
+  account: AccountInfo | null;
+  onRename: (n: string) => Promise<string | null>;
+  onProfile: () => void;
+}) => {
+  const [editing, setEditing] = useState(false);
+  const [n, setN] = useState(name);
+  const [error, setError] = useState<string | null>(null);
+  if (editing)
+    return (
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!n.trim()) return;
+          const err = await onRename(n.trim());
+          setError(err);
+          if (!err) setEditing(false);
+        }}
+      >
+        <label className="block text-xs font-semibold uppercase tracking-widest text-[#a9c4e0]">Driver name</label>
+        <div className="mt-1 flex gap-2">
+          <input autoFocus value={n} onChange={(e) => setN(e.target.value)} maxLength={16} className={input} />
+          <button className={`${btn} bg-[#f5d37a] px-3 text-sm text-[#1b1604]`} disabled={!n.trim()}>
+            Save
+          </button>
+        </div>
+        {error && <p className="mt-1 text-xs text-[#ffb4a8]">{error}</p>}
+      </form>
+    );
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="h-8 w-8 shrink-0 rounded-full border-2 border-white/40" style={{ background: color }} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-lg font-black leading-tight">{name}</p>
+        <p className="text-xs text-[#a9c4e0]">
+          {account ? (
+            <span className="inline-flex items-center gap-1 text-[#bae6fd]">
+              <BadgeCheck size={12} /> Logged in
+            </span>
+          ) : (
+            "Guest · times saved on this device"
+          )}
+        </p>
+      </div>
+      <button
+        className="rounded-lg bg-white/10 px-2 py-1.5 text-xs font-bold hover:bg-white/20"
+        onClick={() => {
+          setN(name);
+          setError(null);
+          setEditing(true);
+        }}
+      >
+        <Pencil size={12} className="mr-1 inline" /> Name
+      </button>
+      <button className="rounded-lg bg-white/10 px-2 py-1.5 text-xs font-bold hover:bg-white/20" onClick={onProfile}>
+        <User size={12} className="mr-1 inline" /> Profile
+      </button>
+    </div>
+  );
+};
+
+/** Bottom of the garage: save your progress (guests) or your account and log out. */
+const AccountBox = ({ account, onLogout }: { account: AccountInfo | null; onLogout: () => void }) => {
+  if (account)
+    return (
+      <div className="mt-3 flex items-center gap-2 rounded-xl bg-black/25 p-3 text-sm">
+        <div className="min-w-0 flex-1">
+          <p className="truncate">{account.email}</p>
+          {account.firstDay && <p className="text-xs text-[#a9c4e0]">Day #1: {shortDay(account.firstDay)}</p>}
+        </div>
+        <button className="rounded-lg bg-white/10 px-2 py-1.5 text-xs font-bold hover:bg-white/20" onClick={onLogout}>
+          <LogOut size={12} className="mr-1 inline" /> Log out
+        </button>
+      </div>
+    );
+  return (
+    <div className="mt-3 rounded-xl bg-black/25 p-3 text-sm">
+      <p className="mb-1.5 font-bold">💾 Keep your times on every device</p>
+      <p className="mb-2 text-xs text-[#a9c4e0]">Log in with your email (no password). Today's times come along.</p>
+      <LoginForm />
     </div>
   );
 };
@@ -622,7 +831,6 @@ const GarageScreen = ({
   paint,
   track,
   name,
-  setName,
   board,
   boardError,
   pb,
@@ -631,12 +839,12 @@ const GarageScreen = ({
   onWatch,
   onProfile,
   account,
-  setAccount,
+  onRename,
+  onLogout,
 }: {
   paint: PaintJob;
   track: Track;
   name: string;
-  setName: (n: string) => void;
   board: Board | null;
   boardError: string | null;
   pb: Pb | null;
@@ -645,7 +853,8 @@ const GarageScreen = ({
   onWatch: (w: WhoRef) => void;
   onProfile: (player: string) => void;
   account: AccountInfo | null;
-  setAccount: (a: AccountInfo | null) => void;
+  onRename: (n: string) => Promise<string | null>;
+  onLogout: () => void;
 }) => {
   const [tab, setTab] = useState<"today" | "hall">("today");
   const host = useRef<HTMLDivElement>(null);
@@ -725,15 +934,8 @@ const GarageScreen = ({
 
       <div className="space-y-3">
         <div className={`${panel} p-4`}>
-          <label className="block text-xs font-semibold uppercase tracking-widest text-[#a9c4e0]">Driver name</label>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={16}
-            placeholder="e.g. Gligor"
-            className="mt-1 w-full rounded-xl border border-white/20 bg-black/30 px-3 py-2.5 text-lg outline-none focus:border-[#f5d37a]"
-          />
-          <div className="mt-4 space-y-3">
+          <DriverCard name={name} color={L.body} account={account} onRename={onRename} onProfile={() => onProfile(playerId())} />
+          <div className="mt-4 space-y-3 border-t border-white/10 pt-3">
             <div>
               <p className="mb-1 text-xs uppercase tracking-widest text-[#a9c4e0]">Body</p>
               <Swatches value={L.body} onPick={(c) => set({ body: c })} />
@@ -800,7 +1002,7 @@ const GarageScreen = ({
             <p className="mb-1 text-center text-[11px] uppercase tracking-widest text-[#a9c4e0]">Today's medal times</p>
             <MedalTargets par={par} ticks={pb?.ticks} />
           </div>
-          <AccountBox account={account} setAccount={setAccount} onProfile={onProfile} />
+          <AccountBox account={account} onLogout={onLogout} />
         </div>
         <div className={`${panel} p-4`}>
           <div className="mb-2 flex gap-1.5">
@@ -1297,8 +1499,7 @@ const RaceScreen = ({
                   </span>
                   {next && (
                     <p className="mt-0.5 text-xs text-[#cfe0f4]">
-                      {formatGap(result.ticks - (next[1] as number) + 1)}s faster for {medalInfo(next[0] as Medal).icon}{" "}
-                      {medalInfo(next[0] as Medal).label}
+                      {formatGap(result.ticks - (next[1] as number) + 1)}s faster for {medalInfo(next[0] as Medal).icon} {medalInfo(next[0] as Medal).label}
                     </p>
                   )}
                 </div>
@@ -1358,6 +1559,13 @@ const Rally = () => {
   const [watchError, setWatchError] = useState<string | null>(null);
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Has this browser picked "log in" or "play as guest" yet? (Until then: the welcome screen.)
+  const [started, setStarted] = useState(loadStarted);
+  const [checked, setChecked] = useState(false);
+  const begin = () => {
+    saveStarted(true);
+    setStarted(true);
+  };
 
   const startWatch = useCallback(
     async (who: WhoRef) => {
@@ -1386,21 +1594,45 @@ const Rally = () => {
     paint.restore().then(() => setReady(true));
   }, [paint]);
   // Log in from the emailed link (#/rally?login=…), else see who's logged in on this browser.
-  useEffect(() => {
+  const loginFromLink = useCallback(() => {
     const token = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("login");
-    if (token) {
+    if (!token) return false;
+    {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/rally`);
-      verifyLogin(token)
+      // A guest's name comes along to the new account.
+      verifyLogin(token, loadStarted() ? loadName().trim() : undefined)
         .then((r) => {
           if (r.ok && r.account) {
             setAccount(r.account);
-            if (r.account.name && !loadName().trim()) setName(r.account.name);
+            if (r.account.name) setName(r.account.name);
+            begin();
             setNotice(`✅ Logged in as ${r.account.email}`);
           } else setNotice(`⚠️ ${r.error ?? "That login link didn't work."}`);
         })
         .catch(() => setNotice("⚠️ Couldn't reach the server to log you in."))
-        .finally(() => reloadBoard());
-    } else fetchMe().then(setAccount).catch(() => {});
+        .finally(() => {
+          setChecked(true);
+          reloadBoard();
+        });
+    }
+    return true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    // Opening the emailed link in a tab that already shows the game.
+    const onHash = () => loginFromLink();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [loginFromLink]);
+  useEffect(() => {
+    if (!loginFromLink())
+      fetchMe()
+        .then((a) => {
+          setAccount(a);
+          if (a?.name) setName(a.name);
+        })
+        .catch(() => {})
+        .finally(() => setChecked(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -1437,6 +1669,26 @@ const Rally = () => {
   const setName = (n: string) => {
     setNameState(n);
     saveName(n.trim().slice(0, 16));
+  };
+  /** Change the driver name (on the account too when logged in). Returns an error message or null. */
+  const rename = async (n: string): Promise<string | null> => {
+    if (account) {
+      const r = await setAccountName(n).catch(() => ({ ok: false, error: "Couldn't reach the server.", account: undefined }));
+      if (!r.ok || !r.account) return r.error ?? "Couldn't save that name.";
+      setAccount(r.account);
+      setName(r.account.name ?? n);
+      return null;
+    }
+    setName(n);
+    return null;
+  };
+  const signOut = async () => {
+    await logout();
+    setAccount(null);
+    saveStarted(false);
+    setStarted(false);
+    setNotice("You're logged out.");
+    reloadBoard();
   };
 
   if (screen === "race")
@@ -1489,12 +1741,23 @@ const Rally = () => {
           </button>
         </p>
       )}
-      {ready ? (
+      {!ready || !checked ? (
+        <p className="p-8 text-center text-[#a9c4e0]">Warming up the engine…</p>
+      ) : !account && !started ? (
+        <WelcomeScreen
+          track={track}
+          par={par}
+          board={board}
+          onGuest={(n) => {
+            setName(n);
+            begin();
+          }}
+        />
+      ) : (
         <GarageScreen
           paint={paint}
           track={track}
           name={name}
-          setName={setName}
           board={board}
           boardError={boardError}
           pb={loadPb(day)}
@@ -1506,11 +1769,11 @@ const Rally = () => {
           onWatch={startWatch}
           onProfile={setProfileOf}
           account={account}
-          setAccount={setAccount}
+          onRename={rename}
+          onLogout={signOut}
         />
-      ) : (
-        <p className="p-8 text-center text-[#a9c4e0]">Warming up the engine…</p>
       )}
+      {account && !account.name && <NamePrompt onSave={rename} />}
       {profile}
     </div>
   );

@@ -81,8 +81,8 @@ async function accountCall(body: Record<string, unknown>): Promise<{ ok: boolean
 export const requestLogin = (email: string) => accountCall({ action: "login", email });
 
 /** Finish logging in from the emailed link. */
-export async function verifyLogin(token: string): Promise<{ ok: boolean; error?: string; account?: AccountInfo }> {
-  const r = await accountCall({ action: "verify", token, player: playerId() });
+export async function verifyLogin(token: string, name?: string): Promise<{ ok: boolean; error?: string; account?: AccountInfo }> {
+  const r = await accountCall({ action: "verify", token, player: playerId(), name: name || undefined });
   if (r.ok && r.session && r.account) {
     setSession(r.session);
     setPlayerId(r.account.player);
@@ -101,6 +101,11 @@ export async function fetchMe(): Promise<AccountInfo | null> {
   }
   if (r.account) setPlayerId(r.account.player);
   return r.account ?? null;
+}
+
+/** Save the driver name on your account (shown on every device). */
+export async function setAccountName(name: string): Promise<{ ok: boolean; error?: string; account?: AccountInfo }> {
+  return accountCall({ action: "set_name", session: getSession(), name });
 }
 
 /** Log out: this browser goes back to racing as a new anonymous driver. */

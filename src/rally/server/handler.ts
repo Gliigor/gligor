@@ -21,6 +21,8 @@ export interface Account {
   email: string;
   player: string;
   created_at: string;
+  /** Driver name picked once for the account. */
+  name?: string | null;
 }
 
 /** Email-link accounts. Tokens are only ever stored as SHA-256 hashes. */
@@ -32,6 +34,7 @@ export interface AccountStore {
   accountByEmail(email: string): Promise<Account | null>;
   accountByPlayer(player: string): Promise<Account | null>;
   createAccount(email: string, player: string): Promise<Account>;
+  setAccountName(id: string, name: string): Promise<void>;
   addSession(hash: string, accountId: string): Promise<void>;
   accountBySession(hash: string): Promise<Account | null>;
   dropSession(hash: string): Promise<void>;
@@ -107,7 +110,7 @@ export async function sha256(s: string) {
 
 async function accountInfo(store: Store, a: Account) {
   const [firstDay, look] = await Promise.all([store.firstDay(a.player), store.lastLook(a.player)]);
-  return { email: a.email, player: a.player, since: a.created_at.slice(0, 10), firstDay, name: look?.name ?? null, color: look?.color ?? null };
+  return { email: a.email, player: a.player, since: a.created_at.slice(0, 10), firstDay, name: a.name || look?.name || null, color: look?.color ?? null };
 }
 
 async function handleAccount(action: string, b: Record<string, unknown>, store: Store, now: Date, deps: Deps): Promise<Reply> {
@@ -130,6 +133,8 @@ async function handleAccount(action: string, b: Record<string, unknown>, store: 
     const email = await store.useLoginToken(await sha256(token));
     if (!email) return { status: 400, body: { error: "This login link has expired or was already used — ask for a new one." } };
     const anon = PLAYER_RE.test(str("player")) ? str("player") : null;
+    // The name typed on this device (as a guest), used if the account has none yet.
+    const guestName = cleanName(b.name);
     const anonFree = anon ? !(await store.accountByPlayer(anon)) : false;
     let acc = await store.accountByEmail(email);
     if (!acc) {
@@ -138,6 +143,10 @@ async function handleAccount(action: string, b: Record<string, unknown>, store: 
     } else if (anon && anonFree && anon !== acc.player) {
       // Logging in on another browser: bring its anonymous times over.
       await store.mergePlayer(anon, acc.player);
+    }
+    if (!acc.name && guestName) {
+      await store.setAccountName(acc.id, guestName);
+      acc = { ...acc, name: guestName };
     }
     const session = randomHex(32);
     await store.addSession(await sha256(session), acc.id);
@@ -148,6 +157,14 @@ async function handleAccount(action: string, b: Record<string, unknown>, store: 
     const acc = SESSION_RE.test(session) ? await store.accountBySession(await sha256(session)) : null;
     if (!acc) return { status: 401, body: { error: "You're logged out." } };
     return { status: 200, body: { ok: true, account: await accountInfo(store, acc) } };
+  }
+  if (action === "set_name") {
+    const acc = SESSION_RE.test(session) ? await store.accountBySession(await sha256(session)) : null;
+    if (!acc) return { status: 401, body: { error: "You're logged out." } };
+    const name = cleanName(b.name);
+    if (!name) return { status: 400, body: { error: "Pick a name with letters or numbers." } };
+    await store.setAccountName(acc.id, name);
+    return { status: 200, body: { ok: true, account: await accountInfo(store, { ...acc, name }) } };
   }
   if (action === "logout") {
     if (SESSION_RE.test(session)) await store.dropSession(await sha256(session));
@@ -314,6 +331,10 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & { row
       const a = { id: String(accounts.length + 1), email, player, created_at: new Date().toISOString() };
       accounts.push(a);
       return a;
+    },
+    setAccountName: async (id, name) => {
+      const a = accounts.find((x) => x.id === id);
+      if (a) a.name = name;
     },
     addSession: async (hash, id) => {
       sessions.set(hash, id);
