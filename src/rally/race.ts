@@ -381,12 +381,12 @@ export class RallyRace {
     const want = new THREE.Vector3(Math.cos(p.heading), 0, Math.sin(p.heading));
     if (sp > 6 && forwardSpeed(c) > 0) want.lerp(new THREE.Vector3(c.vx / sp, 0, c.vz / sp), 0.35).normalize();
     this.camDir.lerp(want, 1 - Math.exp(-dt * 4.5)).normalize();
-    const back = 12.5 + sp * 0.05;
-    const up = 5.2 + sp * 0.02;
+    const back = 8.6 + sp * 0.035;
+    const up = 3.6 + sp * 0.012;
     const target = new THREE.Vector3(p.x, p.y, p.z).addScaledVector(this.camDir, -back);
     target.y = Math.max(p.y + up, target.y + up);
     this.camPos.lerp(target, 1 - Math.exp(-dt * 7));
-    const look = new THREE.Vector3(p.x, p.y + 1.3, p.z).addScaledVector(this.camDir, 6);
+    const look = new THREE.Vector3(p.x, p.y + 1.1, p.z).addScaledVector(this.camDir, 7);
     this.camLook.lerp(look, 1 - Math.exp(-dt * 12));
     this.camera.position.copy(this.camPos);
     if (this.shake > 0.01) {
@@ -395,7 +395,7 @@ export class RallyRace {
       this.shake *= Math.exp(-dt * 8);
     }
     this.camera.lookAt(this.camLook);
-    const fov = 60 + Math.min(14, sp * 0.22);
+    const fov = 58 + Math.min(10, sp * 0.16);
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 3));
       this.camera.updateProjectionMatrix();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanName, handle, memoryStore, openDays } from "./handler";
-import { HZ, encodeInputs, newCar, step } from "../sim/car";
+import { HZ, RULES_VERSION, encodeInputs, newCar, step } from "../sim/car";
 import { makeTrack } from "../sim/track";
 import { botKeys } from "../sim/bot";
 
@@ -19,8 +19,8 @@ const botRun = (skill: number) => {
   return { ticks: c.finished!, packed: encodeInputs(keys) };
 };
 
-const post = (store: ReturnType<typeof memoryStore>, body: object) =>
-  handle("POST", new URL("http://x/api/rally"), JSON.stringify(body), store, NOW);
+const post = (store: ReturnType<typeof memoryStore>, body: object, v: number = RULES_VERSION) =>
+  handle("POST", new URL("http://x/api/rally"), JSON.stringify({ v, ...body }), store, NOW);
 const get = (store: ReturnType<typeof memoryStore>, q: string) => handle("GET", new URL("http://x/api/rally?" + q), null, store, NOW);
 
 describe("leaderboard server", () => {
@@ -53,6 +53,8 @@ describe("leaderboard server", () => {
     expect((await post(store, { ...base, day: "2026-12-10", inputs: botRun(1).packed })).status).toBe(400);
     expect((await post(store, { ...base, inputs: "nope" })).status).toBe(400);
     expect((await post(store, { ...base, name: "  ", inputs: botRun(1).packed })).status).toBe(400);
+    // A page from before a game update gets a "refresh" message instead of a wrong check.
+    expect((await post(store, { ...base, inputs: botRun(1).packed }, RULES_VERSION - 1)).status).toBe(409);
     expect(store.rows.size).toBe(0);
   });
 

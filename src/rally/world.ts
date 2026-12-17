@@ -380,8 +380,8 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
       const i1 = Math.ceil((turn.s1 + 8) / DS);
       const hw = t.w[0] / 2;
       const kerb = (i: number) => (Math.floor(i / 1) % 2 ? RED : WHITE);
-      parts.push(strip(i0, i1, hw - 0.9, hw + 0.25, 0.06, kerb));
-      parts.push(strip(i0, i1, -hw - 0.25, -hw + 0.9, 0.06, kerb));
+      parts.push(strip(i0, i1, hw - 0.9, hw, 0.06, kerb));
+      parts.push(strip(i0, i1, -hw, -hw + 0.9, 0.06, kerb));
     }
     // Jump ramps: yellow and black.
     for (const lip of t.jumps) {
@@ -404,16 +404,64 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     stripMesh(parts);
   }
 
-  // ---------- Snowbanks either side ----------
+  // ---------- Crash barriers along both edges: red and white blocks ----------
+  {
+    const H = 0.8;
+    const T = 0.4;
+    const pos: number[] = [];
+    const col: number[] = [];
+    const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, cc: THREE.Color) => {
+      for (const p of [a, b, c, b, d, c]) {
+        pos.push(p.x, p.y, p.z);
+        col.push(cc.r, cc.g, cc.b);
+      }
+    };
+    const shade = new THREE.Color();
+    for (let i = 0; i < t.n - 1; i++) {
+      const base = Math.floor(i / 2) % 2 ? RED : WHITE;
+      for (const side of [-1, 1]) {
+        const l0 = side * (t.w[i] / 2);
+        const l1 = side * (t.w[i] / 2 + T);
+        const m0 = side * (t.w[i + 1] / 2);
+        const m1 = side * (t.w[i + 1] / 2 + T);
+        // Inner face (towards the road), top, outer face: [lat at i, lat at i+1, height] for each edge.
+        const faces: [[number, number, number], [number, number, number], number][] = [
+          [[l0, m0, 0], [l0, m0, H], 1],
+          [[l0, m0, H], [l1, m1, H], 0.92],
+          [[l1, m1, H], [l1, m1, 0], 0.75],
+        ];
+        for (const [[ai, an, ah], [bi, bn, bh], k] of faces) {
+          const a = roadPoint(t, i, ai, ah - 0.05);
+          const b = roadPoint(t, i, bi, bh - 0.05);
+          const c = roadPoint(t, i + 1, an, ah - 0.05);
+          const d = roadPoint(t, i + 1, bn, bh - 0.05);
+          shade.copy(base).multiplyScalar(k);
+          if (side > 0) quad(a, b, c, d, shade);
+          else quad(b, a, d, c, shade);
+        }
+      }
+    }
+    const geo = keep(new THREE.BufferGeometry());
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    geo.computeVertexNormals();
+    const mat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = quality === "high";
+    m.receiveShadow = true;
+    group.add(m);
+  }
+
+  // ---------- Snowbanks behind the barriers ----------
   {
     const prof: [number, number][] = [
-      [0.15, -0.1],
-      [0.5, 0.55],
-      [1.0, 0.95],
-      [1.7, 1.05],
-      [2.5, 0.7],
-      [3.4, 0.1],
-      [4.4, -0.6],
+      [0.45, -0.1],
+      [0.8, 0.5],
+      [1.3, 0.9],
+      [2.0, 1.05],
+      [2.8, 0.7],
+      [3.7, 0.1],
+      [4.7, -0.6],
     ];
     const n = t.n;
     const P = prof.length;
@@ -522,7 +570,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
       }
       const list = kinds.get(key)!.list;
       const span = turn.s1 - turn.s0 + 30;
-      const gap = Math.max(10, span / 9);
+      const gap = turn.hard ? Math.max(6, span / 12) : Math.max(10, span / 9);
       for (let s = turn.s0 - 24; s <= turn.s1 - 4; s += gap) {
         const i = Math.max(0, Math.min(t.n - 1, Math.round(s / DS)));
         const h = t.h[i];
@@ -543,6 +591,65 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     const pi = new THREE.InstancedMesh(postGeo, postMat, posts.length);
     posts.forEach((m, i) => pi.setMatrixAt(i, m));
     group.add(pi);
+
+    // A big yellow warning before each of the day's tricky spots, on both sides.
+    const warn = (label: string) =>
+      keep(
+        canvasTexture(512, 256, (g) => {
+          g.fillStyle = "#ffd23f";
+          g.fillRect(0, 0, 512, 256);
+          g.strokeStyle = "#1d1f24";
+          g.lineWidth = 14;
+          g.strokeRect(8, 8, 496, 240);
+          g.fillStyle = "#1d1f24";
+          g.beginPath();
+          g.moveTo(110, 40);
+          g.lineTo(190, 190);
+          g.lineTo(30, 190);
+          g.closePath();
+          g.fill();
+          g.fillStyle = "#ffd23f";
+          g.font = "bold 110px sans-serif";
+          g.textAlign = "center";
+          g.fillText("!", 110, 178);
+          g.fillStyle = "#1d1f24";
+          g.font = "bold 66px sans-serif";
+          g.fillText(label, 350, 150);
+        }),
+      );
+    const signGeo = keep(new THREE.PlaneGeometry(4.2, 2.1));
+    const signMats = new Map<string, THREE.Material>();
+    const hard = t.turns.filter((x) => x.hard);
+    for (let k = 0; k < hard.length; k++) {
+      const turn = hard[k];
+      if (k > 0 && turn.s0 - hard[k - 1].s1 < 40) continue; // second half of an S-bend
+      const next = hard[k + 1];
+      const label = next && next.s0 - turn.s1 < 40 ? "S-BEND" : "HAIRPIN";
+      if (!signMats.has(label)) {
+        const tex = warn(label);
+        signMats.set(label, keep(new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3, roughness: 0.4, side: THREE.DoubleSide })));
+      }
+      const i = Math.max(0, Math.round((turn.s0 - 60) / DS));
+      const h = t.h[i];
+      for (const side of [-1, 1]) {
+        const p = roadPoint(t, i, side * (t.w[i] / 2 + 3.2), 0);
+        p.y = Math.max(p.y, groundAt(p.x, p.z));
+        const rotY = Math.atan2(-Math.cos(h), -Math.sin(h));
+        const sign = new THREE.Mesh(signGeo, signMats.get(label)!);
+        sign.position.set(p.x, p.y + 2.6, p.z);
+        sign.rotation.y = rotY;
+        sign.castShadow = true;
+        group.add(sign);
+        for (const off of [-1.6, 1.6]) {
+          const post = new THREE.Mesh(postGeo, postMat);
+          post.position.set(p.x, p.y, p.z);
+          post.rotation.y = rotY;
+          post.translateX(off);
+          post.scale.y = 1.1;
+          group.add(post);
+        }
+      }
+    }
   }
 
   // ---------- Arches: start gantry, checkpoints, finish ----------
