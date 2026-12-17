@@ -1,13 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Brush, Flag, Ghost, Paintbrush, Play, RotateCcw, Trophy, Undo2, User, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Brush, Flag, Ghost, LogOut, Mail, Music, Paintbrush, Play, RotateCcw, Trophy, Undo2, User, Volume2, VolumeX, X } from "lucide-react";
 import { dayKey, makeTrack, Track } from "@/rally/sim/track";
-import { HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, decodeInputs, encodeInputs, formatTime, replay, RULES_VERSION } from "@/rally/sim/car";
+import { HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, decodeInputs, encodeInputs, formatGap, formatTime, replay, rulesFor } from "@/rally/sim/car";
 import { MEDALS, Medal, medalFor, medalInfo, medalTimes, parTicks } from "@/rally/sim/medals";
 import { PaintJob, PATTERNS, Pattern, SWATCHES } from "@/rally/paint";
 import { Garage } from "@/rally/garage";
 import { GhostRun, Hud, RallyRace } from "@/rally/race";
-import { Board, BoardEntry, fetchBoard, fetchGhost, fetchHall, fetchProfile, HallRow, playerId, Profile, submitRun } from "@/rally/api";
+import {
+  AccountInfo,
+  Board,
+  BoardEntry,
+  fetchBoard,
+  fetchGhost,
+  fetchHall,
+  fetchMe,
+  fetchProfile,
+  HallRow,
+  logout,
+  playerId,
+  Profile,
+  requestLogin,
+  submitRun,
+  verifyLogin,
+} from "@/rally/api";
+import { getOwnTrack, setOwnTrack } from "@/rally/music";
 import { loadName, saveName } from "@/games/shell";
 
 const btn = "rounded-xl px-4 py-2.5 font-bold transition active:scale-[0.97] disabled:opacity-40";
@@ -20,7 +37,7 @@ interface Pb {
   inputs: string;
 }
 // Personal bests are kept per rules version: runs from older rules can't be replayed.
-const pbKey = (day: string) => `pepe-rally/pb/${day}/v${RULES_VERSION}`;
+const pbKey = (day: string) => `pepe-rally/pb/${day}/v${rulesFor(day)}`;
 const loadPb = (day: string): Pb | null => {
   try {
     const j = JSON.parse(localStorage.getItem(pbKey(day)) || "null");
@@ -342,11 +359,21 @@ const ProfilePanel = ({
           <h2 className="min-w-0 flex-1 truncate text-2xl font-black" style={DISPLAY}>
             {profile?.name ?? "Driver"}
             {isMe && <span className="ml-2 rounded-md bg-[#f5d37a] px-1.5 py-0.5 align-middle text-xs text-[#1b1604]">YOU</span>}
+            {profile?.member && (
+              <span className="ml-2 inline-flex items-center gap-0.5 rounded-md bg-[#38bdf8]/25 px-1.5 py-0.5 align-middle text-xs text-[#bae6fd]" title="Has an account">
+                <BadgeCheck size={12} /> Member
+              </span>
+            )}
           </h2>
           <button className="rounded-lg bg-white/10 p-1.5 hover:bg-white/25" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
         </div>
+        {profile?.firstDay && (
+          <p className="mt-1 text-sm text-[#a9c4e0]">
+            Day #1: <b className="text-white">{shortDay(profile.firstDay)}</b>
+          </p>
+        )}
         {error && <p className="mt-3 text-sm text-[#ffb4a8]">{error}</p>}
         {!profile && !error && <p className="mt-3 text-sm text-[#a9c4e0]">Loading…</p>}
         {profile && (
@@ -414,10 +441,10 @@ const ProfilePanel = ({
                             <tr key={k} className="border-t border-white/10">
                               <td className="py-0.5">{k === cpCount - 1 ? "🏁 Finish" : `CP ${k + 1}`}</td>
                               <td className="text-right font-mono">{formatTime(t)}</td>
-                              <td className="text-right font-mono text-[#cfe0f4]">{(sector / HZ).toFixed(2)}s</td>
+                              <td className="text-right font-mono text-[#cfe0f4]">{formatGap(sector)}s</td>
                               {mySplits && (
                                 <td className={`text-right font-mono font-bold ${d === null ? "" : d <= 0 ? "text-[#7dff9a]" : "text-[#ffb4a8]"}`}>
-                                  {d === null ? "–" : `${d <= 0 ? "−" : "+"}${(Math.abs(d) / HZ).toFixed(2)}`}
+                                  {d === null ? "–" : `${d <= 0 ? "−" : "+"}${formatGap(d)}`}
                                 </td>
                               )}
                             </tr>
@@ -501,6 +528,96 @@ const HallBoard = ({ me, onProfile }: { me: string; onProfile: (player: string) 
   );
 };
 
+/** Log in with an emailed link (no password): keeps your times, Day #1 and rank on every device. */
+const AccountBox = ({
+  account,
+  setAccount,
+  onProfile,
+}: {
+  account: AccountInfo | null;
+  setAccount: (a: AccountInfo | null) => void;
+  onProfile: (player: string) => void;
+}) => {
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+  if (account)
+    return (
+      <div className="mt-3 rounded-xl bg-black/25 p-3 text-sm">
+        <p className="flex items-center gap-1.5 truncate">
+          <BadgeCheck size={15} className="shrink-0 text-[#7dd3fc]" />
+          <span className="truncate">{account.email}</span>
+        </p>
+        {account.firstDay && <p className="mt-0.5 text-xs text-[#a9c4e0]">Day #1: {shortDay(account.firstDay)}</p>}
+        <div className="mt-2 flex gap-2">
+          <button className="flex-1 rounded-lg bg-white/10 px-2 py-1.5 text-xs font-bold hover:bg-white/20" onClick={() => onProfile(account.player)}>
+            <User size={12} className="mr-1 inline" /> My profile
+          </button>
+          <button
+            className="rounded-lg bg-white/10 px-2 py-1.5 text-xs font-bold hover:bg-white/20"
+            onClick={async () => {
+              await logout();
+              setAccount(null);
+            }}
+          >
+            <LogOut size={12} className="mr-1 inline" /> Log out
+          </button>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="mt-3 rounded-xl bg-black/25 p-3 text-sm">
+      {state === "sent" ? (
+        <p className="text-[#bbf7d0]">
+          📬 Check your inbox for <b>{email.trim()}</b> and tap the link (it works for 30 minutes). Check spam if it doesn't show up.
+          <button className="mt-1 block text-xs text-[#a9c4e0] underline" onClick={() => setState("idle")}>
+            Use another email
+          </button>
+        </p>
+      ) : (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!validEmail) return;
+            setState("sending");
+            setError(null);
+            const r = await requestLogin(email.trim()).catch(() => ({ ok: false, error: "Couldn't reach the server." }));
+            if (r.ok) setState("sent");
+            else {
+              setState("idle");
+              setError(r.error ?? "Something went wrong.");
+            }
+          }}
+        >
+          <p className="mb-1.5 text-xs text-[#a9c4e0]">
+            Save your times, Day #1 and rank on every device. No password — we email you a login link.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="min-w-0 flex-1 rounded-lg border border-white/20 bg-black/30 px-2.5 py-1.5 text-sm text-white placeholder:text-white/35"
+            />
+            <button className="rounded-lg bg-[#2563eb] px-3 py-1.5 text-xs font-bold disabled:opacity-40" disabled={!validEmail || state === "sending"}>
+              <Mail size={12} className="mr-1 inline" />
+              {state === "sending" ? "Sending…" : "Email me a link"}
+            </button>
+          </div>
+          {error && <p className="mt-1.5 text-xs text-[#ffb4a8]">{error}</p>}
+          <button type="button" className="mt-2 text-xs text-[#a9c4e0] underline" onClick={() => onProfile(playerId())}>
+            <User size={12} className="mr-1 inline" /> My profile
+          </button>
+        </form>
+      )}
+    </div>
+  );
+};
+
 const GarageScreen = ({
   paint,
   track,
@@ -513,6 +630,8 @@ const GarageScreen = ({
   onRace,
   onWatch,
   onProfile,
+  account,
+  setAccount,
 }: {
   paint: PaintJob;
   track: Track;
@@ -525,6 +644,8 @@ const GarageScreen = ({
   onRace: () => void;
   onWatch: (w: WhoRef) => void;
   onProfile: (player: string) => void;
+  account: AccountInfo | null;
+  setAccount: (a: AccountInfo | null) => void;
 }) => {
   const [tab, setTab] = useState<"today" | "hall">("today");
   const host = useRef<HTMLDivElement>(null);
@@ -679,9 +800,7 @@ const GarageScreen = ({
             <p className="mb-1 text-center text-[11px] uppercase tracking-widest text-[#a9c4e0]">Today's medal times</p>
             <MedalTargets par={par} ticks={pb?.ticks} />
           </div>
-          <button className="mt-3 w-full text-center text-xs text-[#a9c4e0] underline" onClick={() => onProfile(playerId())}>
-            <User size={12} className="mr-1 inline" /> My profile
-          </button>
+          <AccountBox account={account} setAccount={setAccount} onProfile={onProfile} />
         </div>
         <div className={`${panel} p-4`}>
           <div className="mb-2 flex gap-1.5">
@@ -758,6 +877,9 @@ const RaceScreen = ({
   } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [muted, setMuted] = useState(false);
+  const [musicOff, setMusicOff] = useState(false);
+  const [ownTrack, setOwnTrackName] = useState(() => getOwnTrack()?.name ?? null);
+  const musicFile = useRef<HTMLInputElement>(null);
   const [ghostPb, setGhostPb] = useState(true);
   const [ghostTop, setGhostTop] = useState(true);
   const [ghostsOn, setGhostsOn] = useState(true);
@@ -909,6 +1031,7 @@ const RaceScreen = ({
     );
     r.ghostsOn = ghostsOnRef.current;
     setMuted(r.audio.muted);
+    setMusicOff(r.audio.musicOff);
     setRace(r);
     raceRef.current = r;
     return () => {
@@ -995,6 +1118,52 @@ const RaceScreen = ({
             >
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
+            <button
+              className={`${btn} px-3 text-sm ${musicOff ? "bg-black/45 text-white/50" : "bg-black/45"}`}
+              onClick={() => {
+                race?.audio.setMusicOff(!musicOff);
+                setMusicOff(!musicOff);
+              }}
+              title={musicOff ? "Music off" : "Music on"}
+            >
+              <Music size={16} className={musicOff ? "opacity-50" : ""} />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <input
+              ref={musicFile}
+              type="file"
+              accept="audio/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                if (!f) return;
+                setOwnTrack(f);
+                setOwnTrackName(getOwnTrack()?.name ?? null);
+                race?.audio.restartMusic();
+                e.target.value = "";
+              }}
+            />
+            <button
+              className="rounded-lg bg-black/45 px-2.5 py-1 font-bold text-white/90"
+              onClick={() => musicFile.current?.click()}
+              title="Play a music file from your own device. It stays on your device and is never uploaded."
+            >
+              🎵 {ownTrack ? <span className="inline-block max-w-[9rem] truncate align-bottom">{ownTrack}</span> : "My music"}
+            </button>
+            {ownTrack && (
+              <button
+                className="rounded-lg bg-black/45 px-2 py-1 text-white/70"
+                onClick={() => {
+                  setOwnTrack(null);
+                  setOwnTrackName(null);
+                  race?.audio.restartMusic();
+                }}
+                title="Back to the Pepe Rally track"
+              >
+                <X size={12} />
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
             <button
@@ -1041,7 +1210,7 @@ const RaceScreen = ({
               }`}
               style={DISPLAY}
             >
-              {split.delta === null ? `CP ${split.k + 1}` : `${split.delta <= 0 ? "−" : "+"}${(Math.abs(split.delta) / HZ).toFixed(3)}`}
+              {split.delta === null ? `CP ${split.k + 1}` : `${split.delta <= 0 ? "−" : "+"}${formatGap(split.delta)}`}
             </div>
           )}
         </div>
@@ -1128,7 +1297,7 @@ const RaceScreen = ({
                   </span>
                   {next && (
                     <p className="mt-0.5 text-xs text-[#cfe0f4]">
-                      {((result.ticks - (next[1] as number) + 1) / HZ).toFixed(2)}s faster for {medalInfo(next[0] as Medal).icon}{" "}
+                      {formatGap(result.ticks - (next[1] as number) + 1)}s faster for {medalInfo(next[0] as Medal).icon}{" "}
                       {medalInfo(next[0] as Medal).label}
                     </p>
                   )}
@@ -1138,7 +1307,7 @@ const RaceScreen = ({
             {result.prevPb !== null && (
               <p className={`text-center text-sm font-bold ${result.ticks <= result.prevPb ? "text-[#7dff9a]" : "text-[#ffb4a8]"}`}>
                 {result.ticks <= result.prevPb ? "−" : "+"}
-                {(Math.abs(result.ticks - result.prevPb) / HZ).toFixed(3)} vs your best
+                {formatGap(result.ticks - result.prevPb)} vs your best
               </p>
             )}
             <p className={`mt-1 text-center text-sm text-[#cfe0f4] ${watch ? "hidden" : ""}`}>
@@ -1187,6 +1356,8 @@ const Rally = () => {
   const [boardError, setBoardError] = useState<string | null>(null);
   const [watch, setWatch] = useState<Watch | null>(null);
   const [watchError, setWatchError] = useState<string | null>(null);
+  const [account, setAccount] = useState<AccountInfo | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const startWatch = useCallback(
     async (who: WhoRef) => {
@@ -1214,6 +1385,24 @@ const Rally = () => {
   useEffect(() => {
     paint.restore().then(() => setReady(true));
   }, [paint]);
+  // Log in from the emailed link (#/rally?login=…), else see who's logged in on this browser.
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("login");
+    if (token) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/rally`);
+      verifyLogin(token)
+        .then((r) => {
+          if (r.ok && r.account) {
+            setAccount(r.account);
+            if (r.account.name && !loadName().trim()) setName(r.account.name);
+            setNotice(`✅ Logged in as ${r.account.email}`);
+          } else setNotice(`⚠️ ${r.error ?? "That login link didn't work."}`);
+        })
+        .catch(() => setNotice("⚠️ Couldn't reach the server to log you in."))
+        .finally(() => reloadBoard());
+    } else fetchMe().then(setAccount).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     const prev = document.title;
     document.title = "Pepe Rally ❄️";
@@ -1292,6 +1481,14 @@ const Rally = () => {
         <span className="w-14" />
       </div>
       {watchError && <p className="mx-auto max-w-md rounded-lg bg-[#d62828]/30 px-3 py-2 text-center text-sm">{watchError}</p>}
+      {notice && (
+        <p className="mx-auto mb-2 flex max-w-md items-center justify-between gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm">
+          {notice}
+          <button onClick={() => setNotice(null)} aria-label="Close">
+            <X size={14} />
+          </button>
+        </p>
+      )}
       {ready ? (
         <GarageScreen
           paint={paint}
@@ -1308,6 +1505,8 @@ const Rally = () => {
           }}
           onWatch={startWatch}
           onProfile={setProfileOf}
+          account={account}
+          setAccount={setAccount}
         />
       ) : (
         <p className="p-8 text-center text-[#a9c4e0]">Warming up the engine…</p>

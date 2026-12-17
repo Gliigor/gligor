@@ -1,5 +1,5 @@
 /** Talks to the leaderboard (a server that replays every run before it counts). */
-import { RULES_VERSION, encodeInputs, decodeInputs } from "./sim/car";
+import { encodeInputs, decodeInputs, rulesFor } from "./sim/car";
 
 const BASE = (import.meta.env.VITE_RALLY_API as string | undefined) || "/api/rally";
 
@@ -19,6 +19,7 @@ export interface Board {
 }
 
 const LS_PLAYER = "pepe-rally/player";
+const LS_SESSION = "pepe-rally/session";
 
 /** A random id for this browser, so your best time replaces your older ones. */
 export function playerId(): string {
@@ -32,6 +33,86 @@ export function playerId(): string {
   } catch {
     return "anon" + Math.random().toString(36).slice(2, 18);
   }
+}
+
+/** After logging in, this browser races as the account's driver. */
+function setPlayerId(id: string) {
+  try {
+    localStorage.setItem(LS_PLAYER, id);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getSession(): string | null {
+  try {
+    return localStorage.getItem(LS_SESSION);
+  } catch {
+    return null;
+  }
+}
+function setSession(s: string | null) {
+  try {
+    if (s) localStorage.setItem(LS_SESSION, s);
+    else localStorage.removeItem(LS_SESSION);
+  } catch {
+    /* ignore */
+  }
+}
+
+export interface AccountInfo {
+  email: string;
+  player: string;
+  /** When the account was made (YYYY-MM-DD). */
+  since: string;
+  /** Your first day on the leaderboard ("day #1"). */
+  firstDay: string | null;
+  name: string | null;
+  color: string | null;
+}
+
+async function accountCall(body: Record<string, unknown>): Promise<{ ok: boolean; error?: string; session?: string; account?: AccountInfo }> {
+  const r = await fetch(BASE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; session?: string; account?: AccountInfo };
+  return r.ok ? { ...j, ok: true } : { ok: false, error: j.error || `HTTP ${r.status}` };
+}
+
+/** Email a login link. */
+export const requestLogin = (email: string) => accountCall({ action: "login", email });
+
+/** Finish logging in from the emailed link. */
+export async function verifyLogin(token: string): Promise<{ ok: boolean; error?: string; account?: AccountInfo }> {
+  const r = await accountCall({ action: "verify", token, player: playerId() });
+  if (r.ok && r.session && r.account) {
+    setSession(r.session);
+    setPlayerId(r.account.player);
+  }
+  return r;
+}
+
+/** Who's logged in on this browser (null if nobody). */
+export async function fetchMe(): Promise<AccountInfo | null> {
+  const session = getSession();
+  if (!session) return null;
+  const r = await accountCall({ action: "me", session });
+  if (!r.ok) {
+    if (r.error === "You're logged out.") setSession(null);
+    return null;
+  }
+  if (r.account) setPlayerId(r.account.player);
+  return r.account ?? null;
+}
+
+/** Log out: this browser goes back to racing as a new anonymous driver. */
+export async function logout() {
+  const session = getSession();
+  setSession(null);
+  try {
+    localStorage.removeItem(LS_PLAYER);
+  } catch {
+    /* ignore */
+  }
+  if (session) await accountCall({ action: "logout", session }).catch(() => {});
 }
 
 export async function fetchBoard(day: string, player?: string): Promise<Board> {
@@ -75,7 +156,7 @@ export async function submitRun(day: string, name: string, color: string, inputs
   const r = await fetch(BASE, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ v: RULES_VERSION, day, name, color, player: playerId(), inputs: encodeInputs(inputs) }),
+    body: JSON.stringify({ v: rulesFor(day), day, name, color, player: playerId(), session: getSession() ?? undefined, inputs: encodeInputs(inputs) }),
   });
   const j = (await r.json().catch(() => ({}))) as SubmitResult;
   if (!r.ok) return { ok: false, error: j.error || `HTTP ${r.status}` };
@@ -94,6 +175,10 @@ export interface ProfileDay {
 
 export interface Profile {
   player: string;
+  /** Their first day on the leaderboard. */
+  firstDay: string | null;
+  /** Has an account. */
+  member: boolean;
   name: string | null;
   color: string | null;
   podium: { firsts: number; seconds: number; thirds: number };

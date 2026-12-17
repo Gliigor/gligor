@@ -41,6 +41,12 @@ function hashSeed(s) {
 
 // src/rally/sim/track.ts
 var DS = 2;
+var RULES_FROM = [["2026-12-18", 5]];
+function rulesFor(day) {
+  let v = 4;
+  for (const [from, ver] of RULES_FROM) if (day >= from) v = ver;
+  return v;
+}
 var WIDTH = 13;
 var MAX_HEADING = 1.45;
 var TARGET_LENGTH = 1480;
@@ -190,6 +196,7 @@ function makeTrack(day) {
   checkpoints.push(finish);
   return {
     day,
+    rules: rulesFor(day),
     n,
     x: Float64Array.from(xs),
     z: Float64Array.from(zs),
@@ -223,13 +230,16 @@ var KEY_UP = 1;
 var KEY_DOWN = 2;
 var KEY_LEFT = 4;
 var KEY_RIGHT = 8;
-var RULES_VERSION = 4;
 var G = 24;
 var TRACTION = 16;
 var POWER = 200;
 var AIR = 1e-3;
 var ROLL = 0.4;
 var BRAKE = 25;
+var BRAKE_STRAIGHT = 30;
+var BRAKE_TURNING = 18;
+var STICK_TICKS = 30;
+var STICK_POWER = 0.45;
 var REVERSE = 12;
 var REV_MAX = 14;
 var STEER = 2.7;
@@ -256,6 +266,7 @@ function newCar(t) {
     finished: null,
     bump: 0,
     wall: false,
+    stick: 0,
     landed: 0,
     steer: 0
   };
@@ -291,6 +302,7 @@ var groundAt = (y, bank, lat) => y - bank * lat;
 function step(t, c, keys) {
   c.bump = 0;
   c.wall = false;
+  if (c.stick > 0) c.stick--;
   c.landed = 0;
   const done = c.finished !== null;
   if (done) keys = 0;
@@ -305,8 +317,11 @@ function step(t, c, keys) {
   const here = locate(t, c.x, c.z, c.seg);
   if (c.ground) {
     let a = 0;
-    if (up && !down) a = vf < -0.5 ? BRAKE : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION);
-    else if (down && !up) a = vf > 0.5 ? -BRAKE : -REVERSE * (1 + vf / REV_MAX);
+    const v5 = t.rules >= 5;
+    const steerAbs = c.steer < 0 ? -c.steer : c.steer;
+    const brake = v5 ? BRAKE_STRAIGHT - (BRAKE_STRAIGHT - BRAKE_TURNING) * steerAbs : BRAKE;
+    if (up && !down) a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1);
+    else if (down && !up) a = vf > 0.5 ? -brake : -REVERSE * (1 + vf / REV_MAX);
     a -= AIR * vf * (vf < 0 ? -vf : vf) + (vf > 0.2 ? ROLL : vf < -0.2 ? -ROLL : vf * 2);
     a -= G * here.grade * 0.85;
     vf += a * DT;
@@ -352,6 +367,7 @@ function step(t, c, keys) {
     c.vx *= SCRAPE_KEEP;
     c.vz *= SCRAPE_KEEP;
     c.wall = true;
+    if (t.rules >= 5) c.stick = STICK_TICKS;
     const diff = wrap(at.heading - c.heading);
     if (diff < 1.4 && diff > -1.4) c.heading += diff * 0.02;
     at = locate(t, c.x, c.z, at.i);
@@ -483,6 +499,63 @@ var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 var COLOR_RE = /^#[0-9a-f]{6}$/i;
 var PLAYER_RE = /^[a-z0-9]{8,40}$/;
 var MAX_BODY = 12e4;
+var EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+var TOKEN_RE = /^[0-9a-f]{48}$/;
+var SESSION_RE = /^[0-9a-f]{64}$/;
+var LOGIN_TTL_MIN = 30;
+var LOGINS_PER_15_MIN = 3;
+var hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+var randomHex = (bytes) => hex(crypto.getRandomValues(new Uint8Array(bytes)));
+async function sha256(s) {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
+}
+async function accountInfo(store2, a) {
+  const [firstDay, look] = await Promise.all([store2.firstDay(a.player), store2.lastLook(a.player)]);
+  return { email: a.email, player: a.player, since: a.created_at.slice(0, 10), firstDay, name: look?.name ?? null, color: look?.color ?? null };
+}
+async function handleAccount(action, b, store2, now, deps2) {
+  const str = (k) => typeof b[k] === "string" ? b[k] : "";
+  if (action === "login") {
+    const email = str("email").trim().toLowerCase();
+    if (email.length > 254 || !EMAIL_RE.test(email)) return { status: 400, body: { error: "That doesn't look like an email address." } };
+    if (!deps2.sendLoginEmail) return { status: 503, body: { error: "Email login isn't switched on yet \u2014 try again later." } };
+    if (await store2.loginTokensSince(email, new Date(now.getTime() - 15 * 6e4)) >= LOGINS_PER_15_MIN)
+      return { status: 429, body: { error: "We just sent you a few links \u2014 check your inbox (and spam), or try again in 15 minutes." } };
+    const token = randomHex(24);
+    await store2.addLoginToken(await sha256(token), email, new Date(now.getTime() + LOGIN_TTL_MIN * 6e4));
+    const link = `${deps2.linkBase ?? "https://gligor.xyz"}/#/rally?login=${token}`;
+    if (!await deps2.sendLoginEmail(email, link)) return { status: 502, body: { error: "Couldn't send the email \u2014 try again in a moment." } };
+    return { status: 200, body: { ok: true } };
+  }
+  if (action === "verify") {
+    const token = str("token");
+    if (!TOKEN_RE.test(token)) return { status: 400, body: { error: "That login link isn't valid." } };
+    const email = await store2.useLoginToken(await sha256(token));
+    if (!email) return { status: 400, body: { error: "This login link has expired or was already used \u2014 ask for a new one." } };
+    const anon = PLAYER_RE.test(str("player")) ? str("player") : null;
+    const anonFree = anon ? !await store2.accountByPlayer(anon) : false;
+    let acc = await store2.accountByEmail(email);
+    if (!acc) {
+      acc = await store2.createAccount(email, anon && anonFree ? anon : randomHex(10));
+    } else if (anon && anonFree && anon !== acc.player) {
+      await store2.mergePlayer(anon, acc.player);
+    }
+    const session2 = randomHex(32);
+    await store2.addSession(await sha256(session2), acc.id);
+    return { status: 200, body: { ok: true, session: session2, account: await accountInfo(store2, acc) } };
+  }
+  const session = str("session");
+  if (action === "me") {
+    const acc = SESSION_RE.test(session) ? await store2.accountBySession(await sha256(session)) : null;
+    if (!acc) return { status: 401, body: { error: "You're logged out." } };
+    return { status: 200, body: { ok: true, account: await accountInfo(store2, acc) } };
+  }
+  if (action === "logout") {
+    if (SESSION_RE.test(session)) await store2.dropSession(await sha256(session));
+    return { status: 200, body: { ok: true } };
+  }
+  return { status: 400, body: { error: "unknown action" } };
+}
 function openDays(now) {
   return [dayKey(now), dayKey(new Date(now.getTime() - 24 * 3600 * 1e3))];
 }
@@ -502,7 +575,7 @@ function trackFor(day) {
   return t;
 }
 var rank = (rows) => rows.map((r, i) => ({ rank: i + 1, ...r }));
-async function handle(method, url, rawBody, store2, now = /* @__PURE__ */ new Date()) {
+async function handle(method, url, rawBody, store2, now = /* @__PURE__ */ new Date(), deps2 = {}) {
   if (method === "GET") {
     const day2 = url.searchParams.get("day") || dayKey(now);
     if (!DAY_RE.test(day2)) return { status: 400, body: { error: "bad day" } };
@@ -519,10 +592,13 @@ async function handle(method, url, rawBody, store2, now = /* @__PURE__ */ new Da
       const today = dayKey(now);
       const done = days.filter((d) => d.day < today);
       const count = (r2) => done.filter((d) => d.rank === r2).length;
+      const [firstDay, acc] = await Promise.all([store2.firstDay(prof), store2.accountByPlayer(prof)]);
       return {
         status: 200,
         body: {
           player: prof,
+          firstDay,
+          member: !!acc,
           name: days[0]?.name ?? null,
           color: days[0]?.color ?? null,
           podium: { firsts: count(1), seconds: count(2), thirds: count(3) },
@@ -557,15 +633,21 @@ async function handle(method, url, rawBody, store2, now = /* @__PURE__ */ new Da
   } catch {
     return { status: 400, body: { error: "bad json" } };
   }
-  if ((typeof b.v === "number" ? b.v : 1) !== RULES_VERSION)
-    return { status: 409, body: { error: "The game was just updated \u2014 refresh the page to race the new track." } };
+  if (typeof b.action === "string") return handleAccount(b.action, b, store2, now, deps2);
   const day = typeof b.day === "string" ? b.day : "";
   if (!openDays(now).includes(day)) return { status: 400, body: { error: "That track is closed \u2014 a new one is up today." } };
+  if ((typeof b.v === "number" ? b.v : 1) !== rulesFor(day))
+    return { status: 409, body: { error: "The game was just updated \u2014 refresh the page to race the new track." } };
   const name = cleanName(b.name);
   if (!name) return { status: 400, body: { error: "Pick a name first." } };
   const color = typeof b.color === "string" && COLOR_RE.test(b.color) ? b.color.toLowerCase() : "#3fae5a";
   const player = typeof b.player === "string" && PLAYER_RE.test(b.player) ? b.player : null;
   if (!player) return { status: 400, body: { error: "bad player id" } };
+  const owner = await store2.accountByPlayer(player);
+  if (owner) {
+    const sess = typeof b.session === "string" && SESSION_RE.test(b.session) ? await store2.accountBySession(await sha256(b.session)) : null;
+    if (!sess || sess.id !== owner.id) return { status: 403, body: { error: "This driver has an account \u2014 log in to save times as them." } };
+  }
   const packed = typeof b.inputs === "string" ? b.inputs : "";
   const inputs = decodeInputs(packed);
   if (!inputs) return { status: 400, body: { error: "bad inputs" } };
@@ -614,18 +696,48 @@ async function rpc(fn, args) {
   return r.json();
 }
 var COLS = "player,name,color,ticks";
-var V = `ver=eq.${RULES_VERSION}`;
-async function countWhere(filter) {
-  const r = await rest(`rally_runs?select=player&${filter}`, { headers: { prefer: "count=exact", range: "0-0" } });
+var V = (day) => `ver=eq.${rulesFor(day)}`;
+async function countWhere(filter, table = "rally_runs", col = "player") {
+  const r = await rest(`${table}?select=${col}&${filter}`, { headers: { prefer: "count=exact", range: "0-0" } });
   const range = r.headers.get("content-range") || "*/0";
   return parseInt(range.split("/")[1] || "0", 10) || 0;
 }
+var json = (body, extra = {}) => ({
+  method: "POST",
+  headers: { "content-type": "application/json", ...extra },
+  body: JSON.stringify(body)
+});
+var ACC = "id,email,player,created_at";
+var one = async (path) => (await (await rest(path)).json())[0] ?? null;
 var store = {
-  top: async (day, limit) => (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&order=ticks.asc,improved_at.asc&limit=${limit}`)).json(),
-  count: (day) => countWhere(`day=eq.${enc(day)}&${V}`),
-  faster: (day, ticks) => countWhere(`day=eq.${enc(day)}&${V}&ticks=lt.${ticks}`),
+  addLoginToken: async (hash, email, expires) => {
+    await rest("rally_login_tokens", json({ token_hash: hash, email, expires_at: expires.toISOString() }));
+  },
+  loginTokensSince: (email, since) => countWhere(`email=eq.${enc(email)}&created_at=gte.${enc(since.toISOString())}`, "rally_login_tokens", "email"),
+  useLoginToken: async (hash) => await rpc("rally_use_token", { p_hash: hash }) || null,
+  accountByEmail: (email) => one(`rally_accounts?select=${ACC}&email=eq.${enc(email)}`),
+  accountByPlayer: (player) => one(`rally_accounts?select=${ACC}&player=eq.${enc(player)}`),
+  createAccount: async (email, player) => (await (await rest("rally_accounts", json({ email, player }, { prefer: "return=representation" }))).json())[0],
+  addSession: async (hash, accountId) => {
+    await rest("rally_sessions", json({ token_hash: hash, account_id: accountId }));
+  },
+  accountBySession: async (hash) => {
+    const r = await one(`rally_sessions?select=account:rally_accounts(${ACC})&token_hash=eq.${enc(hash)}`);
+    return r?.account ?? null;
+  },
+  dropSession: async (hash) => {
+    await rest(`rally_sessions?token_hash=eq.${enc(hash)}`, { method: "DELETE" });
+  },
+  mergePlayer: async (from, to) => {
+    await rpc("rally_merge_player", { p_from: from, p_to: to });
+  },
+  firstDay: async (player) => (await one(`rally_runs?select=day&player=eq.${enc(player)}&order=day.asc&limit=1`))?.day ?? null,
+  lastLook: (player) => one(`rally_runs?select=name,color&player=eq.${enc(player)}&order=improved_at.desc&limit=1`),
+  top: async (day, limit) => (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V(day)}&order=ticks.asc,improved_at.asc&limit=${limit}`)).json(),
+  count: (day) => countWhere(`day=eq.${enc(day)}&${V(day)}`),
+  faster: (day, ticks) => countWhere(`day=eq.${enc(day)}&${V(day)}&ticks=lt.${ticks}`),
   get: async (day, player) => {
-    const rows = await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)).json();
+    const rows = await (await rest(`rally_runs?select=${COLS}&day=eq.${enc(day)}&${V(day)}&player=eq.${enc(player)}`)).json();
     return rows[0] ?? null;
   },
   save: async (day, row, inputs, par) => {
@@ -634,7 +746,7 @@ var store = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         p_day: day,
-        p_ver: RULES_VERSION,
+        p_ver: rulesFor(day),
         p_player: row.player,
         p_name: row.name,
         p_color: row.color,
@@ -645,7 +757,7 @@ var store = {
     });
   },
   ghostOf: async (day, player) => {
-    const rows = await (await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V}&player=eq.${enc(player)}`)).json();
+    const rows = await (await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V(day)}&player=eq.${enc(player)}`)).json();
     return rows[0] ?? null;
   },
   profile: async (player) => {
@@ -657,9 +769,39 @@ var store = {
     return rows.map((r) => ({ ...r, firsts: +r.firsts, seconds: +r.seconds, thirds: +r.thirds, days: +r.days }));
   },
   ghost: async (day, rank2) => {
-    const rows = await (await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V}&order=ticks.asc,improved_at.asc&offset=${rank2 - 1}&limit=1`)).json();
+    const rows = await (await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V(day)}&order=ticks.asc,improved_at.asc&offset=${rank2 - 1}&limit=1`)).json();
     return rows[0] ?? null;
   }
+};
+var RESEND_KEY = Deno.env.get("RESEND_API_KEY");
+var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+var deps = {
+  linkBase: "https://gligor.xyz",
+  sendLoginEmail: RESEND_KEY ? async (to, link) => {
+    if (Math.random() < 0.1) rpc("rally_cleanup_tokens", {}).catch(() => {
+    });
+    const html = `<div style="font-family:system-ui,sans-serif;max-width:440px;margin:auto;padding:24px;color:#0d1b2c">
+  <h1 style="font-size:22px;margin:0 0 8px">\u2744\uFE0F Pepe Rally</h1>
+  <p>Tap the button to log in. No password needed.</p>
+  <p style="margin:24px 0"><a href="${esc(link)}" style="background:#f5d37a;color:#1b1604;padding:12px 20px;border-radius:12px;font-weight:700;text-decoration:none">Log in to Pepe Rally</a></p>
+  <p style="font-size:13px;color:#5b6b7d">The link works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.</p>
+</div>`;
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: `Bearer ${RESEND_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        from: "Pepe Rally <rally@gligor.ai>",
+        to: [to],
+        subject: "Your Pepe Rally login link",
+        html,
+        text: `Log in to Pepe Rally: ${link}
+
+The link works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.`
+      })
+    });
+    if (!r.ok) console.error("resend", r.status, await r.text());
+    return r.ok;
+  } : void 0
 };
 var CORS = {
   "access-control-allow-origin": "*",
@@ -670,12 +812,13 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   try {
     const body = req.method === "POST" ? await req.text() : null;
-    const r = await handle(req.method, new URL(req.url), body, store);
+    const r = await handle(req.method, new URL(req.url), body, store, /* @__PURE__ */ new Date(), deps);
     return new Response(JSON.stringify(r.body), {
       status: r.status,
       headers: {
         ...CORS,
         "content-type": "application/json",
+        // Profiles and boards can be cached briefly; account replies never.
         "cache-control": req.method === "GET" ? "public, max-age=5" : "no-store"
       }
     });
