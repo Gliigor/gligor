@@ -1080,6 +1080,7 @@ const RaceScreen = ({
   const [result, setResult] = useState<Result | null>(null);
   const [muted, setMuted] = useState(false);
   const [musicOff, setMusicOff] = useState(false);
+  const [musicVol, setMusicVol] = useState(0.5);
   const [ownTrack, setOwnTrackName] = useState(() => getOwnTrack()?.name ?? null);
   const musicFile = useRef<HTMLInputElement>(null);
   const [ghostPb, setGhostPb] = useState(true);
@@ -1234,6 +1235,7 @@ const RaceScreen = ({
     r.ghostsOn = ghostsOnRef.current;
     setMuted(r.audio.muted);
     setMusicOff(r.audio.musicOff);
+    setMusicVol(r.audio.musicVolume);
     setRace(r);
     raceRef.current = r;
     return () => {
@@ -1330,6 +1332,34 @@ const RaceScreen = ({
             >
               <Music size={16} className={musicOff ? "opacity-50" : ""} />
             </button>
+            <label
+              className={`flex items-center gap-2 rounded-xl bg-black/45 px-3 text-xs ${musicOff ? "opacity-50" : ""}`}
+              title={`Music volume ${Math.round(musicVol * 100)}%`}
+            >
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round(musicVol * 100)}
+                aria-label="Music volume"
+                className="w-24 accent-[#f5d37a]"
+                onChange={(e) => {
+                  const v = +e.target.value / 100;
+                  setMusicVol(v);
+                  race?.audio.setMusicVolume(v);
+                  // Dragging the slider up switches the music back on.
+                  if (musicOff && v > 0) {
+                    race?.audio.setMusicOff(false);
+                    setMusicOff(false);
+                  }
+                }}
+                // Hand the keyboard back to the car (A/D and arrows would move the slider).
+                onPointerUp={(e) => e.currentTarget.blur()}
+                onKeyUp={(e) => e.currentTarget.blur()}
+              />
+              <span className="w-8 text-right font-mono text-white/80">{Math.round(musicVol * 100)}%</span>
+            </label>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <input
