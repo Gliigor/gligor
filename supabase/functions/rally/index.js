@@ -511,7 +511,7 @@ async function sha256(s) {
 }
 async function accountInfo(store2, a) {
   const [firstDay, look] = await Promise.all([store2.firstDay(a.player), store2.lastLook(a.player)]);
-  return { email: a.email, player: a.player, since: a.created_at.slice(0, 10), firstDay, name: look?.name ?? null, color: look?.color ?? null };
+  return { email: a.email, player: a.player, since: a.created_at.slice(0, 10), firstDay, name: a.name || look?.name || null, color: look?.color ?? null };
 }
 async function handleAccount(action, b, store2, now, deps2) {
   const str = (k) => typeof b[k] === "string" ? b[k] : "";
@@ -533,12 +533,17 @@ async function handleAccount(action, b, store2, now, deps2) {
     const email = await store2.useLoginToken(await sha256(token));
     if (!email) return { status: 400, body: { error: "This login link has expired or was already used \u2014 ask for a new one." } };
     const anon = PLAYER_RE.test(str("player")) ? str("player") : null;
+    const guestName = cleanName(b.name);
     const anonFree = anon ? !await store2.accountByPlayer(anon) : false;
     let acc = await store2.accountByEmail(email);
     if (!acc) {
       acc = await store2.createAccount(email, anon && anonFree ? anon : randomHex(10));
     } else if (anon && anonFree && anon !== acc.player) {
       await store2.mergePlayer(anon, acc.player);
+    }
+    if (!acc.name && guestName) {
+      await store2.setAccountName(acc.id, guestName);
+      acc = { ...acc, name: guestName };
     }
     const session2 = randomHex(32);
     await store2.addSession(await sha256(session2), acc.id);
@@ -549,6 +554,14 @@ async function handleAccount(action, b, store2, now, deps2) {
     const acc = SESSION_RE.test(session) ? await store2.accountBySession(await sha256(session)) : null;
     if (!acc) return { status: 401, body: { error: "You're logged out." } };
     return { status: 200, body: { ok: true, account: await accountInfo(store2, acc) } };
+  }
+  if (action === "set_name") {
+    const acc = SESSION_RE.test(session) ? await store2.accountBySession(await sha256(session)) : null;
+    if (!acc) return { status: 401, body: { error: "You're logged out." } };
+    const name = cleanName(b.name);
+    if (!name) return { status: 400, body: { error: "Pick a name with letters or numbers." } };
+    await store2.setAccountName(acc.id, name);
+    return { status: 200, body: { ok: true, account: await accountInfo(store2, { ...acc, name }) } };
   }
   if (action === "logout") {
     if (SESSION_RE.test(session)) await store2.dropSession(await sha256(session));
@@ -707,7 +720,7 @@ var json = (body, extra = {}) => ({
   headers: { "content-type": "application/json", ...extra },
   body: JSON.stringify(body)
 });
-var ACC = "id,email,player,created_at";
+var ACC = "id,email,player,created_at,name";
 var one = async (path) => (await (await rest(path)).json())[0] ?? null;
 var store = {
   addLoginToken: async (hash, email, expires) => {
@@ -718,6 +731,9 @@ var store = {
   accountByEmail: (email) => one(`rally_accounts?select=${ACC}&email=eq.${enc(email)}`),
   accountByPlayer: (player) => one(`rally_accounts?select=${ACC}&player=eq.${enc(player)}`),
   createAccount: async (email, player) => (await (await rest("rally_accounts", json({ email, player }, { prefer: "return=representation" }))).json())[0],
+  setAccountName: async (id, name) => {
+    await rest(`rally_accounts?id=eq.${enc(id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+  },
   addSession: async (hash, accountId) => {
     await rest("rally_sessions", json({ token_hash: hash, account_id: accountId }));
   },

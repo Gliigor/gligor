@@ -175,6 +175,24 @@ describe("accounts (email login link)", () => {
     expect(board.entries[0].ticks).toBe(fast.ticks);
   });
 
+  it("keeps a driver name on the account: from the guest name, or set once", async () => {
+    const store = memoryStore();
+    const m = mailer();
+    await call(store, { action: "login", email: "a@example.com" }, m.deps);
+    const a = await call(store, { action: "verify", token: tokenOf(m.sent[0].link), player: "aaaaaaaaaaaa", name: "Kek" });
+    expect((a.body as { account: { name: string } }).account.name).toBe("Kek");
+    // A fresh account without a guest name has none until it picks one.
+    await call(store, { action: "login", email: "b@example.com" }, m.deps);
+    const b = await call(store, { action: "verify", token: tokenOf(m.sent[1].link), player: "bbbbbbbbbbbb" });
+    const { session, account } = b.body as { session: string; account: { name: string | null } };
+    expect(account.name).toBeNull();
+    expect((await call(store, { action: "set_name", session, name: "  " })).status).toBe(400);
+    const r = await call(store, { action: "set_name", session, name: "Pepe Fan" });
+    expect((r.body as { account: { name: string } }).account.name).toBe("Pepe Fan");
+    expect((await call(store, { action: "me", session })).body).toMatchObject({ account: { name: "Pepe Fan" } });
+    expect((await call(store, { action: "set_name", session: "0".repeat(64), name: "X" })).status).toBe(401);
+  });
+
   it("limits how many links one address can ask for", async () => {
     const store = memoryStore();
     const m = mailer();

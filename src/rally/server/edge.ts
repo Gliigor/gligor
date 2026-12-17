@@ -56,7 +56,7 @@ const json = (body: unknown, extra: Record<string, string> = {}): RequestInit =>
   headers: { "content-type": "application/json", ...extra },
   body: JSON.stringify(body),
 });
-const ACC = "id,email,player,created_at";
+const ACC = "id,email,player,created_at,name";
 const one = async <T>(path: string) => ((await (await rest(path)).json()) as T[])[0] ?? null;
 
 const store: Store = {
@@ -69,6 +69,9 @@ const store: Store = {
   accountByPlayer: (player) => one<Account>(`rally_accounts?select=${ACC}&player=eq.${enc(player)}`),
   createAccount: async (email, player) =>
     ((await (await rest("rally_accounts", json({ email, player }, { prefer: "return=representation" }))).json()) as Account[])[0],
+  setAccountName: async (id, name) => {
+    await rest(`rally_accounts?id=eq.${enc(id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+  },
   addSession: async (hash, accountId) => {
     await rest("rally_sessions", json({ token_hash: hash, account_id: accountId }));
   },
