@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { Track } from "./sim/track";
 import { Car, DT, HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, forwardSpeed, locate, newCar, speedOf, step } from "./sim/car";
 import { buildCar, CarModel } from "./carModel";
-import { buildWorld, SUN_DIR, World } from "./world";
+import { buildWorld, World } from "./world";
 import { RallyAudio } from "./audio";
 import { botKeys } from "./sim/bot";
 
@@ -198,6 +198,7 @@ export class RallyRace {
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.3, 6000);
     this.world = buildWorld(track, this.scene, quality);
+    this.renderer.toneMappingExposure = this.world.exposure;
 
     const model = buildCar(paint);
     model.setAccent(livery.accent);
@@ -376,7 +377,7 @@ export class RallyRace {
     }
     this.updateCamera(p, dt);
     this.world.updateSnow(this.camera, dt);
-    this.world.sun.position.set(p.x, p.y, p.z).addScaledVector(SUN_DIR, 140);
+    this.world.sun.position.set(p.x, p.y, p.z).addScaledVector(this.world.sunDir, 140);
     this.world.sun.target.position.set(p.x, p.y, p.z);
 
     const c = this.me.car;

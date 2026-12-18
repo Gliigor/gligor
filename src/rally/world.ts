@@ -5,10 +5,8 @@
  */
 import * as THREE from "three";
 import { Track, DS } from "./sim/track";
+import { themeFor } from "./themes";
 
-export const SUN_DIR = new THREE.Vector3(-0.55, 0.32, 0.78).normalize();
-const HORIZON = new THREE.Color("#f3d9cf");
-const ZENITH = new THREE.Color("#4f86d0");
 const SNOW = new THREE.Color("#f5f8ff");
 const SNOW_SHADE = new THREE.Color("#d9e5f5");
 
@@ -88,6 +86,10 @@ function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D)
 export interface World {
   group: THREE.Group;
   sun: THREE.DirectionalLight;
+  /** Direction towards the sun (or moon), for placing the shadow light. */
+  sunDir: THREE.Vector3;
+  /** The theme's tone-mapping exposure. */
+  exposure: number;
   /** Start lights: 0 = all off, 1..3 red lamps, 4 = green. */
   setStartLights: (n: number) => void;
   updateSnow: (camera: THREE.Camera, dt: number) => void;
@@ -106,10 +108,14 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
   };
   const r = rand(t.sceneSeed);
   const noise = makeNoise(t.sceneSeed);
+  const th = themeFor(t.day);
+  const HORIZON = new THREE.Color(th.horizon);
+  const ZENITH = new THREE.Color(th.zenith);
+  const SUN_DIR = new THREE.Vector3(...th.sunDir).normalize();
 
   // ---------- Sky, fog and light ----------
   scene.background = HORIZON.clone();
-  scene.fog = new THREE.Fog(HORIZON.clone(), 260, 2400);
+  scene.fog = th.fogDensity ? new THREE.FogExp2(HORIZON.clone(), th.fogDensity) : new THREE.Fog(HORIZON.clone(), th.fogNear, th.fogFar);
   const skyGeo = keep(new THREE.SphereGeometry(5000, 32, 16));
   const skyMat = keep(
     new THREE.ShaderMaterial({
@@ -120,14 +126,34 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
         top: { value: ZENITH },
         bottom: { value: HORIZON },
         sunDir: { value: SUN_DIR },
+        glow: { value: new THREE.Vector3(...th.glow) },
+        stars: { value: th.stars },
+        aurora: { value: th.aurora },
+        time: { value: 0 },
       },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      fragmentShader: `uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; varying vec3 vDir;
+      fragmentShader: `uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 glow;
+        uniform float stars; uniform float aurora; uniform float time; varying vec3 vDir;
+        float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 43758.5453); }
         void main(){
-          float h = max(vDir.y, 0.0);
+          vec3 d = normalize(vDir);
+          float h = max(d.y, 0.0);
           vec3 c = mix(bottom, top, pow(h, 0.55));
-          float s = max(dot(normalize(vDir), sunDir), 0.0);
-          c += vec3(1.0, 0.78, 0.55) * (pow(s, 12.0) * 0.45 + pow(s, 600.0) * 2.0);
+          float s = max(dot(d, sunDir), 0.0);
+          c += glow * (pow(s, 12.0) * 0.45 + pow(s, 600.0) * 2.0);
+          if (stars > 0.0) {
+            vec3 cell = floor(d * 260.0);
+            float st = step(0.9975, hash(cell));
+            c += vec3(st) * stars * smoothstep(0.02, 0.1, h) * (0.6 + 0.4 * sin(time * 2.0 + hash(cell) * 40.0));
+          }
+          if (aurora > 0.0) {
+            float a = atan(d.z, d.x);
+            float wave = sin(a * 3.0 + time * 0.07) * 0.06 + sin(a * 7.0 - time * 0.11) * 0.03;
+            float band = exp(-pow((h - 0.24 - wave) * 5.5, 2.0));
+            float curtain = 0.55 + 0.45 * sin(a * 40.0 + sin(a * 11.0 + time * 0.3) * 3.0);
+            vec3 ac = mix(vec3(0.1, 0.95, 0.55), vec3(0.55, 0.3, 0.95), smoothstep(0.2, 0.42, h + wave));
+            c += ac * band * curtain * 0.7 * aurora * smoothstep(0.02, 0.07, h);
+          }
           gl_FragColor = vec4(c, 1.0);
         }`,
     }),
@@ -137,9 +163,9 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
   sky.renderOrder = -1;
   group.add(sky);
 
-  const hemi = new THREE.HemisphereLight(0xcfe0ff, 0xf6f1ff, 1.15);
+  const hemi = new THREE.HemisphereLight(th.hemiSky, th.hemiGround, th.hemiIntensity);
   group.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffe0c4, 2.6);
+  const sun = new THREE.DirectionalLight(th.sunColor, th.sunIntensity);
   sun.castShadow = quality === "high";
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
@@ -566,7 +592,12 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
       const key = `${turn.dir}|${tight}`;
       if (!kinds.has(key)) {
         const tex = tight ? arrow(turn.dir, "#d62828", "#ffffff") : arrow(turn.dir, "#ffffff", "#1d1f24");
-        kinds.set(key, { mat: keep(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.25, side: THREE.DoubleSide })), list: [] });
+        kinds.set(key, {
+          mat: keep(
+            new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.25, side: THREE.DoubleSide }),
+          ),
+          list: [],
+        });
       }
       const list = kinds.get(key)!.list;
       const span = turn.s1 - turn.s0 + 30;
@@ -624,10 +655,19 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
       const turn = hard[k];
       if (k > 0 && turn.s0 - hard[k - 1].s1 < 40) continue; // second half of an S-bend
       const next = hard[k + 1];
-      const label = next && next.s0 - turn.s1 < 40 ? "S-BEND" : "HAIRPIN";
+      const label = turn.kind
+        ? { hairpin: "HAIRPIN", sbend: "S-BEND", tightens: "TIGHTENS" }[turn.kind]
+        : next && next.s0 - turn.s1 < 40
+          ? "S-BEND"
+          : "HAIRPIN";
       if (!signMats.has(label)) {
         const tex = warn(label);
-        signMats.set(label, keep(new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3, roughness: 0.4, side: THREE.DoubleSide })));
+        signMats.set(
+          label,
+          keep(
+            new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3, roughness: 0.4, side: THREE.DoubleSide }),
+          ),
+        );
       }
       const i = Math.max(0, Math.round((turn.s0 - 60) / DS));
       const h = t.h[i];
@@ -694,7 +734,9 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     m.castShadow = true;
     g.add(m);
     const tex = banner(text, bannerBg, "#ffffff", checker);
-    const bmat = keep(new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2 }));
+    const bmat = keep(
+      new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2 }),
+    );
     const b = new THREE.Mesh(keep(new THREE.PlaneGeometry(span * 1.2, span * 0.19)), bmat);
     b.position.set(0, span * 0.82, 0);
     g.add(b);
@@ -735,7 +777,17 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
         g.fillText("JUMP", 0, 6);
       }),
     );
-    const mat = keep(new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2 }));
+    const mat = keep(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        transparent: true,
+        alphaTest: 0.5,
+        side: THREE.DoubleSide,
+        emissive: 0xffffff,
+        emissiveMap: tex,
+        emissiveIntensity: 0.2,
+      }),
+    );
     const geo = keep(new THREE.PlaneGeometry(3, 3));
     for (const lip of t.jumps)
       for (const side of [-1, 1]) {
@@ -782,8 +834,8 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     const col = new Float32Array(total * 3);
     let off = 0;
     const bark = new THREE.Color("#5b3f2a");
-    const pine = new THREE.Color("#24543a");
-    const pineDark = new THREE.Color("#173826");
+    const pine = new THREE.Color(th.pine);
+    const pineDark = new THREE.Color(th.pineDark);
     geoms.forEach((gg, gi) => {
       gg.computeVertexNormals();
       const p = gg.attributes.position;
@@ -809,7 +861,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
     const mat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }));
-    const spots = scatter(quality === "high" ? 2600 : 1200, t.w[0] / 2 + 8, 0.35);
+    const spots = scatter(Math.round((quality === "high" ? 2600 : 1200) * th.trees), t.w[0] / 2 + th.treeGap, 0.35);
     const inst = new THREE.InstancedMesh(geo, mat, spots.length);
     const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -833,7 +885,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     }
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     const mat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }));
-    const spots = scatter(260, t.w[0] / 2 + 6, 0.4);
+    const spots = scatter(Math.round(260 * th.rocks), t.w[0] / 2 + 6, 0.4);
     const inst = new THREE.InstancedMesh(geo, mat, spots.length);
     const m4 = new THREE.Matrix4();
     spots.forEach((pp, i) => {
@@ -894,17 +946,61 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     }
   }
 
+  // ---------- Cabins with warm lit windows (some themes) ----------
+  if (th.cabins > 0) {
+    const wood = keep(new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.9 }));
+    const roofMat = keep(new THREE.MeshStandardMaterial({ color: SNOW, roughness: 0.85 }));
+    const glass = keep(new THREE.MeshStandardMaterial({ color: 0xffc46b, emissive: 0xffa53a, emissiveIntensity: 1.6 }));
+    const body = keep(new THREE.BoxGeometry(5.5, 3.2, 4.4));
+    body.translate(0, 1.6, 0);
+    const roof = keep(new THREE.ConeGeometry(4.4, 2.4, 4));
+    roof.rotateY(Math.PI / 4);
+    roof.scale(1.15, 1, 0.95);
+    roof.translate(0, 4.4, 0);
+    const chimney = keep(new THREE.BoxGeometry(0.6, 1.6, 0.6));
+    chimney.translate(1.4, 4.8, 0.6);
+    const win = keep(new THREE.PlaneGeometry(1.0, 0.9));
+    for (let k = 0; k < th.cabins; k++) {
+      const s = 120 + (k / th.cabins) * (t.finish - 160) + r() * 50;
+      const i = Math.min(t.n - 1, Math.round(s / DS));
+      const side = r() < 0.5 ? -1 : 1;
+      const p = roadPoint(t, i, side * (t.w[i] / 2 + 16 + r() * 16), 0);
+      if (roadDist(p.x, p.z) < t.w[i] / 2 + 12) continue;
+      p.y = groundAt(p.x, p.z) - 0.2;
+      const g = new THREE.Group();
+      g.position.copy(p);
+      g.rotation.y = Math.atan2(side * Math.cos(t.h[i]), side * Math.sin(t.h[i])) + Math.PI / 2;
+      const b = new THREE.Mesh(body, wood);
+      b.castShadow = true;
+      b.receiveShadow = true;
+      g.add(b, new THREE.Mesh(roof, roofMat), new THREE.Mesh(chimney, wood));
+      // Two windows on the side facing the road, one on each end.
+      for (const [x, z, ry] of [
+        [-1.3, 2.21, 0],
+        [1.3, 2.21, 0],
+        [2.76, 0, Math.PI / 2],
+        [-2.76, 0, -Math.PI / 2],
+      ] as const) {
+        const w = new THREE.Mesh(win, glass);
+        w.position.set(x, 1.8, z * -side);
+        w.rotation.y = ry + (side > 0 ? Math.PI : 0);
+        g.add(w);
+      }
+      group.add(g);
+    }
+  }
+
   // ---------- Distant mountains ----------
-  {
+  if (th.mountains) {
     const cx = (minX + maxX) / 2;
     const cz = (minZ + maxZ) / 2;
-    const rad = Math.max(maxX - minX, maxZ - minZ) / 2 + 1100;
+    const rad = Math.max(maxX - minX, maxZ - minZ) / 2 + th.mountainGap;
     const geo = keep(new THREE.ConeGeometry(1, 1, 7, 3));
     geo.translate(0, 0.5, 0);
     const p = geo.attributes.position;
     const col = new Float32Array(p.count * 3);
     for (let v = 0; v < p.count; v++) {
-      const cc = p.getY(v) > 0.55 ? new THREE.Color("#f7f9ff") : new THREE.Color("#8fa3c2");
+      const cc = p.getY(v) > 0.55 ? new THREE.Color("#f7f9ff") : new THREE.Color(th.mountainBase);
       col.set([cc.r, cc.g, cc.b], v * 3);
     }
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
@@ -915,7 +1011,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     for (let k = 0; k < N; k++) {
       const a = (k / N) * Math.PI * 2 + r() * 0.1;
       const d = rad + r() * 700;
-      const hgt = 380 + r() * 620;
+      const hgt = th.mountainHeight[0] + r() * (th.mountainHeight[1] - th.mountainHeight[0]);
       const w = hgt * (0.9 + r() * 0.6);
       m4.compose(
         new THREE.Vector3(cx + Math.cos(a) * d, meanY - 40, cz + Math.sin(a) * d),
@@ -928,7 +1024,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
   }
 
   // ---------- Falling snow around the camera ----------
-  const FLAKES = quality === "high" ? 3500 : 1500;
+  const FLAKES = Math.max(1, Math.round((quality === "high" ? 3500 : 1500) * th.flakes));
   const box = 90;
   const snowPos = new Float32Array(FLAKES * 3);
   for (let i = 0; i < FLAKES; i++) snowPos.set([(r() - 0.5) * box, r() * 50, (r() - 0.5) * box], i * 3);
@@ -943,13 +1039,14 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
       g.fillRect(0, 0, 32, 32);
     }),
   );
-  const snowMat = keep(new THREE.PointsMaterial({ size: 0.2, map: flakeTex, transparent: true, depthWrite: false, opacity: 0.9 }));
+  const snowMat = keep(new THREE.PointsMaterial({ size: th.flakeSize, map: flakeTex, transparent: true, depthWrite: false, opacity: 0.9 }));
   const flakes = new THREE.Points(snowGeo, snowMat);
   flakes.frustumCulled = false;
   group.add(flakes);
   let snowTime = 0;
   const updateSnow = (cam: THREE.Camera, dt: number) => {
     snowTime += dt;
+    skyMat.uniforms.time.value = snowTime;
     const p = snowGeo.attributes.position as THREE.BufferAttribute;
     const arr = p.array as Float32Array;
     const c = cam.position;
@@ -957,8 +1054,8 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
       let x = arr[i * 3];
       let y = arr[i * 3 + 1];
       let z = arr[i * 3 + 2];
-      y -= dt * (2.2 + (i % 7) * 0.25);
-      x += Math.sin(snowTime * 0.8 + i) * dt * 0.6;
+      y -= dt * (2.2 + (i % 7) * 0.25) * th.flakeFall;
+      x += Math.sin(snowTime * 0.8 + i) * dt * 0.6 + th.wind * dt;
       // Wrap flakes into a box that follows the camera.
       const half = box / 2;
       x = ((((x - c.x + half) % box) + box) % box) + c.x - half;
@@ -975,6 +1072,8 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
   return {
     group,
     sun,
+    sunDir: SUN_DIR,
+    exposure: th.exposure,
     setStartLights: (n) => {
       startLamps.forEach((m, k) => {
         const on = n === 4 ? true : k < n && k < 3;
