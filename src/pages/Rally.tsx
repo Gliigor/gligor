@@ -4,8 +4,10 @@ import {
   ArrowLeft,
   BadgeCheck,
   Brush,
+  Check,
   Flag,
   Ghost,
+  Home,
   LogOut,
   Mail,
   Music,
@@ -285,6 +287,36 @@ const Minimap = ({ track, hud }: { track: Track; hud: Hud | null }) => {
   );
 };
 
+/**
+ * While racing on a phone, two thumbs on the pads must never zoom or scroll the page.
+ * Locks the viewport scale, blocks iOS pinch gestures and two-finger moves (one finger
+ * can still scroll the finish list), and puts everything back when the race screen closes.
+ */
+const useNoZoom = () => {
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    const before = meta?.content;
+    if (meta) meta.content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover";
+    const stop = (e: Event) => e.preventDefault();
+    const multi = (e: TouchEvent) => {
+      if (e.touches.length > 1) e.preventDefault();
+    };
+    const html = document.documentElement;
+    const prevOverscroll = html.style.overscrollBehavior;
+    html.style.overscrollBehavior = "none";
+    document.addEventListener("gesturestart", stop, { passive: false });
+    document.addEventListener("gesturechange", stop, { passive: false });
+    document.addEventListener("touchmove", multi, { passive: false });
+    return () => {
+      if (meta && before !== undefined) meta.content = before;
+      html.style.overscrollBehavior = prevOverscroll;
+      document.removeEventListener("gesturestart", stop);
+      document.removeEventListener("gesturechange", stop);
+      document.removeEventListener("touchmove", multi);
+    };
+  }, []);
+};
+
 const TouchPad = ({ race }: { race: RallyRace | null }) => {
   const bits = useRef(0);
   const set = (bit: number, on: boolean) => {
@@ -293,7 +325,7 @@ const TouchPad = ({ race }: { race: RallyRace | null }) => {
   };
   const pad = (bit: number, label: string, cls = "") => (
     <button
-      className={`pointer-events-auto flex h-16 w-16 select-none items-center justify-center rounded-2xl border border-white/30 bg-black/35 text-2xl text-white active:bg-white/25 ${cls}`}
+      className={`pointer-events-auto flex h-16 w-16 touch-none select-none items-center justify-center rounded-2xl border border-white/30 bg-black/35 text-2xl text-white active:bg-white/25 ${cls}`}
       onPointerDown={(e) => {
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
         set(bit, true);
@@ -626,78 +658,382 @@ const LoginForm = ({ big = false }: { big?: boolean }) => {
   );
 };
 
-/** First screen: log in (or sign up) with your email, or play as a guest. */
-const WelcomeScreen = ({ track, par, board, onGuest }: { track: Track; par: number; board: Board | null; onGuest: (name: string) => void }) => {
-  const [guest, setGuest] = useState(() => loadName());
-  const ok = !!guest.trim();
-  const top = board?.entries.slice(0, 3) ?? [];
-  return (
-    <div className="mx-auto max-w-4xl px-4 pb-10 pt-2">
-      <div className="text-center">
-        <p className="text-sm text-[#a9c4e0]">
-          {shortDay(track.day)} · {(track.finish / 1000).toFixed(1)} km · a new snowy track every midnight
-        </p>
-        <h2 className="mt-2 text-3xl font-black sm:text-4xl" style={DISPLAY}>
-          Today's time trial
-        </h2>
-        <p className="mx-auto mt-2 max-w-xl text-[#cfe0f4]">
-          One car, one track, pure skill. Paint your car, set your fastest time and chase the gold medal. Everyone races the same track today.
-        </p>
-      </div>
+/** The car on its turntable, just to look at (painting happens in the garage). */
+const CarPreview = ({ paint, className = "" }: { paint: PaintJob; className?: string }) => {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!host.current) return;
+    const g = new Garage(host.current, paint);
+    g.painting = false;
+    // Let a phone still scroll the page past the preview (sideways drags spin the car).
+    const c = host.current.querySelector("canvas");
+    if (c) c.style.touchAction = "pan-y";
+    return () => g.dispose();
+  }, [paint]);
+  return <div ref={host} className={className} />;
+};
 
-      <div className="mt-6 grid gap-3 md:grid-cols-2">
-        <div className={`${panel} p-5`}>
-          <h3 className="flex items-center gap-2 text-lg font-black">
-            <BadgeCheck size={20} className="text-[#7dd3fc]" /> Log in or sign up
-          </h3>
-          <p className="mb-3 mt-1 text-sm text-[#a9c4e0]">No password. We email you a link. Your name, times, Day #1 and rank follow you to every device.</p>
-          <LoginForm big />
-          <p className="mt-2 text-xs text-[#a9c4e0]">New here? The same link makes your account.</p>
+const yesterdayOf = (day: string) => {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/** Yesterday's final top 3. */
+const YesterdayPodium = ({ day, onProfile }: { day: string; onProfile: (player: string) => void }) => {
+  const yday = useMemo(() => yesterdayOf(day), [day]);
+  const ypar = useMemo(() => parTicks(makeTrack(yday)), [yday]);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    setBoard(null);
+    setError(false);
+    fetchBoard(yday, playerId())
+      .then(setBoard)
+      .catch(() => setError(true));
+  }, [yday]);
+  const top = board?.entries.slice(0, 3) ?? [];
+  const mine = board?.me && board.me.rank > 3 ? board.me : null;
+  return (
+    <div className={`${panel} p-4`}>
+      <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-[#a9c4e0]">
+        <Trophy size={12} className="text-[#f5d37a]" /> Yesterday's podium · {shortDay(yday)}
+      </p>
+      {error ? (
+        <p className="text-sm text-[#ffb4a8]">Couldn't load yesterday's times.</p>
+      ) : !board ? (
+        <p className="text-sm text-[#a9c4e0]">Loading…</p>
+      ) : !top.length ? (
+        <p className="text-sm text-[#a9c4e0]">Nobody raced yesterday.</p>
+      ) : (
+        <ol className="space-y-1">
+          {[...top, ...(mine ? [mine] : [])].map((e) => (
+            <li
+              key={e.player}
+              className={`flex items-center gap-2 rounded-lg px-2 py-1 text-sm ${e.player === playerId() ? "bg-[#f5d37a]/20 text-[#fff1c4]" : "bg-white/5"}`}
+            >
+              <RankBadge rank={e.rank} />
+              <span className="h-3 w-3 shrink-0 rounded-full border border-white/30" style={{ background: e.color }} />
+              <button className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => onProfile(e.player)}>
+                {e.name}
+              </button>
+              <MedalIcon medal={medalFor(e.ticks, ypar)} size="text-sm" />
+              <span className="font-mono tabular-nums">{formatTime(e.ticks)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+};
+
+/** Your rank and time today, or the time to beat. */
+const TodayCard = ({
+  board,
+  pb,
+  par,
+  account,
+  onBoards,
+}: {
+  board: Board | null;
+  pb: Pb | null;
+  par: number;
+  account: AccountInfo | null;
+  onBoards: () => void;
+}) => {
+  const me = board?.me ?? null;
+  const ticks = me?.ticks ?? pb?.ticks ?? null;
+  const leader = board?.entries[0] ?? null;
+  const medal = ticks ? medalFor(ticks, par) : null;
+  const m = medalTimes(par);
+  const next =
+    ticks && medal !== "elite"
+      ? medal === "gold"
+        ? { label: "Elite", at: m.elite }
+        : medal === "silver"
+          ? { label: "Gold", at: m.gold }
+          : { label: "Silver", at: m.silver }
+      : null;
+  return (
+    <div className={`${panel} p-4`}>
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-[11px] font-bold uppercase tracking-widest text-[#a9c4e0]">Your time today</p>
+        <button className="text-xs font-bold text-[#7dd3fc] hover:underline" onClick={onBoards}>
+          All leaderboards →
+        </button>
+      </div>
+      {ticks ? (
+        <div className="flex items-center gap-3">
+          <div className="text-center">
+            <p className="text-3xl font-black leading-none" style={DISPLAY}>
+              {me ? `#${me.rank}` : "–"}
+            </p>
+            <p className="mt-1 text-[11px] text-[#a9c4e0]">{board ? `of ${board.total}` : "…"}</p>
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-mono text-xl font-bold tabular-nums text-[#fff1c4]">
+              {formatTime(ticks)} <MedalIcon medal={medal} />
+            </p>
+            <p className="text-xs text-[#a9c4e0]">
+              {next ? (
+                <>
+                  {formatGap(ticks - next.at)}s faster for {next.label}
+                </>
+              ) : (
+                "Elite — top of the medals!"
+              )}
+              {leader && me && leader.player !== me.player && (
+                <>
+                  {" "}
+                  · #1 {leader.name} {formatTime(leader.ticks)}
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <p className="text-lg font-black leading-snug">
+            {leader ? (
+              <>
+                Set your time and try to beat <span style={{ color: leader.color }}>{leader.name}</span>{" "}
+                <span className="font-mono text-[#fff1c4]">{formatTime(leader.ticks)}</span>!
+              </>
+            ) : board ? (
+              "No times yet today — be the first on the board!"
+            ) : (
+              "Set your time and try to beat today's #1!"
+            )}
+          </p>
+          {!account && <p className="mt-1 text-xs text-[#a9c4e0]">Guests are on the board too. Log in to keep your times on every device.</p>}
+        </div>
+      )}
+      <div className="mt-3">
+        <MedalTargets par={par} ticks={ticks} />
+      </div>
+    </div>
+  );
+};
+
+/** Who you are: log in / play as guest, or your driver with name, profile and log out. */
+const PlayerCard = ({
+  account,
+  started,
+  name,
+  color,
+  guestName,
+  setGuestName,
+  onGuest,
+  onRename,
+  onProfile,
+  onLogout,
+}: {
+  account: AccountInfo | null;
+  started: boolean;
+  name: string;
+  color: string;
+  guestName: string;
+  setGuestName: (n: string) => void;
+  onGuest: () => void;
+  onRename: (n: string) => Promise<string | null>;
+  onProfile: () => void;
+  onLogout: () => void;
+}) => {
+  if (!account && !started)
+    return (
+      <div className={`${panel} p-4`}>
+        <h3 className="flex items-center gap-2 text-lg font-black">
+          <BadgeCheck size={20} className="text-[#7dd3fc]" /> Log in or sign up
+        </h3>
+        <p className="mb-2 mt-0.5 text-xs text-[#a9c4e0]">No password — we email you a link. Your name, times and rank follow you to every device.</p>
+        <LoginForm big />
+        <div className="my-3 flex items-center gap-2 text-[11px] uppercase tracking-widest text-[#a9c4e0]">
+          <span className="h-px flex-1 bg-white/15" /> or play as guest <span className="h-px flex-1 bg-white/15" />
         </div>
         <form
-          className={`${panel} p-5`}
+          className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (ok) onGuest(guest.trim().slice(0, 16));
+            if (guestName.trim()) onGuest();
           }}
         >
-          <h3 className="flex items-center gap-2 text-lg font-black">
-            <User size={20} className="text-[#f5d37a]" /> Play as guest
-          </h3>
-          <p className="mb-3 mt-1 text-sm text-[#a9c4e0]">Pick a driver name and go. Your times stay on this device; log in later and they come along.</p>
-          <div className="space-y-2">
-            <input value={guest} onChange={(e) => setGuest(e.target.value)} maxLength={16} placeholder="Driver name" className={input} />
-            <button className={`${btn} w-full bg-[#f5d37a] text-[#1b1604]`} disabled={!ok}>
-              <Flag size={16} className="mr-1.5 inline" /> {ok ? "Start racing" : "Type a name to start"}
-            </button>
-          </div>
+          <input value={guestName} onChange={(e) => setGuestName(e.target.value)} maxLength={16} placeholder="Driver name" className={input} />
+          <button className={`${btn} shrink-0 bg-[#f5d37a] text-[#1b1604]`} disabled={!guestName.trim()}>
+            Go
+          </button>
         </form>
       </div>
-
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
-        <div className={`${panel} p-4`}>
-          <p className="mb-2 text-center text-[11px] uppercase tracking-widest text-[#a9c4e0]">Today's medal times</p>
-          <MedalTargets par={par} />
+    );
+  return (
+    <div className={`${panel} p-4`}>
+      <DriverCard name={name} color={color} account={account} onRename={onRename} onProfile={onProfile} />
+      {account ? (
+        <div className="mt-3 flex items-center gap-2 border-t border-white/10 pt-3 text-xs text-[#a9c4e0]">
+          <span className="min-w-0 flex-1 truncate">{account.firstDay ? `Racing since Day #1: ${shortDay(account.firstDay)}` : account.email}</span>
+          <button className="rounded-lg bg-white/10 px-2 py-1.5 font-bold text-white hover:bg-white/20" onClick={onLogout}>
+            <LogOut size={12} className="mr-1 inline" /> Log out
+          </button>
         </div>
-        <div className={`${panel} p-4`}>
-          <p className="mb-2 flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-widest text-[#a9c4e0]">
-            <Trophy size={12} className="text-[#f5d37a]" /> Fastest today
-          </p>
-          {top.length ? (
-            top.map((e) => (
-              <div key={e.player} className="flex items-center gap-2 py-0.5 text-sm">
-                <RankBadge rank={e.rank} />
-                <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: e.color }} />
-                <span className="min-w-0 flex-1 truncate">{e.name}</span>
-                <span className="font-mono">{formatTime(e.ticks)}</span>
-              </div>
-            ))
+      ) : (
+        <div className="mt-3 border-t border-white/10 pt-3">
+          <p className="mb-1.5 text-xs text-[#a9c4e0]">💾 Log in to keep your times on every device (no password):</p>
+          <LoginForm />
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** Today's full board and the podium-days table, in a pop-up. */
+const BoardsModal = ({
+  board,
+  boardError,
+  par,
+  onWatch,
+  onProfile,
+  onClose,
+}: {
+  board: Board | null;
+  boardError: string | null;
+  par: number;
+  onWatch: (w: WhoRef) => void;
+  onProfile: (player: string) => void;
+  onClose: () => void;
+}) => {
+  const [tab, setTab] = useState<"today" | "hall">("today");
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className={`${panel} flex max-h-[90dvh] w-full max-w-lg flex-col p-4 text-[#eaf4ff]`}
+        style={{ fontFamily: "'Exo 2', sans-serif" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-2 flex items-center gap-1.5">
+          <button
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-bold ${tab === "today" ? "bg-white/20 text-white" : "text-[#a9c4e0] hover:bg-white/10"}`}
+            onClick={() => setTab("today")}
+          >
+            <Trophy size={14} className="text-[#f5d37a]" /> Today's fastest
+          </button>
+          <button
+            className={`rounded-lg px-2.5 py-1 text-sm font-bold ${tab === "hall" ? "bg-white/20 text-white" : "text-[#a9c4e0] hover:bg-white/10"}`}
+            onClick={() => setTab("hall")}
+          >
+            🏆 Podium days
+          </button>
+          <button className="ml-auto rounded-lg p-1.5 hover:bg-white/10" onClick={onClose} aria-label="Close">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="min-h-0 overflow-y-auto">
+          {tab === "today" ? (
+            <Leaderboard board={board} me={playerId()} error={boardError} par={par} onWatch={onWatch} onProfile={onProfile} />
           ) : (
-            <p className="text-center text-sm text-[#a9c4e0]">{board ? "No times yet — be the first!" : "Loading…"}</p>
+            <HallBoard me={playerId()} onProfile={onProfile} />
           )}
         </div>
       </div>
-      <p className="mt-4 text-center text-xs text-[#a9c4e0]">W gas · S brake · A/D steer · R restart · G ghosts · Esc garage</p>
+    </div>
+  );
+};
+
+/** The first screen: who you are, yesterday's podium, your time today, then your car with Play. */
+const HomeScreen = ({
+  paint,
+  track,
+  par,
+  name,
+  board,
+  boardError,
+  pb,
+  account,
+  started,
+  onGuest,
+  onPlay,
+  onGarage,
+  onWatch,
+  onProfile,
+  onRename,
+  onLogout,
+}: {
+  paint: PaintJob;
+  track: Track;
+  par: number;
+  name: string;
+  board: Board | null;
+  boardError: string | null;
+  pb: Pb | null;
+  account: AccountInfo | null;
+  started: boolean;
+  onGuest: (name: string) => void;
+  onPlay: () => void;
+  onGarage: () => void;
+  onWatch: (w: WhoRef) => void;
+  onProfile: (player: string) => void;
+  onRename: (n: string) => Promise<string | null>;
+  onLogout: () => void;
+}) => {
+  const [guestName, setGuestName] = useState(() => loadName());
+  const [boards, setBoards] = useState(false);
+  const needsName = !account && !started;
+  const guestOk = !!guestName.trim();
+  const play = () => {
+    if (needsName) {
+      if (!guestOk) return;
+      onGuest(guestName.trim().slice(0, 16));
+    }
+    onPlay();
+  };
+  return (
+    <div className="mx-auto max-w-5xl space-y-3 px-3 pb-10 sm:px-4">
+      <div className="grid gap-3 md:grid-cols-3">
+        <PlayerCard
+          account={account}
+          started={started}
+          name={name}
+          color={paint.livery.body}
+          guestName={guestName}
+          setGuestName={setGuestName}
+          onGuest={play}
+          onRename={onRename}
+          onProfile={() => onProfile(playerId())}
+          onLogout={onLogout}
+        />
+        <YesterdayPodium day={track.day} onProfile={onProfile} />
+        <TodayCard board={board} pb={pb} par={par} account={account} onBoards={() => setBoards(true)} />
+      </div>
+
+      <div className={`${panel} overflow-hidden`}>
+        <div className="relative h-[260px] sm:h-[340px]">
+          <CarPreview paint={paint} className="absolute inset-0" />
+          <div className="pointer-events-none absolute left-3 top-3 rounded-lg bg-black/45 px-2.5 py-1 text-xs text-white/90">
+            {niceDay(track.day)} · {(track.finish / 1000).toFixed(1)} km · new track every midnight
+          </div>
+        </div>
+        <div className="flex flex-col gap-2 p-3 sm:flex-row">
+          <button className={`${btn} flex-1 bg-[#f5d37a] py-4 text-xl text-[#1b1604]`} disabled={needsName && !guestOk} onClick={play}>
+            <Flag size={20} className="mr-2 inline" />
+            {needsName && !guestOk ? "Log in or pick a name to play" : "Play today's track"}
+          </button>
+          <button className={`${btn} border border-white/25 bg-white/5 py-4 text-lg sm:w-48`} onClick={onGarage}>
+            <Paintbrush size={18} className="mr-2 inline" /> Garage
+          </button>
+        </div>
+      </div>
+      <p className="hidden text-center text-xs text-[#a9c4e0] md:block">W gas · S brake · A/D steer · R restart · G ghosts · Esc home</p>
+      {boards && (
+        <BoardsModal
+          board={board}
+          boardError={boardError}
+          par={par}
+          onWatch={onWatch}
+          onProfile={(p) => {
+            setBoards(false);
+            onProfile(p);
+          }}
+          onClose={() => setBoards(false)}
+        />
+      )}
     </div>
   );
 };
@@ -804,59 +1140,7 @@ const DriverCard = ({
   );
 };
 
-/** Bottom of the garage: save your progress (guests) or your account and log out. */
-const AccountBox = ({ account, onLogout }: { account: AccountInfo | null; onLogout: () => void }) => {
-  if (account)
-    return (
-      <div className="mt-3 flex items-center gap-2 rounded-xl bg-black/25 p-3 text-sm">
-        <div className="min-w-0 flex-1">
-          <p className="truncate">{account.email}</p>
-          {account.firstDay && <p className="text-xs text-[#a9c4e0]">Day #1: {shortDay(account.firstDay)}</p>}
-        </div>
-        <button className="rounded-lg bg-white/10 px-2 py-1.5 text-xs font-bold hover:bg-white/20" onClick={onLogout}>
-          <LogOut size={12} className="mr-1 inline" /> Log out
-        </button>
-      </div>
-    );
-  return (
-    <div className="mt-3 rounded-xl bg-black/25 p-3 text-sm">
-      <p className="mb-1.5 font-bold">💾 Keep your times on every device</p>
-      <p className="mb-2 text-xs text-[#a9c4e0]">Log in with your email (no password). Today's times come along.</p>
-      <LoginForm />
-    </div>
-  );
-};
-
-const GarageScreen = ({
-  paint,
-  track,
-  name,
-  board,
-  boardError,
-  pb,
-  par,
-  onRace,
-  onWatch,
-  onProfile,
-  account,
-  onRename,
-  onLogout,
-}: {
-  paint: PaintJob;
-  track: Track;
-  name: string;
-  board: Board | null;
-  boardError: string | null;
-  pb: Pb | null;
-  par: number;
-  onRace: () => void;
-  onWatch: (w: WhoRef) => void;
-  onProfile: (player: string) => void;
-  account: AccountInfo | null;
-  onRename: (n: string) => Promise<string | null>;
-  onLogout: () => void;
-}) => {
-  const [tab, setTab] = useState<"today" | "hall">("today");
+const GarageScreen = ({ paint, onDone, onRace }: { paint: PaintJob; onDone: () => void; onRace: () => void }) => {
   const host = useRef<HTMLDivElement>(null);
   const garage = useRef<Garage | null>(null);
   const [, force] = useState(0);
@@ -934,8 +1218,10 @@ const GarageScreen = ({
 
       <div className="space-y-3">
         <div className={`${panel} p-4`}>
-          <DriverCard name={name} color={L.body} account={account} onRename={onRename} onProfile={() => onProfile(playerId())} />
-          <div className="mt-4 space-y-3 border-t border-white/10 pt-3">
+          <h2 className="mb-3 flex items-center gap-2 text-lg font-black" style={DISPLAY}>
+            <Paintbrush size={18} className="text-[#f5d37a]" /> Garage
+          </h2>
+          <div className="space-y-3">
             <div>
               <p className="mb-1 text-xs uppercase tracking-widest text-[#a9c4e0]">Body</p>
               <Swatches value={L.body} onPick={(c) => set({ body: c })} />
@@ -978,52 +1264,26 @@ const GarageScreen = ({
               </button>
             </div>
           </div>
-          <button
-            className={`${btn} mt-4 w-full bg-[#f5d37a] py-3.5 text-lg text-[#1b1604]`}
-            disabled={!name.trim()}
-            onClick={() => {
-              paint.save();
-              onRace();
-            }}
-          >
-            <Flag size={18} className="mr-2 inline" />
-            {name.trim() ? "Race today's track" : "Type a name to race"}
-          </button>
-          <p className="mt-2 text-center text-xs text-[#a9c4e0]">
-            {niceDay(track.day)} · {(track.finish / 1000).toFixed(1)} km · new track every midnight
-            {pb && (
-              <>
-                <br />
-                Your best today: <b className="font-mono text-[#fff1c4]">{formatTime(pb.ticks)}</b> <MedalIcon medal={medalFor(pb.ticks, par)} size="text-sm" />
-              </>
-            )}
-          </p>
-          <div className="mt-3">
-            <p className="mb-1 text-center text-[11px] uppercase tracking-widest text-[#a9c4e0]">Today's medal times</p>
-            <MedalTargets par={par} ticks={pb?.ticks} />
-          </div>
-          <AccountBox account={account} onLogout={onLogout} />
-        </div>
-        <div className={`${panel} p-4`}>
-          <div className="mb-2 flex gap-1.5">
+          <div className="mt-4 flex gap-2">
             <button
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-bold ${tab === "today" ? "bg-white/20 text-white" : "text-[#a9c4e0] hover:bg-white/10"}`}
-              onClick={() => setTab("today")}
+              className={`${btn} flex-1 border border-white/25 bg-white/5`}
+              onClick={() => {
+                paint.save();
+                onDone();
+              }}
             >
-              <Trophy size={14} className="text-[#f5d37a]" /> Today's fastest
+              <Check size={16} className="mr-1.5 inline" /> Done
             </button>
             <button
-              className={`rounded-lg px-2.5 py-1 text-sm font-bold ${tab === "hall" ? "bg-white/20 text-white" : "text-[#a9c4e0] hover:bg-white/10"}`}
-              onClick={() => setTab("hall")}
+              className={`${btn} flex-1 bg-[#f5d37a] text-[#1b1604]`}
+              onClick={() => {
+                paint.save();
+                onRace();
+              }}
             >
-              🏆 Podium days
+              <Flag size={16} className="mr-1.5 inline" /> Race
             </button>
           </div>
-          {tab === "today" ? (
-            <Leaderboard board={board} me={playerId()} error={boardError} compact par={par} onWatch={onWatch} onProfile={onProfile} />
-          ) : (
-            <HallBoard me={playerId()} onProfile={onProfile} />
-          )}
         </div>
       </div>
     </div>
@@ -1095,6 +1355,7 @@ const RaceScreen = ({
   opts.current = { ghostPb, ghostTop };
   const pbRef = useRef<Pb | null>(loadPb(track.day));
   const touch = useMemo(() => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches, []);
+  useNoZoom();
 
   useEffect(() => {
     try {
@@ -1299,15 +1560,15 @@ const RaceScreen = ({
   const cpCount = track.checkpoints.length;
 
   return (
-    <div className="fixed inset-0 bg-black text-white">
-      <div ref={host} className="absolute inset-0" />
+    <div className="fixed inset-0 touch-manipulation select-none bg-black text-white [-webkit-touch-callout:none]">
+      <div ref={host} className="absolute inset-0 touch-none" />
 
       {/* Top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
         <div className="pointer-events-auto flex flex-col gap-2">
           <div className="flex gap-2">
-            <button className={`${btn} bg-black/45 px-3 text-sm`} onClick={onGarage} title="Paint shop (Esc)">
-              <Paintbrush size={16} className="mr-1 inline" /> Garage
+            <button className={`${btn} bg-black/45 px-3 text-sm`} onClick={onGarage} title="Back to the start screen (Esc)">
+              <Home size={16} className="mr-1 inline" /> Home
             </button>
             <button className={`${btn} bg-black/45 px-3 text-sm`} onClick={() => race?.restart()} title="Restart (R)">
               <RotateCcw size={16} />
@@ -1472,7 +1733,7 @@ const RaceScreen = ({
           <div className="text-8xl font-black text-white drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]" style={DISPLAY}>
             {Math.ceil(hud.countdown)}
           </div>
-          <p className="mt-3 rounded-xl bg-black/45 px-4 py-2 text-sm">W gas · S brake · A/D steer · R restart · G ghosts · Esc garage</p>
+          <p className="mt-3 rounded-xl bg-black/45 px-4 py-2 text-sm">W gas · S brake · A/D steer · R restart · G ghosts · Esc home</p>
         </div>
       )}
       {hud?.phase === "racing" && hud.ticks < HZ * 0.8 && (
@@ -1499,7 +1760,7 @@ const RaceScreen = ({
       </div>
       {!touch && (
         <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs text-white/70 sm:block">
-          W/S gas & brake · A/D steer · R restart · G ghosts · Esc garage
+          W/S gas & brake · A/D steer · R restart · G ghosts · Esc home
         </p>
       )}
       {touch && !watch && hud?.phase !== "finished" && <TouchPad race={race} />}
@@ -1562,7 +1823,7 @@ const RaceScreen = ({
                 </button>
               )}
               <button className={`${btn} border border-white/25 bg-white/5`} onClick={onGarage}>
-                <Paintbrush size={16} className="mr-1 inline" /> Garage
+                <Home size={16} className="mr-1 inline" /> Home
               </button>
             </div>
           </div>
@@ -1581,7 +1842,7 @@ const Rally = () => {
   const [profileOf, setProfileOf] = useState<string | null>(null);
   const paint = useMemo(() => new PaintJob(), []);
   const [ready, setReady] = useState(false);
-  const [screen, setScreen] = useState<"garage" | "race">("garage");
+  const [screen, setScreen] = useState<"home" | "garage" | "race">("home");
   const [name, setNameState] = useState(loadName);
   const [board, setBoard] = useState<Board | null>(null);
   const [boardError, setBoardError] = useState<string | null>(null);
@@ -1680,7 +1941,7 @@ const Rally = () => {
     const check = () => {
       const d = dayKey(new Date());
       if (d === day) return;
-      if (screen === "garage") {
+      if (screen !== "race") {
         setDay(d);
         setNewTrackOut(false);
       } else setNewTrackOut(true);
@@ -1748,7 +2009,7 @@ const Rally = () => {
           reloadBoard={reloadBoard}
           onGarage={() => {
             setWatch(null);
-            setScreen("garage");
+            setScreen("home");
           }}
           watch={watch}
           par={par}
@@ -1763,7 +2024,7 @@ const Rally = () => {
               className="rounded-lg bg-[#f5d37a] px-3 py-1.5 font-bold text-[#1b1604]"
               onClick={() => {
                 setWatch(null);
-                setScreen("garage");
+                setScreen("home");
               }}
             >
               Go to today's track
@@ -1802,32 +2063,37 @@ const Rally = () => {
       )}
       {!ready || !checked ? (
         <p className="p-8 text-center text-[#a9c4e0]">Warming up the engine…</p>
-      ) : !account && !started ? (
-        <WelcomeScreen
-          track={track}
-          par={par}
-          board={board}
-          onGuest={(n) => {
-            setName(n);
-            begin();
-          }}
-        />
-      ) : (
+      ) : screen === "garage" ? (
         <GarageScreen
           paint={paint}
-          track={track}
-          name={name}
-          board={board}
-          boardError={boardError}
-          pb={loadPb(day)}
-          par={par}
+          onDone={() => setScreen("home")}
           onRace={() => {
             setWatch(null);
             setScreen("race");
           }}
+        />
+      ) : (
+        <HomeScreen
+          paint={paint}
+          track={track}
+          par={par}
+          name={name}
+          board={board}
+          boardError={boardError}
+          pb={loadPb(day)}
+          account={account}
+          started={started}
+          onGuest={(n) => {
+            setName(n);
+            begin();
+          }}
+          onPlay={() => {
+            setWatch(null);
+            setScreen("race");
+          }}
+          onGarage={() => setScreen("garage")}
           onWatch={startWatch}
           onProfile={setProfileOf}
-          account={account}
           onRename={rename}
           onLogout={signOut}
         />
