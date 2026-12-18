@@ -653,16 +653,27 @@ const LoginForm = ({ big = false }: { big?: boolean }) => {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "checking">("idle");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Why the code box is showing: a fresh email, the sending limit, or "I already have a code".
+  const [why, setWhy] = useState<"sent" | "limit" | "have">("sent");
   const valid = EMAIL_OK.test(email.trim());
   const send = async () => {
+    const onCodeScreen = state === "sent";
     setState("sending");
     setError(null);
-    const r = await requestLogin(email.trim()).catch(() => ({ ok: false, error: "Couldn't reach the server." }));
+    const r: { ok: boolean; status?: number; error?: string } = await requestLogin(email.trim()).catch(() => ({
+      ok: false,
+      error: "Couldn't reach the server.",
+    }));
     if (r.ok) {
       setCode("");
+      setWhy("sent");
+      setState("sent");
+    } else if (r.status === 429) {
+      // Too many emails for now, but the codes already sent still work: let them type one.
+      setWhy("limit");
       setState("sent");
     } else {
-      setState((s) => (s === "sending" && code ? "sent" : "idle"));
+      setState(onCodeScreen ? "sent" : "idle");
       setError(r.error ?? "Something went wrong.");
     }
   };
@@ -689,11 +700,24 @@ const LoginForm = ({ big = false }: { big?: boolean }) => {
           if (code.length === 4) check(code);
         }}
       >
-        <p className="font-bold">📬 Check your email</p>
-        <p className="mt-1">
-          We sent a 4-digit code to <b>{email.trim()}</b>. Type it here — you can read it on your phone. It works for 30 minutes; check spam if you don't see
-          it.
-        </p>
+        <p className="font-bold">{why === "limit" ? "📬 We already emailed you codes" : why === "have" ? "🔢 Type your code" : "📬 Check your email"}</p>
+        {why === "sent" && (
+          <p className="mt-1">
+            We sent a 4-digit code to <b>{email.trim()}</b>. Type it here — you can read it on your phone. It works for 30 minutes; check spam if you don't see
+            it.
+          </p>
+        )}
+        {why === "limit" && (
+          <p className="mt-1">
+            You can get 3 emails per 15 minutes, so we didn't send another one. Type the code from the <b>newest</b> email to <b>{email.trim()}</b> (check spam
+            too). You can ask for a new code again in 15 minutes.
+          </p>
+        )}
+        {why === "have" && (
+          <p className="mt-1">
+            Type the code from the <b>newest</b> email we sent to <b>{email.trim()}</b>. Codes work for 30 minutes.
+          </p>
+        )}
         <div className="mt-2 flex gap-2">
           <input
             autoFocus
@@ -757,6 +781,20 @@ const LoginForm = ({ big = false }: { big?: boolean }) => {
         </button>
       </div>
       {error && <p className="mt-1.5 text-xs text-[#ffb4a8]">{error}</p>}
+      {valid && (
+        <button
+          type="button"
+          className="mt-1.5 text-xs text-[#a9c4e0] underline"
+          onClick={() => {
+            setError(null);
+            setCode("");
+            setWhy("have");
+            setState("sent");
+          }}
+        >
+          I already have a code
+        </button>
+      )}
     </form>
   );
 };

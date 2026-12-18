@@ -73,10 +73,10 @@ export interface AccountInfo {
   color: string | null;
 }
 
-async function accountCall(body: Record<string, unknown>): Promise<{ ok: boolean; error?: string; session?: string; account?: AccountInfo }> {
+async function accountCall(body: Record<string, unknown>): Promise<{ ok: boolean; status?: number; error?: string; session?: string; account?: AccountInfo }> {
   const r = await fetch(BASE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; session?: string; account?: AccountInfo };
-  return r.ok ? { ...j, ok: true } : { ok: false, error: j.error || `HTTP ${r.status}` };
+  return r.ok ? { ...j, ok: true, status: r.status } : { ok: false, status: r.status, error: j.error || `HTTP ${r.status}` };
 }
 
 /** Email a login link. */
