@@ -1672,13 +1672,28 @@ const Rally = () => {
       document.title = prev;
     };
   }, []);
-  // Roll over to the new track at midnight (only while in the garage).
+  // Roll over to the new track at midnight. In the garage it switches right away; mid-race
+  // (or watching a replay) we offer a button instead of yanking the track away. Also checked
+  // when the tab comes back into view, since a sleeping laptop or phone skips the timer.
+  const [newTrackOut, setNewTrackOut] = useState(false);
   useEffect(() => {
-    const id = setInterval(() => {
+    const check = () => {
       const d = dayKey(new Date());
-      if (d !== day && screen === "garage") setDay(d);
-    }, 30000);
-    return () => clearInterval(id);
+      if (d === day) return;
+      if (screen === "garage") {
+        setDay(d);
+        setNewTrackOut(false);
+      } else setNewTrackOut(true);
+    };
+    check();
+    const id = setInterval(check, 30000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
   }, [day, screen]);
 
   const reloadBoard = useCallback(() => {
@@ -1741,6 +1756,20 @@ const Rally = () => {
           onProfile={setProfileOf}
           onRaceSelf={() => setWatch(null)}
         />
+        {newTrackOut && (
+          <div className="fixed bottom-16 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-white/20 bg-[#0d1b2c]/90 px-4 py-2.5 text-sm text-white shadow-lg backdrop-blur-md">
+            <span>🆕 A new track is out today!</span>
+            <button
+              className="rounded-lg bg-[#f5d37a] px-3 py-1.5 font-bold text-[#1b1604]"
+              onClick={() => {
+                setWatch(null);
+                setScreen("garage");
+              }}
+            >
+              Go to today's track
+            </button>
+          </div>
+        )}
         {profile}
       </>
     );
