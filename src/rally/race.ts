@@ -138,7 +138,9 @@ class Runner {
     const dirDiff = hd - at.heading;
     let pitch = Math.atan(at.grade * Math.cos(dirDiff));
     if (!this.car.ground) pitch = Math.atan2(this.car.vy, Math.max(4, speedOf(this.car))) * 0.6;
-    const roll = Math.atan(at.bank * Math.cos(dirDiff)) - this.car.steer * Math.min(1, speedOf(this.car) / 40) * 0.05;
+    // No lean from steering while airborne on rules that don't allow steering in the air.
+    const lean = this.car.ground || this.track.rules < 6 ? this.car.steer * Math.min(1, speedOf(this.car) / 40) * 0.05 : 0;
+    const roll = Math.atan(at.bank * Math.cos(dirDiff)) - lean;
     g.rotation.order = "YZX";
     g.rotation.set(roll, -hd, pitch);
     this.model.animate(p.dist + (c.dist - p.dist) * a, p.steer + (c.steer - p.steer) * a);

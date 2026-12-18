@@ -41,8 +41,8 @@ const BRAKE_TURNING = 18;
 const STICK_TICKS = 30;
 const STICK_POWER = 0.45;
 /** Rules 6: steering costs speed. Engine pull drops and the tyres scrub while turned. */
-const STEER_POWER_LOSS = 0.3;
-const STEER_SCRUB = 0.045;
+const STEER_POWER_LOSS = 0.5;
+const STEER_SCRUB = 0.09;
 const REVERSE = 12;
 const REV_MAX = 14;
 const STEER = 2.7;

@@ -39,7 +39,9 @@ async function rest(path: string, init: RequestInit = {}) {
 const enc = encodeURIComponent;
 async function rpc(fn: string, args: Record<string, unknown>) {
   const r = await rest(`rpc/${fn}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
-  return r.json();
+  // Functions that return nothing answer with an empty body (204), which isn't JSON.
+  const text = await r.text();
+  return text ? JSON.parse(text) : null;
 }
 const COLS = "player,name,color,ticks";
 /** Only runs made under that day's rules. */

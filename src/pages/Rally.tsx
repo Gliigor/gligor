@@ -511,7 +511,7 @@ const ProfilePanel = ({
                           <th className="text-right font-semibold">Time</th>
                           <th className="text-right font-semibold">Sector</th>
                           {mySplits && <th className="text-right font-semibold">vs you</th>}
-                          {speeds && <th className="text-right font-semibold">Speed</th>}
+                          {speeds && <th className="text-right font-semibold">km/h</th>}
                           {speeds && mySpeeds && <th className="text-right font-semibold">vs you</th>}
                         </tr>
                       </thead>
@@ -1454,7 +1454,7 @@ const SplitTable = ({
           <th className="font-semibold">Checkpoint</th>
           <th className="text-right font-semibold">Time</th>
           {cmpSplits && <th className="text-right font-semibold">{cmpLabel}</th>}
-          {speeds && <th className="text-right font-semibold">Speed</th>}
+          {speeds && <th className="text-right font-semibold">km/h</th>}
           {speeds && cmpSpeeds && <th className="text-right font-semibold">{cmpLabel}</th>}
         </tr>
       </thead>
@@ -1472,7 +1472,7 @@ const SplitTable = ({
                   {d === null ? "–" : `${d <= 0 ? "−" : "+"}${formatGap(d)}`}
                 </td>
               )}
-              {speeds && <td className="text-right font-mono">{v === undefined ? "–" : `${kmh(v)} km/h`}</td>}
+              {speeds && <td className="text-right font-mono">{v === undefined ? "–" : kmh(v)}</td>}
               {speeds && cmpSpeeds && (
                 <td className={`text-right font-mono font-bold ${dv === null || dv === 0 ? "" : dv > 0 ? good : bad}`}>{dv === null ? "–" : kmhGap(dv)}</td>
               )}
