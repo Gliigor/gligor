@@ -167,7 +167,12 @@ async function handleAccount(action: string, b: Record<string, unknown>, store: 
       acc = await store.createAccount(email, anon && anonFree ? anon : randomHex(10));
     } else if (anon && anonFree && anon !== acc.player) {
       // Logging in on another browser: bring its anonymous times over.
-      await store.mergePlayer(anon, acc.player);
+      // The login code is already used up, so a failed merge must not block the login.
+      try {
+        await store.mergePlayer(anon, acc.player);
+      } catch (e) {
+        console.error("merge", e);
+      }
     }
     if (!acc.name && guestName) {
       await store.setAccountName(acc.id, guestName);

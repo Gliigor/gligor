@@ -229,6 +229,22 @@ describe("accounts (email login link)", () => {
     expect((await call(store, { action: "verify_code", email: "me@example.com", code: c2 })).status).toBe(400);
   });
 
+  it("logs in on a device where you already raced as a guest, even if moving those times fails", async () => {
+    const store = memoryStore();
+    const m = mailer();
+    // An account made on another device.
+    await call(store, { action: "login", email: "t@example.com" }, m.deps);
+    await call(store, { action: "verify_code", email: "t@example.com", code: m.sent[0].code, player: "aaaaaaaaaaaa" });
+    // This device has its own guest driver; moving its times blows up.
+    store.mergePlayer = async () => {
+      throw new Error("db 500");
+    };
+    await call(store, { action: "login", email: "t@example.com" }, m.deps);
+    const r = await call(store, { action: "verify_code", email: "t@example.com", code: m.sent[1].code, player: "bbbbbbbbbbbb" });
+    expect(r.status).toBe(200);
+    expect((r.body as { account: { player: string } }).account.player).toBe("aaaaaaaaaaaa");
+  });
+
   it("only the newest code works", async () => {
     const store = memoryStore();
     const m = mailer();

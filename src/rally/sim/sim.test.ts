@@ -186,6 +186,27 @@ describe("rules from 19 December", () => {
     expect(run("2026-12-19", 1)).toBeCloseTo(run("2026-12-18", 1), 6);
     expect(run("2026-12-18", 1 | 8) - run("2026-12-19", 1 | 8)).toBeGreaterThan(0.2);
     expect(run("2026-12-19", 1) - run("2026-12-19", 1 | 8)).toBeGreaterThan(0.3);
+    // Full lock at full throttle can't keep speed any more: from ~110 km/h it slows down.
+    const lock = (day: string) => {
+      const base = makeTrack(day);
+      const n = base.n;
+      const t = {
+        ...base,
+        w: new Float64Array(n).fill(400),
+        y: new Float64Array(n),
+        bank: new Float64Array(n),
+        h: new Float64Array(n),
+        x: Float64Array.from({ length: n }, (_, i) => i * 2),
+        z: new Float64Array(n),
+      };
+      const c = newCar(t);
+      for (let i = 0; i < 180; i++) step(t, c, 1);
+      const v0 = speedOf(c);
+      for (let i = 0; i < 300; i++) step(t, c, 1 | 4);
+      return speedOf(c) - v0;
+    };
+    expect(lock("2026-12-18")).toBeGreaterThan(10);
+    expect(lock("2026-12-19")).toBeLessThan(0);
 
     const air = (day: string) => {
       const t = makeTrack(day);

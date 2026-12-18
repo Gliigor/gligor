@@ -359,8 +359,8 @@ var BRAKE_STRAIGHT = 30;
 var BRAKE_TURNING = 18;
 var STICK_TICKS = 30;
 var STICK_POWER = 0.45;
-var STEER_POWER_LOSS = 0.3;
-var STEER_SCRUB = 0.045;
+var STEER_POWER_LOSS = 0.5;
+var STEER_SCRUB = 0.09;
 var REVERSE = 12;
 var REV_MAX = 14;
 var STEER = 2.7;
@@ -384,6 +384,7 @@ function newCar(t) {
     lat: 0,
     nextCp: 0,
     splits: [],
+    splitSpeeds: [],
     finished: null,
     exact: null,
     bump: 0,
@@ -537,6 +538,7 @@ function step(t, c, keys) {
   if (c.finished === null) {
     while (c.nextCp < t.checkpoints.length && c.s >= t.checkpoints[c.nextCp]) {
       c.splits.push(c.tick);
+      c.splitSpeeds.push(Math.sqrt(c.vx * c.vx + c.vz * c.vz));
       c.nextCp++;
     }
     if (c.nextCp >= t.checkpoints.length) {
@@ -556,7 +558,7 @@ function replay(t, inputs) {
   const c = newCar(t);
   const n = Math.min(inputs.length, MAX_TICKS);
   for (let i = 0; i < n && c.finished === null; i++) step(t, c, inputs[i]);
-  return { finished: c.finished, exact: c.exact, splits: c.splits };
+  return { finished: c.finished, exact: c.exact, splits: c.splits, splitSpeeds: c.splitSpeeds };
 }
 function encodeInputs(inputs) {
   const out = [];
@@ -693,7 +695,11 @@ async function handleAccount(action, b, store2, now, deps2) {
     if (!acc) {
       acc = await store2.createAccount(email, anon && anonFree ? anon : randomHex(10));
     } else if (anon && anonFree && anon !== acc.player) {
-      await store2.mergePlayer(anon, acc.player);
+      try {
+        await store2.mergePlayer(anon, acc.player);
+      } catch (e) {
+        console.error("merge", e);
+      }
     }
     if (!acc.name && guestName) {
       await store2.setAccountName(acc.id, guestName);
@@ -860,7 +866,8 @@ async function rest(path, init = {}) {
 var enc = encodeURIComponent;
 async function rpc(fn, args) {
   const r = await rest(`rpc/${fn}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
-  return r.json();
+  const text = await r.text();
+  return text ? JSON.parse(text) : null;
 }
 var COLS = "player,name,color,ticks";
 var V = (day) => `ver=eq.${rulesFor(day)}`;
