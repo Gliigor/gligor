@@ -1,10 +1,11 @@
 import { CSSProperties, ReactNode } from "react";
-import { ArrowRight, Github, Mail, Sparkles, Swords, Timer, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, Flag, Github, Mail, Snowflake, Sparkles, Swords, Timer, Trophy, Users } from "lucide-react";
 import { CatalogItem, featuredGame, games, tools } from "@/content/catalog";
 
 export const SECTIONS = [
   { id: "home", label: "Home" },
   { id: "pepetle", label: "Pepetle" },
+  { id: "rally", label: "Pepe Rally" },
   { id: "games", label: "Games" },
   { id: "tools", label: "Tools" },
   { id: "contact", label: "Contact" },
@@ -93,8 +94,8 @@ export function PepetleSection() {
         </p>
         <h2 className="fx-h2 mt-2">Pepetle</h2>
         <p className="fx-lead">
-          Numbered runs of tiny puzzles: words, a mini crossword, mines, angles, queens, mini sudoku and more. Work through run #1, #2, #3… or send a
-          friend the link: same puzzles, same order, best time wins.
+          Numbered runs of tiny puzzles: words, a mini crossword, mines, angles, queens, mini sudoku and more. Work through run #1, #2, #3… or send a friend the
+          link: same puzzles, same order, best time wins.
         </p>
         <ul className="mt-5 flex flex-wrap justify-center gap-2 text-sm">
           <li className="fx-pill">
@@ -111,6 +112,39 @@ export function PepetleSection() {
           </a>
           <a href="#/pepetle/play/wordle" className="gx-btn gx-btn-ghost">
             Practice a puzzle
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function RallySection() {
+  return (
+    <div className="fx-section-inner">
+      <div className="fx-rise fx-feature" style={rise(0)}>
+        <p className="gx-eyebrow flex items-center justify-center gap-2">
+          <Snowflake size={14} aria-hidden /> New · daily race
+        </p>
+        <h2 className="fx-h2 mt-2">Pepe Rally</h2>
+        <p className="fx-lead">
+          A new snowy track every day. Paint your car, drive with W A S D and chase the fastest time. Everyone races the same track, so you can watch the #1 run
+          and try to beat it.
+        </p>
+        <ul className="mt-5 flex flex-wrap justify-center gap-2 text-sm">
+          <li className="fx-pill">
+            <CalendarDays size={14} aria-hidden /> New track daily
+          </li>
+          <li className="fx-pill">
+            <Timer size={14} aria-hidden /> About 40 s a run
+          </li>
+          <li className="fx-pill">
+            <Trophy size={14} aria-hidden /> Daily leaderboard
+          </li>
+        </ul>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <a href="#/rally" className="gx-btn gx-btn-primary">
+            <Flag size={18} aria-hidden /> Race today's track
           </a>
         </div>
       </div>
@@ -157,8 +191,7 @@ export function ContactSection() {
   return (
     <div className="fx-section-inner text-center">
       <Heading eyebrow="The lantern by the pond" title="Say hi">
-        I'm Gligor, a developer in the Netherlands. I build practical tools in TypeScript and React, starting with problems of my
-        own.
+        I'm Gligor, a developer in the Netherlands. I build practical tools in TypeScript and React, starting with problems of my own.
       </Heading>
       <div className="fx-rise flex flex-wrap justify-center gap-3" style={rise(3)}>
         <a href="mailto:gligor@jancev.com" className="gx-btn gx-btn-primary">
@@ -183,6 +216,7 @@ export function ContactSection() {
 export const SECTION_VIEWS: Record<SectionId, (p: { onExplore?: () => void }) => JSX.Element> = {
   home: HomeSection,
   pepetle: PepetleSection,
+  rally: RallySection,
   games: GamesSection,
   tools: ToolsSection,
   contact: ContactSection,

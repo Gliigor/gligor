@@ -26,7 +26,9 @@ export function playerId(): string {
   try {
     let id = localStorage.getItem(LS_PLAYER);
     if (!id || !/^[a-z0-9]{16,40}$/.test(id)) {
-      id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 20);
+      id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(36).padStart(2, "0"))
+        .join("")
+        .slice(0, 20);
       localStorage.setItem(LS_PLAYER, id);
     }
     return id;
@@ -83,6 +85,16 @@ export const requestLogin = (email: string) => accountCall({ action: "login", em
 /** Finish logging in from the emailed link. */
 export async function verifyLogin(token: string, name?: string): Promise<{ ok: boolean; error?: string; account?: AccountInfo }> {
   const r = await accountCall({ action: "verify", token, player: playerId(), name: name || undefined });
+  if (r.ok && r.session && r.account) {
+    setSession(r.session);
+    setPlayerId(r.account.player);
+  }
+  return r;
+}
+
+/** Finish logging in with the 4-digit code from the email (handy when the email is on another device). */
+export async function verifyCode(email: string, code: string, name?: string): Promise<{ ok: boolean; error?: string; account?: AccountInfo }> {
+  const r = await accountCall({ action: "verify_code", email, code, player: playerId(), name: name || undefined });
   if (r.ok && r.session && r.account) {
     setSession(r.session);
     setPlayerId(r.account.player);

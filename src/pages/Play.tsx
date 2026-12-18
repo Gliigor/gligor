@@ -21,7 +21,11 @@ type Mode = { kind: "home" } | { kind: "host" } | { kind: "guest"; code: string 
 const BG = "#061210";
 const logo = <img src={pepeboLogo} alt="" aria-hidden width={36} height={36} className="h-9 w-9 object-contain" />;
 
-const clean = (v: string | null) => (v ?? "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+const clean = (v: string | null) =>
+  (v ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "")
+    .slice(0, 4);
 
 const GameTiles = ({
   pick,
@@ -159,11 +163,7 @@ const Room = ({ c, onLeave }: { c: Ctl; onLeave: () => void }) => {
             <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">
               {c.isHost ? "Pick a game — everyone goes there" : "The host picks the game"}
             </p>
-            <GameTiles
-              current={v.game}
-              players={v.players.length}
-              pick={c.isHost ? (id) => c.act({ type: "pick", game: id }) : undefined}
-            />
+            <GameTiles current={v.game} players={v.players.length} pick={c.isHost ? (id) => c.act({ type: "pick", game: id }) : undefined} />
             {!c.isHost && <p className="mt-2 text-center text-xs text-[#a9c7a0]">You'll be taken there automatically.</p>}
           </div>
           <ChatPanel social={v.social} me={c.me} send={(text) => c.act({ type: "chat", text })} />
@@ -177,9 +177,7 @@ const Room = ({ c, onLeave }: { c: Ctl; onLeave: () => void }) => {
   );
 };
 
-const HostRoom = ({ name, onLeave }: { name: string; onLeave: () => void }) => (
-  <Room c={useHostGame(party, name, true)} onLeave={onLeave} />
-);
+const HostRoom = ({ name, onLeave }: { name: string; onLeave: () => void }) => <Room c={useHostGame(party, name, true)} onLeave={onLeave} />;
 const GuestRoom = ({ name, code, onLeave }: { name: string; code: string; onLeave: () => void }) => (
   <Room c={useGuestGame(party, name, code)} onLeave={onLeave} />
 );
@@ -284,20 +282,6 @@ const Play = () => {
               Or play on your own against bots
             </p>
             <GameTiles solo={() => cleanName && saveName(cleanName)} />
-          </div>
-          <div>
-            <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">🏁 Daily race</p>
-            <Link
-              to="/rally"
-              onClick={() => cleanName && saveName(cleanName)}
-              className="block rounded-2xl border border-[#9cc9ff]/50 bg-gradient-to-br from-[#203a5e]/80 to-[#0b1d2e]/80 px-3 py-3 text-left transition hover:border-[#cfe5ff]"
-            >
-              <span className="flex items-center justify-between gap-2">
-                <b className="text-base text-[#eaf4ff]">❄️ Pepe Rally</b>
-                <span className="text-[11px] text-[#a9c4e0]">Time trial · leaderboard</span>
-              </span>
-              <span className="mt-0.5 block text-xs text-[#cfe0f4]">Paint your car and race a new snowy track every day. WASD, pure skill, beat everyone's time.</span>
-            </Link>
           </div>
         </div>
       )}

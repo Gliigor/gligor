@@ -60,9 +60,10 @@ const ACC = "id,email,player,created_at,name";
 const one = async <T>(path: string) => ((await (await rest(path)).json()) as T[])[0] ?? null;
 
 const store: Store = {
-  addLoginToken: async (hash, email, expires) => {
-    await rest("rally_login_tokens", json({ token_hash: hash, email, expires_at: expires.toISOString() }));
+  addLoginToken: async (hash, email, expires, codeHash) => {
+    await rest("rally_login_tokens", json({ token_hash: hash, email, expires_at: expires.toISOString(), code_hash: codeHash ?? null }));
   },
+  useLoginCode: async (email, codeHash) => ((await rpc("rally_use_code", { p_email: email, p_hash: codeHash })) as string | null) || null,
   loginTokensSince: (email, since) => countWhere(`email=eq.${enc(email)}&created_at=gte.${enc(since.toISOString())}`, "rally_login_tokens", "email"),
   useLoginToken: async (hash) => ((await rpc("rally_use_token", { p_hash: hash })) as string | null) || null,
   accountByEmail: (email) => one<Account>(`rally_accounts?select=${ACC}&email=eq.${enc(email)}`),
@@ -112,9 +113,9 @@ const store: Store = {
     });
   },
   ghostOf: async (day, player) => {
-    const rows = (await (
-      await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V(day)}&player=eq.${enc(player)}`)
-    ).json()) as (Row & { inputs: string })[];
+    const rows = (await (await rest(`rally_runs?select=${COLS},inputs&day=eq.${enc(day)}&${V(day)}&player=eq.${enc(player)}`)).json()) as (Row & {
+      inputs: string;
+    })[];
     return rows[0] ?? null;
   },
   profile: async (player) => {
@@ -139,14 +140,15 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const deps: Deps = {
   linkBase: "https://gligor.xyz",
   sendLoginEmail: RESEND_KEY
-    ? async (to, link) => {
+    ? async (to, link, code) => {
         // Now and then, clear out old login links.
         if (Math.random() < 0.1) rpc("rally_cleanup_tokens", {}).catch(() => {});
         const html = `<div style="font-family:system-ui,sans-serif;max-width:440px;margin:auto;padding:24px;color:#0d1b2c">
   <h1 style="font-size:22px;margin:0 0 8px">❄️ Pepe Rally</h1>
-  <p>Tap the button to log in. No password needed.</p>
-  <p style="margin:24px 0"><a href="${esc(link)}" style="background:#f5d37a;color:#1b1604;padding:12px 20px;border-radius:12px;font-weight:700;text-decoration:none">Log in to Pepe Rally</a></p>
-  <p style="font-size:13px;color:#5b6b7d">The link works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.</p>
+  <p>Type this code in the game to log in. No password needed.</p>
+  <p style="margin:20px 0;font-size:40px;font-weight:800;letter-spacing:12px;font-family:ui-monospace,Menlo,monospace">${esc(code)}</p>
+  <p style="font-size:14px">On the same device? You can also <a href="${esc(link)}" style="color:#1a6fd1;font-weight:600">tap here to log in</a>.</p>
+  <p style="font-size:13px;color:#5b6b7d">The code works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.</p>
 </div>`;
         const r = await fetch("https://api.resend.com/emails", {
           method: "POST",
@@ -154,9 +156,9 @@ const deps: Deps = {
           body: JSON.stringify({
             from: "Pepe Rally <rally@gligor.ai>",
             to: [to],
-            subject: "Your Pepe Rally login link",
+            subject: `${code} is your Pepe Rally code`,
             html,
-            text: `Log in to Pepe Rally: ${link}\n\nThe link works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.`,
+            text: `Your Pepe Rally code: ${code}\n\nOr log in on this device: ${link}\n\nThe code works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.`,
           }),
         });
         if (!r.ok) console.error("resend", r.status, await r.text());

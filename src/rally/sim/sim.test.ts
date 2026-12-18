@@ -169,6 +169,66 @@ describe("driving", () => {
   });
 });
 
+describe("rules from 19 December", () => {
+  it("steering costs speed, and the car can't steer in the air", () => {
+    expect(rulesFor("2026-12-18")).toBe(5);
+    expect(rulesFor("2026-12-19")).toBe(6);
+    const run = (day: string, keys: number) => {
+      const t = makeTrack(day);
+      const c = newCar(t);
+      c.vx = 35 * dcos(c.heading);
+      c.vz = 35 * dsin(c.heading);
+      // A quarter second of full throttle (short enough to stay clear of the barriers).
+      for (let i = 0; i < 15; i++) step(t, c, keys);
+      return speedOf(c);
+    };
+    // Straight on: the same as before. Steering on the throttle: slower than before.
+    expect(run("2026-12-19", 1)).toBeCloseTo(run("2026-12-18", 1), 6);
+    expect(run("2026-12-18", 1 | 8) - run("2026-12-19", 1 | 8)).toBeGreaterThan(0.2);
+    expect(run("2026-12-19", 1) - run("2026-12-19", 1 | 8)).toBeGreaterThan(0.3);
+
+    const air = (day: string) => {
+      const t = makeTrack(day);
+      const c = newCar(t);
+      c.ground = false;
+      c.vy = 5;
+      c.steer = 1;
+      const h = c.heading;
+      step(t, c, 8);
+      return c.heading - h;
+    };
+    expect(air("2026-12-18")).not.toBe(0);
+    expect(air("2026-12-19")).toBe(0);
+  });
+});
+
+describe("exact finish times (rules 6)", () => {
+  it("finish times land between steps, not on whole 1/60 s steps", () => {
+    const fracs: number[] = [];
+    for (const day of ["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22"]) {
+      const t = makeTrack(day);
+      const c = newCar(t);
+      const keys: number[] = [];
+      while (c.finished === null && c.tick < 60 * 200) {
+        keys.push(botKeys(t, c, 1));
+        step(t, c, keys[keys.length - 1]);
+      }
+      expect(c.exact).not.toBeNull();
+      expect(c.exact!).toBeGreaterThan(c.finished! - 1);
+      expect(c.exact!).toBeLessThanOrEqual(c.finished!);
+      fracs.push(c.exact! % 1);
+      // The server's replay agrees to the thousandth of a tick.
+      expect(replay(t, Uint8Array.from(keys)).exact).toBe(c.exact);
+    }
+    expect(fracs.some((f) => f > 0.001 && f < 0.999)).toBe(true);
+    // Old days still finish on whole steps.
+    const t = makeTrack("2026-12-18");
+    const c = newCar(t);
+    while (c.finished === null && c.tick < 60 * 200) step(t, c, botKeys(t, c, 1));
+    expect(c.exact).toBe(c.finished);
+  });
+});
+
 describe("rules from 18 December", () => {
   it("today keeps the old rules, tomorrow gets the new ones", () => {
     expect(rulesFor("2026-12-17")).toBe(4);

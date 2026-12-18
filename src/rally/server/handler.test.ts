@@ -82,7 +82,8 @@ describe("leaderboard server", () => {
       }
       return encodeInputs(keys);
     };
-    const postAt = (body: object, now: Date) => handle("POST", new URL("http://x/api/rally"), JSON.stringify({ v: rulesFor((body as { day: string }).day), ...body }), store, now);
+    const postAt = (body: object, now: Date) =>
+      handle("POST", new URL("http://x/api/rally"), JSON.stringify({ v: rulesFor((body as { day: string }).day), ...body }), store, now);
     await postAt({ day: yesterday, name: "A", color: "#ff0000", player: "aaaaaaaaaaaa", inputs: run15(1) }, NOW2);
     await postAt({ day: yesterday, name: "B", color: "#00ff00", player: "bbbbbbbbbbbb", inputs: run15(0.8) }, NOW2);
     await post(store, { day: DAY, name: "B", color: "#00ff00", player: "bbbbbbbbbbbb", inputs: slow.packed });
@@ -116,8 +117,11 @@ describe("leaderboard server", () => {
 describe("accounts (email login link)", () => {
   const memoryStore = () => memStore(() => NOW);
   const mailer = () => {
-    const sent: { to: string; link: string }[] = [];
-    return { sent, deps: { sendLoginEmail: async (to: string, link: string) => (sent.push({ to, link }), true), linkBase: "https://gligor.xyz" } };
+    const sent: { to: string; link: string; code: string }[] = [];
+    return {
+      sent,
+      deps: { sendLoginEmail: async (to: string, link: string, code: string) => (sent.push({ to, link, code }), true), linkBase: "https://gligor.xyz" },
+    };
   };
   const call = (store: ReturnType<typeof memoryStore>, body: object, deps = {}) =>
     handle("POST", new URL("http://x/api/rally"), JSON.stringify(body), store, NOW, deps);
@@ -199,5 +203,39 @@ describe("accounts (email login link)", () => {
     for (let i = 0; i < 3; i++) expect((await call(store, { action: "login", email: "me@example.com" }, m.deps)).status).toBe(200);
     expect((await call(store, { action: "login", email: "me@example.com" }, m.deps)).status).toBe(429);
     expect(m.sent.length).toBe(3);
+  });
+
+  it("logs in with the 4-digit code from the email, and the code can't be guessed", async () => {
+    const store = memoryStore();
+    const m = mailer();
+    await call(store, { action: "login", email: "Me@Example.com" }, m.deps);
+    const code = m.sent[0].code;
+    expect(code).toMatch(/^\d{4}$/);
+    const wrong = code === "0000" ? "0001" : "0000";
+    expect((await call(store, { action: "verify_code", email: "me@example.com", code: "12" })).status).toBe(400);
+    expect((await call(store, { action: "verify_code", email: "me@example.com", code: wrong })).status).toBe(400);
+    const ok = await call(store, { action: "verify_code", email: " ME@example.com ", code, player: "eeeeeeeeeeee", name: "Thomas" });
+    expect(ok.status).toBe(200);
+    expect((ok.body as { account: { email: string; name: string } }).account).toMatchObject({ email: "me@example.com", name: "Thomas" });
+    // Used once: the code and the link in the same email are both spent.
+    expect((await call(store, { action: "verify_code", email: "me@example.com", code })).status).toBe(400);
+    expect((await call(store, { action: "verify", token: tokenOf(m.sent[0].link) })).status).toBe(400);
+
+    // Five wrong tries burn a code, even if the right one comes next.
+    await call(store, { action: "login", email: "me@example.com" }, m.deps);
+    const c2 = m.sent[1].code;
+    const bad = c2 === "9999" ? "9998" : "9999";
+    for (let i = 0; i < 5; i++) await call(store, { action: "verify_code", email: "me@example.com", code: bad });
+    expect((await call(store, { action: "verify_code", email: "me@example.com", code: c2 })).status).toBe(400);
+  });
+
+  it("only the newest code works", async () => {
+    const store = memoryStore();
+    const m = mailer();
+    await call(store, { action: "login", email: "a@example.com" }, m.deps);
+    await call(store, { action: "login", email: "a@example.com" }, m.deps);
+    if (m.sent[0].code !== m.sent[1].code)
+      expect((await call(store, { action: "verify_code", email: "a@example.com", code: m.sent[0].code })).status).toBe(400);
+    expect((await call(store, { action: "verify_code", email: "a@example.com", code: m.sent[1].code })).status).toBe(200);
   });
 });

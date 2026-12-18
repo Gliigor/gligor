@@ -394,7 +394,7 @@ export class RallyRace {
       this.events.hud({
         phase: this.phase,
         countdown: Math.max(0, COUNTDOWN - this.countdownT),
-        ticks: this.phase === "finished" ? (c.finished ?? c.tick) : c.tick,
+        ticks: this.phase === "finished" ? (c.exact ?? c.finished ?? c.tick) : c.tick,
         speed: speedOf(c),
         cp: c.nextCp,
         wrongWay: this.wrongT > 0.8,
@@ -447,7 +447,7 @@ export class RallyRace {
       }
       if (c.finished !== null) {
         this.phase = "finished";
-        this.events.finish(c.finished, Uint8Array.from(this.inputs), [...c.splits]);
+        this.events.finish(c.exact ?? c.finished, Uint8Array.from(this.inputs), [...c.splits]);
       }
     }
   }
