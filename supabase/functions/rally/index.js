@@ -47,10 +47,18 @@ function rulesFor(day) {
   for (const [from, ver] of RULES_FROM) if (day >= from) v = ver;
   return v;
 }
+var LAYOUT_FROM = [["2026-12-19", 2]];
+function layoutFor(day) {
+  let v = 1;
+  for (const [from, ver] of LAYOUT_FROM) if (day >= from) v = ver;
+  return v;
+}
 var WIDTH = 13;
 var MAX_HEADING = 1.45;
 var TARGET_LENGTH = 1480;
 function makeTrack(day) {
+  const layout = layoutFor(day);
+  if (layout >= 2) return makeTrack2(day, layout);
   const seed = hashSeed("pepe-rally/" + day);
   const r = rng(seed);
   const pick = (a, b) => a + (b - a) * r();
@@ -114,6 +122,111 @@ function makeTrack(day) {
     addTurn(radius, angle * dir);
   }
   pieces.push({ kind: "straight", len: 110, jump: false });
+  return finishTrack(day, 1, pieces, r, 1);
+}
+function makeTrack2(day, layout) {
+  const r = rng(hashSeed(`pepe-rally/layout${layout}/` + day));
+  const pick = (a, b) => a + (b - a) * r();
+  const side = () => r() < 0.5 ? -1 : 1;
+  const pieces = [];
+  let heading = 0;
+  let len = 0;
+  let jumps = 0;
+  let lastWasTurn = false;
+  const roomFor = (dir) => dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
+  const addTurn = (radius, angle, hard = false, label) => {
+    pieces.push({ kind: "turn", radius: Math.round(radius), angle, hard, label });
+    heading += angle;
+    len += radius * Math.abs(angle);
+    lastWasTurn = true;
+  };
+  const addStraight = (sl, jump = false) => {
+    pieces.push({ kind: "straight", len: Math.round(sl), jump });
+    len += Math.round(sl);
+    lastWasTurn = false;
+  };
+  const flow = r();
+  const tightP = 0.5 - 0.3 * flow;
+  const sweepP = 0.1 + 0.3 * flow;
+  const straightP = pick(0.16, 0.3);
+  addStraight(pick(45, 80));
+  const open = Math.floor(r() * 5);
+  const d0 = side();
+  if (open === 0) {
+    addTurn(pick(110, 160), pick(0.6, 1) * d0);
+  } else if (open === 1) {
+    addTurn(pick(28, 36), pick(1.1, 1.4) * d0);
+  } else if (open === 2) {
+    const a = pick(0.55, 0.8);
+    addTurn(pick(38, 52), a * d0);
+    addStraight(pick(6, 14));
+    addTurn(pick(38, 52), -a * d0);
+  } else if (open === 3) {
+    addStraight(pick(80, 120));
+    addTurn(pick(26, 34), pick(1.1, 1.4) * d0);
+  } else {
+    for (let k = 0; k < 3; k++) {
+      const dir = k % 2 ? -d0 : d0;
+      addTurn(pick(55, 75), Math.min(pick(0.45, 0.65), roomFor(dir) - 0.02) * dir);
+    }
+  }
+  addStraight(pick(15, 40));
+  const hardCount = 2 + (r() < 0.45 ? 1 : 0);
+  const hardAt = [];
+  const first = Math.max(len + 60, 200);
+  for (let k = 0; k < hardCount; k++) {
+    const span = (TARGET_LENGTH - 260 - first) / hardCount;
+    hardAt.push(Math.round(first + span * k + pick(0.05, 0.7) * span));
+  }
+  while (len < TARGET_LENGTH - 110) {
+    if (hardAt.length && len >= hardAt[0]) {
+      hardAt.shift();
+      addStraight(pick(55, 90));
+      const dir2 = heading <= 0 ? 1 : -1;
+      const kind = r();
+      const hairpinAngle = Math.min(pick(1.6, 2.5), roomFor(dir2) - 0.02);
+      if (kind < 0.4 && hairpinAngle >= 1.3) {
+        addTurn(pick(19, 26), hairpinAngle * dir2, true, "hairpin");
+      } else if (kind < 0.7 && roomFor(dir2) > 1.3) {
+        const total = Math.min(pick(1.3, 1.9), roomFor(dir2) - 0.02);
+        const a1 = total * pick(0.35, 0.5);
+        addTurn(pick(46, 60), a1 * dir2, true, "tightens");
+        addTurn(pick(20, 26), (total - a1) * dir2, true, "tightens");
+      } else {
+        const a = Math.min(pick(0.65, 1), roomFor(dir2) - 0.02);
+        addTurn(pick(20, 28), a * dir2, true, "sbend");
+        addStraight(pick(4, 10));
+        addTurn(pick(20, 28), -a * dir2, true, "sbend");
+      }
+      addStraight(pick(35, 60));
+      continue;
+    }
+    const roll = r();
+    if (lastWasTurn && roll < straightP) {
+      const sl = Math.round(roll < 0.06 ? pick(110, 150) : pick(25, 70));
+      const jump = sl >= 110 && jumps < 2 && len > 250 && r() < 0.6;
+      if (jump) jumps++;
+      addStraight(sl, jump);
+      continue;
+    }
+    const style = r();
+    const tight = style < tightP;
+    const sweep = style > 1 - sweepP;
+    const radius = tight ? pick(28, 45) : sweep ? pick(95, 160) : pick(48, 85);
+    let angle = tight ? pick(0.8, 1.5) : pick(0.45, 1.15);
+    let dir = side();
+    if (heading > 0.5 && r() < 0.75) dir = -1;
+    if (heading < -0.5 && r() < 0.75) dir = 1;
+    if (roomFor(dir) < 0.3) dir = -dir;
+    angle = Math.min(angle, roomFor(dir));
+    if (angle < 0.25) continue;
+    addTurn(radius, angle * dir);
+  }
+  pieces.push({ kind: "straight", len: 110, jump: false });
+  return finishTrack(day, layout, pieces, r, pick(0.35, 1.7));
+}
+function finishTrack(day, layout, pieces, r, hilliness) {
+  const pick = (a, b) => a + (b - a) * r();
   const xs = [0];
   const zs = [0];
   const hs = [0];
@@ -143,13 +256,15 @@ function makeTrack(day) {
       const n2 = Math.max(2, Math.round(arc / DS));
       const s0 = (xs.length - 1) * DS;
       for (let i = 0; i < n2; i++) step2(p.angle / n2);
-      turns.push({ s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius, hard: !!p.hard });
+      const turn = { s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius, hard: !!p.hard };
+      if (p.label) turn.kind = p.label;
+      turns.push(turn);
     }
   }
   const n = xs.length;
   const length = (n - 1) * DS;
   const hills = [];
-  for (let i = 0; i < 3; i++) hills.push([pick(3, 7) / (i + 1), pick(260, 520) / (i + 1), pick(0, 6.283)]);
+  for (let i = 0; i < 3; i++) hills.push([pick(3, 7) * hilliness / (i + 1), pick(260, 520) / (i + 1), pick(0, 6.283)]);
   const ys = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const s = i * DS;
@@ -197,6 +312,7 @@ function makeTrack(day) {
   return {
     day,
     rules: rulesFor(day),
+    layout,
     n,
     x: Float64Array.from(xs),
     z: Float64Array.from(zs),

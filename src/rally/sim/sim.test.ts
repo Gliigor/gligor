@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { makeTrack } from "./track";
+import { layoutFor, makeTrack } from "./track";
+import { THEMES, themeFor } from "../themes";
 import { HZ, decodeInputs, encodeInputs, formatTime, newCar, replay, speedOf, step } from "./car";
 import { rulesFor } from "./track";
 import { botKeys } from "./bot";
@@ -50,6 +51,46 @@ describe("daily track", () => {
           expect(dx * dx + dz * dz).toBeGreaterThan(30 * 30);
         }
     }
+  });
+});
+
+describe("track layouts", () => {
+  const fingerprint = (day: string) => {
+    const t = makeTrack(day);
+    let h = 0;
+    for (let i = 0; i < t.n; i++) h = (h * 31 + Math.round(t.x[i] * 1000) + Math.round(t.z[i] * 1000) * 7 + Math.round(t.y[i] * 1000) * 13) | 0;
+    return [t.n, h];
+  };
+
+  it("keeps every track that's already out exactly as it was", () => {
+    expect(fingerprint("2026-12-16")).toEqual([799, 1197244849]);
+    expect(fingerprint("2026-12-17")).toEqual([750, 1314474307]);
+    expect(fingerprint("2026-12-18")).toEqual([751, -1942361781]);
+    expect(layoutFor("2026-12-18")).toBe(1);
+    expect(layoutFor("2026-12-19")).toBe(2);
+  });
+
+  it("varies the opening from day to day", () => {
+    const firsts = new Set<string>();
+    for (let d = 0; d < 30; d++) {
+      const t = makeTrack(new Date(Date.UTC(2026, 11, 19 + d)).toISOString().slice(0, 10));
+      firsts.add(`${Math.round(t.turns[0].s0 / 40)}-${t.turns[0].radius < 40 ? "tight" : t.turns[0].radius > 100 ? "fast" : "mid"}`);
+      expect(t.turns.some((x) => x.hard)).toBe(true);
+    }
+    expect(firsts.size).toBeGreaterThan(5);
+  });
+
+  it("gives every day a scenery theme, never the same two days running", () => {
+    expect(themeFor("2026-12-18").id).toBe("classic");
+    let prev = "";
+    const seen = new Set<string>();
+    for (let d = 0; d < 100; d++) {
+      const id = themeFor(new Date(Date.UTC(2026, 11, 19 + d)).toISOString().slice(0, 10)).id;
+      expect(id).not.toBe(prev);
+      seen.add(id);
+      prev = id;
+    }
+    expect(seen.size).toBe(THEMES.length);
   });
 });
 

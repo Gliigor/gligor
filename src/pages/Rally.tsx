@@ -47,6 +47,7 @@ import {
   verifyLogin,
 } from "@/rally/api";
 import { getOwnTrack, setOwnTrack } from "@/rally/music";
+import { themeFor } from "@/rally/themes";
 import { loadName, saveName } from "@/games/shell";
 
 const btn = "rounded-xl px-4 py-2.5 font-bold transition active:scale-[0.97] disabled:opacity-40";
@@ -1007,7 +1008,7 @@ const HomeScreen = ({
         <div className="relative h-[260px] sm:h-[340px]">
           <CarPreview paint={paint} className="absolute inset-0" />
           <div className="pointer-events-none absolute left-3 top-3 rounded-lg bg-black/45 px-2.5 py-1 text-xs text-white/90">
-            {niceDay(track.day)} · {(track.finish / 1000).toFixed(1)} km · new track every midnight
+            {niceDay(track.day)} · {(track.finish / 1000).toFixed(1)} km · {themeFor(track.day).emoji} {themeFor(track.day).name}
           </div>
         </div>
         <div className="flex flex-col gap-2 p-3 sm:flex-row">

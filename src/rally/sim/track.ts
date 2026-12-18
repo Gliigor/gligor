@@ -26,6 +26,22 @@ export function rulesFor(day: string): number {
   for (const [from, ver] of RULES_FROM) if (day >= from) v = ver;
   return v;
 }
+/**
+ * Track layout version per day. Like the rules, a new layout style only starts
+ * with a new day, so a track never changes once it's out.
+ *
+ *  1 — until 18 Dec 2026
+ *  2 — from 19 Dec 2026: a different opening every day (sweeper, first-corner
+ *      brake test, chicane, drag strip or esses), a "character" per day (flowing
+ *      or technical), more varied hills, a third tricky-spot type (a bend that
+ *      tightens) and a scenery theme per day.
+ */
+const LAYOUT_FROM: [string, number][] = [["2026-12-19", 2]];
+export function layoutFor(day: string): number {
+  let v = 1;
+  for (const [from, ver] of LAYOUT_FROM) if (day >= from) v = ver;
+  return v;
+}
 export const WIDTH = 13;
 const MAX_HEADING = 1.45;
 const TARGET_LENGTH = 1480;
@@ -39,12 +55,16 @@ export interface Turn {
   radius: number;
   /** One of the day's few tricky spots: a hairpin or a quick S-bend. */
   hard: boolean;
+  /** What the warning sign says (layout 2 and later). */
+  kind?: "hairpin" | "sbend" | "tightens";
 }
 
 export interface Track {
   day: string;
   /** Rules version for this day (see rulesFor). */
   rules: number;
+  /** Layout version for this day (see layoutFor). */
+  layout: number;
   n: number;
   x: Float64Array;
   z: Float64Array;
@@ -64,9 +84,12 @@ export interface Track {
   sceneSeed: number;
 }
 
-type Piece = { kind: "straight"; len: number; jump: boolean } | { kind: "turn"; radius: number; angle: number; hard?: boolean };
+type HardKind = "hairpin" | "sbend" | "tightens";
+type Piece = { kind: "straight"; len: number; jump: boolean } | { kind: "turn"; radius: number; angle: number; hard?: boolean; label?: HardKind };
 
 export function makeTrack(day: string): Track {
+  const layout = layoutFor(day);
+  if (layout >= 2) return makeTrack2(day, layout);
   const seed = hashSeed("pepe-rally/" + day);
   const r = rng(seed);
   const pick = (a: number, b: number) => a + (b - a) * r();
@@ -141,7 +164,129 @@ export function makeTrack(day: string): Track {
     addTurn(radius, angle * dir);
   }
   pieces.push({ kind: "straight", len: 110, jump: false });
+  return finishTrack(day, 1, pieces, r, 1);
+}
 
+/** Layout 2: more variety from the very first metre. */
+function makeTrack2(day: string, layout: number): Track {
+  const r = rng(hashSeed(`pepe-rally/layout${layout}/` + day));
+  const pick = (a: number, b: number) => a + (b - a) * r();
+  const side = () => (r() < 0.5 ? -1 : 1);
+
+  const pieces: Piece[] = [];
+  let heading = 0;
+  let len = 0;
+  let jumps = 0;
+  let lastWasTurn = false;
+  const roomFor = (dir: number) => (dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading);
+  const addTurn = (radius: number, angle: number, hard = false, label?: HardKind) => {
+    pieces.push({ kind: "turn", radius: Math.round(radius), angle, hard, label });
+    heading += angle;
+    len += radius * Math.abs(angle);
+    lastWasTurn = true;
+  };
+  const addStraight = (sl: number, jump = false) => {
+    pieces.push({ kind: "straight", len: Math.round(sl), jump });
+    len += Math.round(sl);
+    lastWasTurn = false;
+  };
+
+  // The day's character: flowing days have more fast sweepers, technical days more tight bends.
+  const flow = r();
+  const tightP = 0.5 - 0.3 * flow;
+  const sweepP = 0.1 + 0.3 * flow;
+  const straightP = pick(0.16, 0.3);
+
+  // The start: the gantry needs a straight, then one of five openings.
+  addStraight(pick(45, 80));
+  const open = Math.floor(r() * 5);
+  const d0 = side();
+  if (open === 0) {
+    // Fast sweeper: keep your foot in.
+    addTurn(pick(110, 160), pick(0.6, 1.0) * d0);
+  } else if (open === 1) {
+    // Brake test: a tight first corner straight away.
+    addTurn(pick(28, 36), pick(1.1, 1.4) * d0);
+  } else if (open === 2) {
+    // Chicane.
+    const a = pick(0.55, 0.8);
+    addTurn(pick(38, 52), a * d0);
+    addStraight(pick(6, 14));
+    addTurn(pick(38, 52), -a * d0);
+  } else if (open === 3) {
+    // Drag strip into a big stop.
+    addStraight(pick(80, 120));
+    addTurn(pick(26, 34), pick(1.1, 1.4) * d0);
+  } else {
+    // Esses: left-right-left.
+    for (let k = 0; k < 3; k++) {
+      const dir = k % 2 ? -d0 : d0;
+      addTurn(pick(55, 75), Math.min(pick(0.45, 0.65), roomFor(dir) - 0.02) * dir);
+    }
+  }
+  addStraight(pick(15, 40));
+
+  const hardCount = 2 + (r() < 0.45 ? 1 : 0);
+  const hardAt: number[] = [];
+  const first = Math.max(len + 60, 200);
+  for (let k = 0; k < hardCount; k++) {
+    const span = (TARGET_LENGTH - 260 - first) / hardCount;
+    hardAt.push(Math.round(first + span * k + pick(0.05, 0.7) * span));
+  }
+
+  while (len < TARGET_LENGTH - 110) {
+    if (hardAt.length && len >= hardAt[0]) {
+      hardAt.shift();
+      addStraight(pick(55, 90));
+      const dir = heading <= 0 ? 1 : -1;
+      const kind = r();
+      const hairpinAngle = Math.min(pick(1.6, 2.5), roomFor(dir) - 0.02);
+      if (kind < 0.4 && hairpinAngle >= 1.3) {
+        addTurn(pick(19, 26), hairpinAngle * dir, true, "hairpin");
+      } else if (kind < 0.7 && roomFor(dir) > 1.3) {
+        // A bend that tightens: it starts gentle and closes up.
+        const total = Math.min(pick(1.3, 1.9), roomFor(dir) - 0.02);
+        const a1 = total * pick(0.35, 0.5);
+        addTurn(pick(46, 60), a1 * dir, true, "tightens");
+        addTurn(pick(20, 26), (total - a1) * dir, true, "tightens");
+      } else {
+        const a = Math.min(pick(0.65, 1.0), roomFor(dir) - 0.02);
+        addTurn(pick(20, 28), a * dir, true, "sbend");
+        addStraight(pick(4, 10));
+        addTurn(pick(20, 28), -a * dir, true, "sbend");
+      }
+      addStraight(pick(35, 60));
+      continue;
+    }
+    const roll = r();
+    if (lastWasTurn && roll < straightP) {
+      const sl = Math.round(roll < 0.06 ? pick(110, 150) : pick(25, 70));
+      const jump = sl >= 110 && jumps < 2 && len > 250 && r() < 0.6;
+      if (jump) jumps++;
+      addStraight(sl, jump);
+      continue;
+    }
+    const style = r();
+    const tight = style < tightP;
+    const sweep = style > 1 - sweepP;
+    const radius = tight ? pick(28, 45) : sweep ? pick(95, 160) : pick(48, 85);
+    let angle = tight ? pick(0.8, 1.5) : pick(0.45, 1.15);
+    let dir = side();
+    if (heading > 0.5 && r() < 0.75) dir = -1;
+    if (heading < -0.5 && r() < 0.75) dir = 1;
+    if (roomFor(dir) < 0.3) dir = -dir;
+    angle = Math.min(angle, roomFor(dir));
+    if (angle < 0.25) continue;
+    addTurn(radius, angle * dir);
+  }
+  pieces.push({ kind: "straight", len: 110, jump: false });
+  // Hilly or flat: each day gets its own amount of up and down.
+  return finishTrack(day, layout, pieces, r, pick(0.35, 1.7));
+}
+
+/** Turn the list of pieces into a sampled track with hills, banking and checkpoints. */
+function finishTrack(day: string, layout: number, pieces: Piece[], r: () => number, hilliness: number): Track {
+  const pick = (a: number, b: number) => a + (b - a) * r();
   // 2. Walk the pieces and sample the centre line.
   const xs: number[] = [0];
   const zs: number[] = [0];
@@ -172,7 +317,9 @@ export function makeTrack(day: string): Track {
       const n = Math.max(2, Math.round(arc / DS));
       const s0 = (xs.length - 1) * DS;
       for (let i = 0; i < n; i++) step(p.angle / n);
-      turns.push({ s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius, hard: !!p.hard });
+      const turn: Turn = { s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius, hard: !!p.hard };
+      if (p.label) turn.kind = p.label;
+      turns.push(turn);
     }
   }
   const n = xs.length;
@@ -180,7 +327,7 @@ export function makeTrack(day: string): Track {
 
   // 3. Rolling hills, plus a ramp before each jump.
   const hills: [number, number, number][] = [];
-  for (let i = 0; i < 3; i++) hills.push([pick(3, 7) / (i + 1), pick(260, 520) / (i + 1), pick(0, 6.283)]);
+  for (let i = 0; i < 3; i++) hills.push([(pick(3, 7) * hilliness) / (i + 1), pick(260, 520) / (i + 1), pick(0, 6.283)]);
   const ys = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const s = i * DS;
@@ -233,6 +380,7 @@ export function makeTrack(day: string): Track {
   return {
     day,
     rules: rulesFor(day),
+    layout,
     n,
     x: Float64Array.from(xs),
     z: Float64Array.from(zs),
