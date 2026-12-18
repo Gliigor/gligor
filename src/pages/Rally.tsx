@@ -60,6 +60,16 @@ interface Pb {
   splits: number[];
   inputs: string;
 }
+/** Speed at each checkpoint of a saved run, worked out by replaying its key presses. */
+function speedsOfRun(track: Track, inputs: string | Uint8Array | null | undefined): number[] | null {
+  if (!inputs) return null;
+  const keys = typeof inputs === "string" ? decodeInputs(inputs) : inputs;
+  return keys ? replay(track, keys).splitSpeeds : null;
+}
+const kmh = (ms: number) => Math.round(ms * 3.6);
+/** "+6" / "−4" km/h, or "±0". */
+const kmhGap = (d: number) => (d === 0 ? "±0" : `${d > 0 ? "+" : "−"}${Math.abs(d)}`);
+
 // Personal bests are kept per rules version: runs from older rules can't be replayed.
 const pbKey = (day: string) => `pepe-rally/pb/${day}/v${rulesFor(day)}`;
 const loadPb = (day: string): Pb | null => {
@@ -385,9 +395,12 @@ const ProfilePanel = ({
 }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [splits, setSplits] = useState<number[] | null>(null);
+  const [speeds, setSpeeds] = useState<number[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const isMe = player === playerId();
-  const mySplits = isMe ? null : (loadPb(track.day)?.splits ?? null);
+  const myPb = isMe ? null : loadPb(track.day);
+  const mySplits = myPb?.splits ?? null;
+  const mySpeeds = useMemo(() => speedsOfRun(track, myPb?.inputs), [track, myPb?.inputs]);
 
   useEffect(() => {
     let live = true;
@@ -396,7 +409,10 @@ const ProfilePanel = ({
       .catch(() => live && setError("Couldn't load this profile — try again in a moment."));
     fetchGhost(track.day, { player })
       .then((g) => {
-        if (live && g) setSplits(replay(track, g.inputs).splits);
+        if (!live || !g) return;
+        const r = replay(track, g.inputs);
+        setSplits(r.splits);
+        setSpeeds(r.splitSpeeds);
       })
       .catch(() => {});
     return () => {
@@ -488,19 +504,23 @@ const ProfilePanel = ({
                     </span>
                   </div>
                   {splits && (
-                    <table className="mt-2 w-full text-sm tabular-nums">
+                    <table className="mt-2 w-full text-xs tabular-nums sm:text-sm">
                       <thead>
-                        <tr className="text-left text-[11px] uppercase tracking-wider text-[#a9c4e0]">
-                          <th className="font-semibold">Checkpoint</th>
+                        <tr className="text-left text-[10px] uppercase tracking-wider text-[#a9c4e0] sm:text-[11px]">
+                          <th className="font-semibold">CP</th>
                           <th className="text-right font-semibold">Time</th>
                           <th className="text-right font-semibold">Sector</th>
                           {mySplits && <th className="text-right font-semibold">vs you</th>}
+                          {speeds && <th className="text-right font-semibold">Speed</th>}
+                          {speeds && mySpeeds && <th className="text-right font-semibold">vs you</th>}
                         </tr>
                       </thead>
                       <tbody>
                         {splits.slice(0, cpCount).map((t, k) => {
                           const sector = t - (k ? splits[k - 1] : 0);
                           const d = mySplits && mySplits[k] !== undefined ? t - mySplits[k] : null;
+                          const v = speeds?.[k];
+                          const dv = v !== undefined && mySpeeds && mySpeeds[k] !== undefined ? kmh(v) - kmh(mySpeeds[k]) : null;
                           return (
                             <tr key={k} className="border-t border-white/10">
                               <td className="py-0.5">{k === cpCount - 1 ? "🏁 Finish" : `CP ${k + 1}`}</td>
@@ -511,13 +531,23 @@ const ProfilePanel = ({
                                   {d === null ? "–" : `${d <= 0 ? "−" : "+"}${formatGap(d)}`}
                                 </td>
                               )}
+                              {speeds && <td className="text-right font-mono">{v === undefined ? "–" : kmh(v)}</td>}
+                              {speeds && mySpeeds && (
+                                <td className={`text-right font-mono font-bold ${dv === null || dv === 0 ? "" : dv > 0 ? "text-[#7dff9a]" : "text-[#ffb4a8]"}`}>
+                                  {dv === null ? "–" : kmhGap(dv)}
+                                </td>
+                              )}
                             </tr>
                           );
                         })}
                       </tbody>
                     </table>
                   )}
-                  {mySplits && <p className="mt-1 text-[11px] text-[#a9c4e0]">Green: they were faster than your best there. Red: you were faster.</p>}
+                  {mySplits && (
+                    <p className="mt-1 text-[11px] text-[#a9c4e0]">
+                      Speed in km/h. Green: they were faster (or quicker through the checkpoint) than your best. Red: you were.
+                    </p>
+                  )}
                 </>
               ) : (
                 <p className="mt-1 text-sm text-[#a9c4e0]">No run on today's track yet.</p>
@@ -1400,6 +1430,60 @@ const GarageScreen = ({ paint, onDone, onRace }: { paint: PaintJob; onDone: () =
 
 /* ------------------------------------------------------------------ */
 
+/** Checkpoint times and speeds, optionally compared with another run. Faster time or higher speed is green. */
+const SplitTable = ({
+  splits,
+  speeds,
+  cmpSplits,
+  cmpSpeeds,
+  cmpLabel,
+}: {
+  splits: number[];
+  speeds: number[] | null;
+  cmpSplits: number[] | null;
+  cmpSpeeds: number[] | null;
+  cmpLabel: string;
+}) => {
+  if (!splits.length) return null;
+  const good = "text-[#7dff9a]";
+  const bad = "text-[#ffb4a8]";
+  return (
+    <table className="mt-3 w-full text-sm tabular-nums">
+      <thead>
+        <tr className="text-left text-[11px] uppercase tracking-wider text-[#a9c4e0]">
+          <th className="font-semibold">Checkpoint</th>
+          <th className="text-right font-semibold">Time</th>
+          {cmpSplits && <th className="text-right font-semibold">{cmpLabel}</th>}
+          {speeds && <th className="text-right font-semibold">Speed</th>}
+          {speeds && cmpSpeeds && <th className="text-right font-semibold">{cmpLabel}</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {splits.map((t, k) => {
+          const d = cmpSplits && cmpSplits[k] !== undefined ? t - cmpSplits[k] : null;
+          const v = speeds?.[k];
+          const dv = v !== undefined && cmpSpeeds && cmpSpeeds[k] !== undefined ? kmh(v) - kmh(cmpSpeeds[k]) : null;
+          return (
+            <tr key={k} className="border-t border-white/10">
+              <td className="py-0.5">{k === splits.length - 1 ? "🏁 Finish" : `CP ${k + 1}`}</td>
+              <td className="text-right font-mono">{formatTime(t)}</td>
+              {cmpSplits && (
+                <td className={`text-right font-mono font-bold ${d === null ? "" : d <= 0 ? good : bad}`}>
+                  {d === null ? "–" : `${d <= 0 ? "−" : "+"}${formatGap(d)}`}
+                </td>
+              )}
+              {speeds && <td className="text-right font-mono">{v === undefined ? "–" : `${kmh(v)} km/h`}</td>}
+              {speeds && cmpSpeeds && (
+                <td className={`text-right font-mono font-bold ${dv === null || dv === 0 ? "" : dv > 0 ? good : bad}`}>{dv === null ? "–" : kmhGap(dv)}</td>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+};
+
 type Result = {
   ticks: number;
   newPb: boolean;
@@ -1407,6 +1491,11 @@ type Result = {
   status: "sending" | "sent" | "failed";
   rank?: number;
   error?: string;
+  splits: number[];
+  speeds: number[];
+  /** The run these splits are compared with (your previous best, or for a replay your best). */
+  cmpSplits: number[] | null;
+  cmpSpeeds: number[] | null;
 };
 
 const RaceScreen = ({
@@ -1443,6 +1532,8 @@ const RaceScreen = ({
   const [split, setSplit] = useState<{
     k: number;
     delta: number | null;
+    speed: number;
+    speedDelta: number | null;
     at: number;
   } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -1461,6 +1552,8 @@ const RaceScreen = ({
   const opts = useRef({ ghostPb, ghostTop });
   opts.current = { ghostPb, ghostTop };
   const pbRef = useRef<Pb | null>(loadPb(track.day));
+  const pbSpeedsRef = useRef<number[] | null>(null);
+  if (pbSpeedsRef.current === null && pbRef.current) pbSpeedsRef.current = speedsOfRun(track, pbRef.current.inputs);
   const touch = useMemo(() => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches, []);
   useNoZoom();
 
@@ -1542,28 +1635,33 @@ const RaceScreen = ({
       livery,
       {
         hud: setHud,
-        split: (k, ticks) => {
+        split: (k, ticks, speed) => {
           const pb = pbRef.current;
           const delta = pb && pb.splits[k] !== undefined ? ticks - pb.splits[k] : null;
-          setSplit({ k, delta, at: Date.now() });
+          const pbSpeed = pbSpeedsRef.current?.[k];
+          setSplit({ k, delta, speed, speedDelta: pbSpeed === undefined ? null : kmh(speed) - kmh(pbSpeed), at: Date.now() });
           r.audio.checkpoint(delta === null ? null : delta <= 0);
         },
-        finish: (ticks, inputs, splits) => {
+        finish: (ticks, inputs, splits, speeds) => {
+          const prev = pbRef.current;
+          const prevSpeeds = pbSpeedsRef.current;
+          const cmp = { splits, speeds, cmpSplits: prev?.splits ?? null, cmpSpeeds: prevSpeeds };
           if (watch) {
             r.audio.finish(false);
             setResult({
               ticks,
               newPb: false,
-              prevPb: pbRef.current?.ticks ?? null,
+              prevPb: prev?.ticks ?? null,
               status: "sent",
               rank: watch.rank,
+              ...cmp,
             });
             return;
           }
-          const prev = pbRef.current;
           const newPb = !prev || ticks < prev.ticks;
           if (newPb) {
             pbRef.current = { ticks, splits, inputs: encodeInputs(inputs) };
+            pbSpeedsRef.current = speeds;
             savePb(track.day, pbRef.current);
           }
           r.audio.finish(newPb);
@@ -1572,6 +1670,7 @@ const RaceScreen = ({
             newPb,
             prevPb: prev?.ticks ?? null,
             status: "sending",
+            ...cmp,
           });
           const clean = name.trim().slice(0, 16);
           submitRun(track.day, clean, paint.livery.body, inputs)
@@ -1807,6 +1906,18 @@ const RaceScreen = ({
               {split.delta === null ? `CP ${split.k + 1}` : `${split.delta <= 0 ? "−" : "+"}${formatGap(split.delta)}`}
             </div>
           )}
+          {showSplit && split && (
+            <div className="mt-1 flex items-center justify-center gap-1.5 text-sm font-bold tabular-nums">
+              <span className="rounded-md bg-black/45 px-2 py-0.5">{kmh(split.speed)} km/h</span>
+              {split.speedDelta !== null && (
+                <span
+                  className={`rounded-md px-2 py-0.5 ${split.speedDelta > 0 ? "bg-[#1f9d55]/85" : split.speedDelta < 0 ? "bg-[#d62828]/85" : "bg-black/45"}`}
+                >
+                  {kmhGap(split.speedDelta)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="pointer-events-none h-28 w-28 rounded-2xl bg-black/35 p-1.5 sm:h-40 sm:w-40">
@@ -1910,7 +2021,14 @@ const RaceScreen = ({
                   ? `You're #${result.rank} today`
                   : `Not on the leaderboard: ${result.error}`}
             </p>
-            <div className="mt-4 max-h-[38vh] overflow-y-auto">
+            <SplitTable
+              splits={result.splits}
+              speeds={result.speeds}
+              cmpSplits={result.cmpSplits}
+              cmpSpeeds={result.cmpSpeeds}
+              cmpLabel={watch ? "vs you" : "vs best"}
+            />
+            <div className="mt-3 max-h-[30vh] overflow-y-auto">
               <Leaderboard board={board} me={playerId()} error={boardError} par={par} onWatch={onWatch} onProfile={onProfile} />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2">

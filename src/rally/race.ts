@@ -36,8 +36,8 @@ export interface Hud {
 
 export interface RaceEvents {
   hud: (h: Hud) => void;
-  split: (k: number, ticks: number) => void;
-  finish: (ticks: number, inputs: Uint8Array, splits: number[]) => void;
+  split: (k: number, ticks: number, speed: number) => void;
+  finish: (ticks: number, inputs: Uint8Array, splits: number[], speeds: number[]) => void;
   exit: () => void;
   /** Asked on every restart, so a new personal best becomes the ghost straight away. */
   ghosts?: () => GhostRun[];
@@ -297,7 +297,10 @@ export class RallyRace {
   private placeCameraBehind() {
     const c = this.me.car;
     this.camDir.set(Math.cos(c.heading), 0, Math.sin(c.heading));
-    this.camPos.set(c.x, c.y, c.z).addScaledVector(this.camDir, -13).add(new THREE.Vector3(0, 5.5, 0));
+    this.camPos
+      .set(c.x, c.y, c.z)
+      .addScaledVector(this.camDir, -13)
+      .add(new THREE.Vector3(0, 5.5, 0));
     this.camLook.set(c.x, c.y + 1.2, c.z).addScaledVector(this.camDir, 5);
   }
 
@@ -443,11 +446,11 @@ export class RallyRace {
     if (racing && c.nextCp > before) {
       for (let k = before; k < c.nextCp; k++) {
         this.world.markCheckpoint(k, true);
-        if (k < this.track.checkpoints.length - 1) this.events.split(k, c.splits[k]);
+        if (k < this.track.checkpoints.length - 1) this.events.split(k, c.splits[k], c.splitSpeeds[k]);
       }
       if (c.finished !== null) {
         this.phase = "finished";
-        this.events.finish(c.exact ?? c.finished, Uint8Array.from(this.inputs), [...c.splits]);
+        this.events.finish(c.exact ?? c.finished, Uint8Array.from(this.inputs), [...c.splits], [...c.splitSpeeds]);
       }
     }
   }
