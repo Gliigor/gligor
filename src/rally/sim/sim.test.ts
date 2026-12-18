@@ -290,3 +290,19 @@ describe("medals", () => {
     expect(medalFor(m.silver, par)).toBe("bronze");
   });
 });
+
+describe("checkpoint speeds", () => {
+  it("records one speed per checkpoint and replays them identically", () => {
+    const t = makeTrack("2026-12-19");
+    const c = newCar(t);
+    const keys: number[] = [];
+    while (c.finished === null && c.tick < HZ * 300) {
+      const k = botKeys(t, c, 1);
+      keys.push(k);
+      step(t, c, k);
+    }
+    expect(c.splitSpeeds).toHaveLength(t.checkpoints.length);
+    for (const v of c.splitSpeeds) expect(v).toBeGreaterThan(5);
+    expect(replay(t, Uint8Array.from(keys)).splitSpeeds).toEqual(c.splitSpeeds);
+  });
+});

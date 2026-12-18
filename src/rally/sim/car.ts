@@ -73,6 +73,8 @@ export interface Car {
   nextCp: number;
   /** Tick each checkpoint was reached. */
   splits: number[];
+  /** Speed (m/s) at each checkpoint, for display only. */
+  splitSpeeds: number[];
   finished: number | null;
   /**
    * The finish time in ticks, to a thousandth of a tick. Rules 6 and later work out when the
@@ -106,6 +108,7 @@ export function newCar(t: Track): Car {
     lat: 0,
     nextCp: 0,
     splits: [],
+    splitSpeeds: [],
     finished: null,
     exact: null,
     bump: 0,
@@ -289,6 +292,7 @@ export function step(t: Track, c: Car, keys: number): void {
   if (c.finished === null) {
     while (c.nextCp < t.checkpoints.length && c.s >= t.checkpoints[c.nextCp]) {
       c.splits.push(c.tick);
+      c.splitSpeeds.push(Math.sqrt(c.vx * c.vx + c.vz * c.vz));
       c.nextCp++;
     }
     if (c.nextCp >= t.checkpoints.length) {
@@ -309,11 +313,14 @@ export function step(t: Track, c: Car, keys: number): void {
 export const MAX_TICKS = HZ * 360;
 
 /** Play back a run from its key presses. Returns the finish tick, or null if it never finishes. */
-export function replay(t: Track, inputs: Uint8Array): { finished: number | null; exact: number | null; splits: number[] } {
+export function replay(
+  t: Track,
+  inputs: Uint8Array,
+): { finished: number | null; exact: number | null; splits: number[]; splitSpeeds: number[] } {
   const c = newCar(t);
   const n = Math.min(inputs.length, MAX_TICKS);
   for (let i = 0; i < n && c.finished === null; i++) step(t, c, inputs[i]);
-  return { finished: c.finished, exact: c.exact, splits: c.splits };
+  return { finished: c.finished, exact: c.exact, splits: c.splits, splitSpeeds: c.splitSpeeds };
 }
 
 /** Pack key presses as "key:count" runs, e.g. "1:240.9:30.1:12". */
