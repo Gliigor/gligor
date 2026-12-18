@@ -1,5 +1,5 @@
 /** Tiny synthesised sounds for the race (engine, wind, bumps, beeps, jingle) and the music. */
-import { RaceMusic, getOwnTrack } from "./music";
+import { RaceMusic, currentSongName } from "./music";
 
 const LS_MUTE = "pepe-rally/muted";
 const LS_MUSIC = "pepe-rally/music-off";
@@ -62,7 +62,7 @@ export class RallyAudio {
     this.musicGain.gain.value = this.musicLevel;
     this.musicGain.connect(ctx.destination);
     this.music = new RaceMusic(ctx, this.musicGain);
-    if (!this.musicOff) this.music.play(getOwnTrack()?.url ?? null);
+    if (!this.musicOff) this.music.play();
 
     // A soft, low hum rather than a buzz: triangle + sine through a gentle low-pass.
     this.filter = ctx.createBiquadFilter();
@@ -119,7 +119,7 @@ export class RallyAudio {
     if (!this.music || !this.musicGain || !this.ctx) return;
     this.musicGain.gain.setTargetAtTime(this.musicLevel, this.ctx.currentTime, 0.05);
     if (off) this.music.stop();
-    else if (!this.music.isPlaying) this.music.play(getOwnTrack()?.url ?? null);
+    else if (!this.music.isPlaying) this.music.play();
   }
 
   setMusicVolume(v: number) {
@@ -132,10 +132,15 @@ export class RallyAudio {
     if (this.musicGain && this.ctx) this.musicGain.gain.setTargetAtTime(this.musicLevel, this.ctx.currentTime, 0.05);
   }
 
-  /** Restart the music (e.g. after picking your own file). */
-  restartMusic() {
-    if (!this.music || this.musicOff) return;
-    this.music.play(getOwnTrack()?.url ?? null);
+  /** Skip to the next track (turning the music on if it was off); returns the track's name. */
+  nextSong(): string | null {
+    if (!this.music) return null;
+    if (this.musicOff) this.setMusicOff(false);
+    return this.music.next();
+  }
+
+  get songName() {
+    return this.music?.name ?? currentSongName();
   }
 
   /** Call every frame. speed in m/s, throttle 0..1. */

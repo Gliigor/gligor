@@ -41,7 +41,10 @@ function hashSeed(s) {
 
 // src/rally/sim/track.ts
 var DS = 2;
-var RULES_FROM = [["2026-12-18", 5]];
+var RULES_FROM = [
+  ["2026-12-18", 5],
+  ["2026-12-19", 6]
+];
 function rulesFor(day) {
   let v = 4;
   for (const [from, ver] of RULES_FROM) if (day >= from) v = ver;
@@ -356,6 +359,8 @@ var BRAKE_STRAIGHT = 30;
 var BRAKE_TURNING = 18;
 var STICK_TICKS = 30;
 var STICK_POWER = 0.45;
+var STEER_POWER_LOSS = 0.3;
+var STEER_SCRUB = 0.045;
 var REVERSE = 12;
 var REV_MAX = 14;
 var STEER = 2.7;
@@ -380,6 +385,7 @@ function newCar(t) {
     nextCp: 0,
     splits: [],
     finished: null,
+    exact: null,
     bump: 0,
     wall: false,
     stick: 0,
@@ -416,6 +422,7 @@ function locate(t, x, z, hint) {
 }
 var groundAt = (y, bank, lat) => y - bank * lat;
 function step(t, c, keys) {
+  const sBefore = c.s;
   c.bump = 0;
   c.wall = false;
   if (c.stick > 0) c.stick--;
@@ -436,9 +443,12 @@ function step(t, c, keys) {
     const v5 = t.rules >= 5;
     const steerAbs = c.steer < 0 ? -c.steer : c.steer;
     const brake = v5 ? BRAKE_STRAIGHT - (BRAKE_STRAIGHT - BRAKE_TURNING) * steerAbs : BRAKE;
-    if (up && !down) a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1);
+    const v6 = t.rules >= 6;
+    if (up && !down)
+      a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1) * (v6 ? 1 - STEER_POWER_LOSS * steerAbs : 1);
     else if (down && !up) a = vf > 0.5 ? -brake : -REVERSE * (1 + vf / REV_MAX);
     a -= AIR * vf * (vf < 0 ? -vf : vf) + (vf > 0.2 ? ROLL : vf < -0.2 ? -ROLL : vf * 2);
+    if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
     a -= G * here.grade * 0.85;
     vf += a * DT;
     if (!up && !down && vf > -0.3 && vf < 0.3) vf = 0;
@@ -449,7 +459,7 @@ function step(t, c, keys) {
     vl += G * here.bank * 0.35 * DT;
     vl *= SLIDE_KEEP;
   } else {
-    c.heading += c.steer * 0.9 * DT;
+    if (t.rules < 6) c.heading += c.steer * 0.9 * DT;
     vf *= 0.9995;
   }
   const nh = dcos(c.heading);
@@ -529,7 +539,16 @@ function step(t, c, keys) {
       c.splits.push(c.tick);
       c.nextCp++;
     }
-    if (c.nextCp >= t.checkpoints.length) c.finished = c.tick;
+    if (c.nextCp >= t.checkpoints.length) {
+      c.finished = c.tick;
+      c.exact = c.tick;
+      if (t.rules >= 6) {
+        const line = t.checkpoints[t.checkpoints.length - 1];
+        const moved = c.s - sBefore;
+        const frac = moved > 1e-9 ? clamp((line - sBefore) / moved, 0, 1) : 1;
+        c.exact = Math.round((c.tick - 1 + frac) * 1e3) / 1e3;
+      }
+    }
   }
 }
 var MAX_TICKS = HZ * 360;
@@ -537,7 +556,7 @@ function replay(t, inputs) {
   const c = newCar(t);
   const n = Math.min(inputs.length, MAX_TICKS);
   for (let i = 0; i < n && c.finished === null; i++) step(t, c, inputs[i]);
-  return { finished: c.finished, splits: c.splits };
+  return { finished: c.finished, exact: c.exact, splits: c.splits };
 }
 function encodeInputs(inputs) {
   const out = [];
@@ -617,6 +636,15 @@ var PLAYER_RE = /^[a-z0-9]{8,40}$/;
 var MAX_BODY = 12e4;
 var EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 var TOKEN_RE = /^[0-9a-f]{48}$/;
+var CODE_RE = /^\d{4}$/;
+var codeHash = (email, code) => sha256(`pepe-rally-code/${email}/${code}`);
+function randomCode() {
+  const b = new Uint32Array(1);
+  do
+    crypto.getRandomValues(b);
+  while (b[0] >= 429496e4);
+  return String(b[0] % 1e4).padStart(4, "0");
+}
 var SESSION_RE = /^[0-9a-f]{64}$/;
 var LOGIN_TTL_MIN = 30;
 var LOGINS_PER_15_MIN = 3;
@@ -636,18 +664,28 @@ async function handleAccount(action, b, store2, now, deps2) {
     if (email.length > 254 || !EMAIL_RE.test(email)) return { status: 400, body: { error: "That doesn't look like an email address." } };
     if (!deps2.sendLoginEmail) return { status: 503, body: { error: "Email login isn't switched on yet \u2014 try again later." } };
     if (await store2.loginTokensSince(email, new Date(now.getTime() - 15 * 6e4)) >= LOGINS_PER_15_MIN)
-      return { status: 429, body: { error: "We just sent you a few links \u2014 check your inbox (and spam), or try again in 15 minutes." } };
+      return { status: 429, body: { error: "We just sent you a few codes \u2014 check your inbox (and spam), or try again in 15 minutes." } };
     const token = randomHex(24);
-    await store2.addLoginToken(await sha256(token), email, new Date(now.getTime() + LOGIN_TTL_MIN * 6e4));
+    const code = randomCode();
+    await store2.addLoginToken(await sha256(token), email, new Date(now.getTime() + LOGIN_TTL_MIN * 6e4), await codeHash(email, code));
     const link = `${deps2.linkBase ?? "https://gligor.xyz"}/#/rally?login=${token}`;
-    if (!await deps2.sendLoginEmail(email, link)) return { status: 502, body: { error: "Couldn't send the email \u2014 try again in a moment." } };
+    if (!await deps2.sendLoginEmail(email, link, code)) return { status: 502, body: { error: "Couldn't send the email \u2014 try again in a moment." } };
     return { status: 200, body: { ok: true } };
   }
-  if (action === "verify") {
-    const token = str("token");
-    if (!TOKEN_RE.test(token)) return { status: 400, body: { error: "That login link isn't valid." } };
-    const email = await store2.useLoginToken(await sha256(token));
-    if (!email) return { status: 400, body: { error: "This login link has expired or was already used \u2014 ask for a new one." } };
+  if (action === "verify" || action === "verify_code") {
+    let email;
+    if (action === "verify_code") {
+      const addr = str("email").trim().toLowerCase();
+      const code = str("code").trim();
+      if (!EMAIL_RE.test(addr) || !CODE_RE.test(code)) return { status: 400, body: { error: "Type the 4 digits from the email." } };
+      email = await store2.useLoginCode(addr, await codeHash(addr, code));
+      if (!email) return { status: 400, body: { error: "That code is wrong or has expired. Check the newest email, or ask for a new code." } };
+    } else {
+      const token = str("token");
+      if (!TOKEN_RE.test(token)) return { status: 400, body: { error: "That login link isn't valid." } };
+      email = await store2.useLoginToken(await sha256(token));
+      if (!email) return { status: 400, body: { error: "This login link has expired or was already used \u2014 ask for a new one." } };
+    }
     const anon = PLAYER_RE.test(str("player")) ? str("player") : null;
     const guestName = cleanName(b.name);
     const anonFree = anon ? !await store2.accountByPlayer(anon) : false;
@@ -783,8 +821,8 @@ async function handle(method, url, rawBody, store2, now = /* @__PURE__ */ new Da
   const track = trackFor(day);
   const result = replay(track, inputs);
   if (result.finished === null) return { status: 422, body: { error: "That run doesn't reach the finish when replayed." } };
-  const ticks = result.finished;
-  const trimmed = encodeInputs(inputs.subarray(0, ticks));
+  const ticks = result.exact ?? result.finished;
+  const trimmed = encodeInputs(inputs.subarray(0, result.finished));
   const before = await store2.get(day, player);
   const improved = !before || ticks < before.ticks;
   if (improved || before?.name !== name || before?.color !== color) {
@@ -839,9 +877,10 @@ var json = (body, extra = {}) => ({
 var ACC = "id,email,player,created_at,name";
 var one = async (path) => (await (await rest(path)).json())[0] ?? null;
 var store = {
-  addLoginToken: async (hash, email, expires) => {
-    await rest("rally_login_tokens", json({ token_hash: hash, email, expires_at: expires.toISOString() }));
+  addLoginToken: async (hash, email, expires, codeHash2) => {
+    await rest("rally_login_tokens", json({ token_hash: hash, email, expires_at: expires.toISOString(), code_hash: codeHash2 ?? null }));
   },
+  useLoginCode: async (email, codeHash2) => await rpc("rally_use_code", { p_email: email, p_hash: codeHash2 }) || null,
   loginTokensSince: (email, since) => countWhere(`email=eq.${enc(email)}&created_at=gte.${enc(since.toISOString())}`, "rally_login_tokens", "email"),
   useLoginToken: async (hash) => await rpc("rally_use_token", { p_hash: hash }) || null,
   accountByEmail: (email) => one(`rally_accounts?select=${ACC}&email=eq.${enc(email)}`),
@@ -909,14 +948,15 @@ var RESEND_KEY = Deno.env.get("RESEND_API_KEY");
 var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 var deps = {
   linkBase: "https://gligor.xyz",
-  sendLoginEmail: RESEND_KEY ? async (to, link) => {
+  sendLoginEmail: RESEND_KEY ? async (to, link, code) => {
     if (Math.random() < 0.1) rpc("rally_cleanup_tokens", {}).catch(() => {
     });
     const html = `<div style="font-family:system-ui,sans-serif;max-width:440px;margin:auto;padding:24px;color:#0d1b2c">
   <h1 style="font-size:22px;margin:0 0 8px">\u2744\uFE0F Pepe Rally</h1>
-  <p>Tap the button to log in. No password needed.</p>
-  <p style="margin:24px 0"><a href="${esc(link)}" style="background:#f5d37a;color:#1b1604;padding:12px 20px;border-radius:12px;font-weight:700;text-decoration:none">Log in to Pepe Rally</a></p>
-  <p style="font-size:13px;color:#5b6b7d">The link works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.</p>
+  <p>Type this code in the game to log in. No password needed.</p>
+  <p style="margin:20px 0;font-size:40px;font-weight:800;letter-spacing:12px;font-family:ui-monospace,Menlo,monospace">${esc(code)}</p>
+  <p style="font-size:14px">On the same device? You can also <a href="${esc(link)}" style="color:#1a6fd1;font-weight:600">tap here to log in</a>.</p>
+  <p style="font-size:13px;color:#5b6b7d">The code works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.</p>
 </div>`;
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -924,11 +964,13 @@ var deps = {
       body: JSON.stringify({
         from: "Pepe Rally <rally@gligor.ai>",
         to: [to],
-        subject: "Your Pepe Rally login link",
+        subject: `${code} is your Pepe Rally code`,
         html,
-        text: `Log in to Pepe Rally: ${link}
+        text: `Your Pepe Rally code: ${code}
 
-The link works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.`
+Or log in on this device: ${link}
+
+The code works once and expires in 30 minutes. Didn't ask for it? Just ignore this email.`
       })
     });
     if (!r.ok) console.error("resend", r.status, await r.text());

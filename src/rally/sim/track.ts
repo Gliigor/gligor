@@ -20,7 +20,10 @@ export const DS = 2;
  *      and barriers are stickier (slower to pull away after a hit).
  */
 export const LATEST_RULES = 5;
-const RULES_FROM: [string, number][] = [["2026-12-18", 5]];
+const RULES_FROM: [string, number][] = [
+  ["2026-12-18", 5],
+  ["2026-12-19", 6],
+];
 export function rulesFor(day: string): number {
   let v = 4;
   for (const [from, ver] of RULES_FROM) if (day >= from) v = ver;

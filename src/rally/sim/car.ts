@@ -40,6 +40,9 @@ const BRAKE_TURNING = 18;
 /** Rules 5: after touching a barrier the car pulls away more slowly for a moment. */
 const STICK_TICKS = 30;
 const STICK_POWER = 0.45;
+/** Rules 6: steering costs speed. Engine pull drops and the tyres scrub while turned. */
+const STEER_POWER_LOSS = 0.3;
+const STEER_SCRUB = 0.045;
 const REVERSE = 12;
 const REV_MAX = 14;
 const STEER = 2.7;
@@ -71,6 +74,11 @@ export interface Car {
   /** Tick each checkpoint was reached. */
   splits: number[];
   finished: number | null;
+  /**
+   * The finish time in ticks, to a thousandth of a tick. Rules 6 and later work out when the
+   * car crossed the line between two steps, so times aren't stuck on 1/60 s steps.
+   */
+  exact: number | null;
   /** Set for one step when the car hits a barrier, with the impact speed (for sound/shake). */
   bump: number;
   /** True while the car touches a barrier. */
@@ -99,6 +107,7 @@ export function newCar(t: Track): Car {
     nextCp: 0,
     splits: [],
     finished: null,
+    exact: null,
     bump: 0,
     wall: false,
     stick: 0,
@@ -144,6 +153,7 @@ export const groundAt = (y: number, bank: number, lat: number) => y - bank * lat
 
 /** Advance the car by one step with the given keys. */
 export function step(t: Track, c: Car, keys: number): void {
+  const sBefore = c.s;
   c.bump = 0;
   c.wall = false;
   if (c.stick > 0) c.stick--;
@@ -168,10 +178,15 @@ export function step(t: Track, c: Car, keys: number): void {
     const v5 = t.rules >= 5;
     const steerAbs = c.steer < 0 ? -c.steer : c.steer;
     const brake = v5 ? BRAKE_STRAIGHT - (BRAKE_STRAIGHT - BRAKE_TURNING) * steerAbs : BRAKE;
-    if (up && !down) a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1);
+    const v6 = t.rules >= 6;
+    if (up && !down)
+      a =
+        vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1) * (v6 ? 1 - STEER_POWER_LOSS * steerAbs : 1);
     else if (down && !up) a = vf > 0.5 ? -brake : -REVERSE * (1 + vf / REV_MAX);
     // Rolling resistance and air drag.
     a -= AIR * vf * (vf < 0 ? -vf : vf) + (vf > 0.2 ? ROLL : vf < -0.2 ? -ROLL : vf * 2);
+    // Rules 6: turned wheels scrub off speed, more the faster you go.
+    if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
     // Hills: uphill slows you, downhill speeds you up.
     a -= G * here.grade * 0.85;
     vf += a * DT;
@@ -179,13 +194,14 @@ export function step(t: Track, c: Car, keys: number): void {
     if (done) vf = vf > 0 ? Math.max(0, vf - 14 * DT) : Math.min(0, vf + 14 * DT);
 
     const sp = vf < 0 ? -vf : vf;
-    const turnRate = STEER * clamp(sp / 7, 0, 1) / (1 + sp / 18);
+    const turnRate = (STEER * clamp(sp / 7, 0, 1)) / (1 + sp / 18);
     c.heading += c.steer * turnRate * (vf < 0 ? -1 : 1) * DT;
     // Banked corners pull you towards the inside a little.
     vl += G * here.bank * 0.35 * DT;
     vl *= SLIDE_KEEP;
   } else {
-    c.heading += c.steer * 0.9 * DT;
+    // In the air: rules 6 and later lock the steering until you land.
+    if (t.rules < 6) c.heading += c.steer * 0.9 * DT;
     vf *= 0.9995;
   }
 
@@ -275,7 +291,17 @@ export function step(t: Track, c: Car, keys: number): void {
       c.splits.push(c.tick);
       c.nextCp++;
     }
-    if (c.nextCp >= t.checkpoints.length) c.finished = c.tick;
+    if (c.nextCp >= t.checkpoints.length) {
+      c.finished = c.tick;
+      c.exact = c.tick;
+      if (t.rules >= 6) {
+        // Where between the last two steps did the car cross the line?
+        const line = t.checkpoints[t.checkpoints.length - 1];
+        const moved = c.s - sBefore;
+        const frac = moved > 1e-9 ? clamp((line - sBefore) / moved, 0, 1) : 1;
+        c.exact = Math.round((c.tick - 1 + frac) * 1000) / 1000;
+      }
+    }
   }
 }
 
@@ -283,11 +309,11 @@ export function step(t: Track, c: Car, keys: number): void {
 export const MAX_TICKS = HZ * 360;
 
 /** Play back a run from its key presses. Returns the finish tick, or null if it never finishes. */
-export function replay(t: Track, inputs: Uint8Array): { finished: number | null; splits: number[] } {
+export function replay(t: Track, inputs: Uint8Array): { finished: number | null; exact: number | null; splits: number[] } {
   const c = newCar(t);
   const n = Math.min(inputs.length, MAX_TICKS);
   for (let i = 0; i < n && c.finished === null; i++) step(t, c, inputs[i]);
-  return { finished: c.finished, splits: c.splits };
+  return { finished: c.finished, exact: c.exact, splits: c.splits };
 }
 
 /** Pack key presses as "key:count" runs, e.g. "1:240.9:30.1:12". */

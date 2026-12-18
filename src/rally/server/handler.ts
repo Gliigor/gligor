@@ -27,10 +27,16 @@ export interface Account {
 
 /** Email-link accounts. Tokens are only ever stored as SHA-256 hashes. */
 export interface AccountStore {
-  addLoginToken(hash: string, email: string, expires: Date): Promise<void>;
+  /** codeHash: hash of the 4-digit code sent with the link (same row, so using one uses both). */
+  addLoginToken(hash: string, email: string, expires: Date, codeHash?: string): Promise<void>;
   loginTokensSince(email: string, since: Date): Promise<number>;
   /** Mark a login token used; returns its email if it was valid, unused and not expired. */
   useLoginToken(hash: string): Promise<string | null>;
+  /**
+   * Try the 4-digit code from the newest unused email for this address. Returns the email on a match.
+   * A wrong guess counts against the code (5 tries) and the address (10 a day), so codes can't be guessed.
+   */
+  useLoginCode(email: string, codeHash: string): Promise<string | null>;
   accountByEmail(email: string): Promise<Account | null>;
   accountByPlayer(player: string): Promise<Account | null>;
   createAccount(email: string, player: string): Promise<Account>;
@@ -46,7 +52,7 @@ export interface AccountStore {
 
 export interface Deps {
   /** Sends the login email; resolves false if it couldn't be sent. Missing = email login is off. */
-  sendLoginEmail?: (to: string, link: string) => Promise<boolean>;
+  sendLoginEmail?: (to: string, link: string, code: string) => Promise<boolean>;
   /** Where login links point. */
   linkBase?: string;
 }
@@ -98,6 +104,15 @@ const PLAYER_RE = /^[a-z0-9]{8,40}$/;
 const MAX_BODY = 120_000;
 const EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 const TOKEN_RE = /^[0-9a-f]{48}$/;
+const CODE_RE = /^\d{4}$/;
+export const codeHash = (email: string, code: string) => sha256(`pepe-rally-code/${email}/${code}`);
+/** A uniformly random 4-digit code, 0000–9999. */
+export function randomCode() {
+  const b = new Uint32Array(1);
+  do crypto.getRandomValues(b);
+  while (b[0] >= 4294960000); // drop the tail so every code is equally likely
+  return String(b[0] % 10000).padStart(4, "0");
+}
 const SESSION_RE = /^[0-9a-f]{64}$/;
 const LOGIN_TTL_MIN = 30;
 const LOGINS_PER_15_MIN = 3;
@@ -120,18 +135,28 @@ async function handleAccount(action: string, b: Record<string, unknown>, store: 
     if (email.length > 254 || !EMAIL_RE.test(email)) return { status: 400, body: { error: "That doesn't look like an email address." } };
     if (!deps.sendLoginEmail) return { status: 503, body: { error: "Email login isn't switched on yet — try again later." } };
     if ((await store.loginTokensSince(email, new Date(now.getTime() - 15 * 60_000))) >= LOGINS_PER_15_MIN)
-      return { status: 429, body: { error: "We just sent you a few links — check your inbox (and spam), or try again in 15 minutes." } };
+      return { status: 429, body: { error: "We just sent you a few codes — check your inbox (and spam), or try again in 15 minutes." } };
     const token = randomHex(24);
-    await store.addLoginToken(await sha256(token), email, new Date(now.getTime() + LOGIN_TTL_MIN * 60_000));
+    const code = randomCode();
+    await store.addLoginToken(await sha256(token), email, new Date(now.getTime() + LOGIN_TTL_MIN * 60_000), await codeHash(email, code));
     const link = `${deps.linkBase ?? "https://gligor.xyz"}/#/rally?login=${token}`;
-    if (!(await deps.sendLoginEmail(email, link))) return { status: 502, body: { error: "Couldn't send the email — try again in a moment." } };
+    if (!(await deps.sendLoginEmail(email, link, code))) return { status: 502, body: { error: "Couldn't send the email — try again in a moment." } };
     return { status: 200, body: { ok: true } };
   }
-  if (action === "verify") {
-    const token = str("token");
-    if (!TOKEN_RE.test(token)) return { status: 400, body: { error: "That login link isn't valid." } };
-    const email = await store.useLoginToken(await sha256(token));
-    if (!email) return { status: 400, body: { error: "This login link has expired or was already used — ask for a new one." } };
+  if (action === "verify" || action === "verify_code") {
+    let email: string | null;
+    if (action === "verify_code") {
+      const addr = str("email").trim().toLowerCase();
+      const code = str("code").trim();
+      if (!EMAIL_RE.test(addr) || !CODE_RE.test(code)) return { status: 400, body: { error: "Type the 4 digits from the email." } };
+      email = await store.useLoginCode(addr, await codeHash(addr, code));
+      if (!email) return { status: 400, body: { error: "That code is wrong or has expired. Check the newest email, or ask for a new code." } };
+    } else {
+      const token = str("token");
+      if (!TOKEN_RE.test(token)) return { status: 400, body: { error: "That login link isn't valid." } };
+      email = await store.useLoginToken(await sha256(token));
+      if (!email) return { status: 400, body: { error: "This login link has expired or was already used — ask for a new one." } };
+    }
     const anon = PLAYER_RE.test(str("player")) ? str("player") : null;
     // The name typed on this device (as a guest), used if the account has none yet.
     const guestName = cleanName(b.name);
@@ -286,9 +311,10 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
   const track = trackFor(day);
   const result = replay(track, inputs);
   if (result.finished === null) return { status: 422, body: { error: "That run doesn't reach the finish when replayed." } };
-  const ticks = result.finished;
+  // The finish time, to a thousandth of a tick from rules 6 (so it can be fractional).
+  const ticks = result.exact ?? result.finished;
   // Store only the presses up to the finish line.
-  const trimmed = encodeInputs(inputs.subarray(0, ticks));
+  const trimmed = encodeInputs(inputs.subarray(0, result.finished));
 
   const before = await store.get(day, player);
   const improved = !before || ticks < before.ticks;
@@ -301,9 +327,12 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
 }
 
 /** An in-memory store, for tests and local development. */
-export function memoryStore(clock: () => Date = () => new Date()): Store & { rows: Map<string, Row & { inputs: string; par?: number }>; sent: { to: string; link: string }[] } {
+export function memoryStore(clock: () => Date = () => new Date()): Store & {
+  rows: Map<string, Row & { inputs: string; par?: number }>;
+  sent: { to: string; link: string; code?: string }[];
+} {
   const rows = new Map<string, Row & { inputs: string; par?: number }>();
-  const tokens = new Map<string, { email: string; at: Date; expires: Date; used: boolean }>();
+  const tokens = new Map<string, { email: string; at: Date; expires: Date; used: boolean; code?: string; tries: number }>();
   const accounts: Account[] = [];
   const sessions = new Map<string, string>();
   const ofPlayer = (player: string) => [...rows.entries()].filter(([, v]) => v.player === player);
@@ -315,8 +344,22 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & { row
   return {
     rows,
     sent: [],
-    addLoginToken: async (hash, email, expires) => {
-      tokens.set(hash, { email, at: clock(), expires, used: false });
+    addLoginToken: async (hash, email, expires, code) => {
+      tokens.set(hash, { email, at: clock(), expires, used: false, code, tries: 0 });
+    },
+    useLoginCode: async (email, code) => {
+      const mine = [...tokens.values()].filter((t) => t.email === email);
+      const dayAgo = clock().getTime() - 24 * 3600_000;
+      if (mine.filter((t) => t.at.getTime() > dayAgo).reduce((n, t) => n + t.tries, 0) >= 10) return null;
+      const t = mine.filter((t) => t.code).at(-1); // the newest email
+      if (!t || t.used || t.expires < clock()) return null;
+      if (!t || t.tries >= 5) return null;
+      if (t.code !== code) {
+        t.tries++;
+        return null;
+      }
+      t.used = true;
+      return email;
     },
     loginTokensSince: async (email, since) => [...tokens.values()].filter((t) => t.email === email && t.at >= since).length,
     useLoginToken: async (hash) => {
@@ -360,7 +403,10 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & { row
       const r = ofPlayer(player).pop();
       return r ? { name: r[1].name, color: r[1].color } : null;
     },
-    top: async (day, limit) => ofDay(day).slice(0, limit).map(({ inputs: _i, ...r }) => r),
+    top: async (day, limit) =>
+      ofDay(day)
+        .slice(0, limit)
+        .map(({ inputs: _i, ...r }) => r),
     count: async (day) => ofDay(day).length,
     faster: async (day, ticks) => ofDay(day).filter((r) => r.ticks < ticks).length,
     get: async (day, player) => {
