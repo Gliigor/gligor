@@ -43,7 +43,8 @@ function hashSeed(s) {
 var DS = 2;
 var RULES_FROM = [
   ["2026-12-18", 5],
-  ["2026-12-19", 6]
+  ["2026-12-19", 6],
+  ["2026-12-21", 7]
 ];
 function rulesFor(day) {
   let v = 4;
@@ -361,6 +362,9 @@ var STICK_TICKS = 30;
 var STICK_POWER = 0.45;
 var STEER_POWER_LOSS = 0.5;
 var STEER_SCRUB = 0.09;
+var V7_POWER_LOSS = 0.4;
+var V7_SCRUB = 0.07;
+var V7_SCRUB_CAP = 25;
 var REVERSE = 12;
 var REV_MAX = 14;
 var STEER = 2.7;
@@ -445,11 +449,14 @@ function step(t, c, keys) {
     const steerAbs = c.steer < 0 ? -c.steer : c.steer;
     const brake = v5 ? BRAKE_STRAIGHT - (BRAKE_STRAIGHT - BRAKE_TURNING) * steerAbs : BRAKE;
     const v6 = t.rules >= 6;
+    const v7 = t.rules >= 7;
+    const powerLoss = v7 ? V7_POWER_LOSS : STEER_POWER_LOSS;
     if (up && !down)
-      a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1) * (v6 ? 1 - STEER_POWER_LOSS * steerAbs : 1);
+      a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1) * (v6 ? 1 - powerLoss * steerAbs : 1);
     else if (down && !up) a = vf > 0.5 ? -brake : -REVERSE * (1 + vf / REV_MAX);
     a -= AIR * vf * (vf < 0 ? -vf : vf) + (vf > 0.2 ? ROLL : vf < -0.2 ? -ROLL : vf * 2);
-    if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
+    if (v7 && vf > 0) a -= V7_SCRUB * steerAbs * (vf < V7_SCRUB_CAP ? vf : V7_SCRUB_CAP);
+    else if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
     a -= G * here.grade * 0.85;
     vf += a * DT;
     if (!up && !down && vf > -0.3 && vf < 0.3) vf = 0;

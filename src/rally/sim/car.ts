@@ -43,6 +43,10 @@ const STICK_POWER = 0.45;
 /** Rules 6: steering costs speed. Engine pull drops and the tyres scrub while turned. */
 const STEER_POWER_LOSS = 0.5;
 const STEER_SCRUB = 0.09;
+/** Rules 7: a softer steering cost. The scrub stops growing above V7_SCRUB_CAP m/s, so steering at speed isn't punished harder. */
+const V7_POWER_LOSS = 0.4;
+const V7_SCRUB = 0.07;
+const V7_SCRUB_CAP = 25;
 const REVERSE = 12;
 const REV_MAX = 14;
 const STEER = 2.7;
@@ -182,14 +186,16 @@ export function step(t: Track, c: Car, keys: number): void {
     const steerAbs = c.steer < 0 ? -c.steer : c.steer;
     const brake = v5 ? BRAKE_STRAIGHT - (BRAKE_STRAIGHT - BRAKE_TURNING) * steerAbs : BRAKE;
     const v6 = t.rules >= 6;
+    const v7 = t.rules >= 7;
+    const powerLoss = v7 ? V7_POWER_LOSS : STEER_POWER_LOSS;
     if (up && !down)
-      a =
-        vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1) * (v6 ? 1 - STEER_POWER_LOSS * steerAbs : 1);
+      a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1) * (v6 ? 1 - powerLoss * steerAbs : 1);
     else if (down && !up) a = vf > 0.5 ? -brake : -REVERSE * (1 + vf / REV_MAX);
     // Rolling resistance and air drag.
     a -= AIR * vf * (vf < 0 ? -vf : vf) + (vf > 0.2 ? ROLL : vf < -0.2 ? -ROLL : vf * 2);
     // Rules 6: turned wheels scrub off speed, more the faster you go.
-    if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
+    if (v7 && vf > 0) a -= V7_SCRUB * steerAbs * (vf < V7_SCRUB_CAP ? vf : V7_SCRUB_CAP);
+    else if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
     // Hills: uphill slows you, downhill speeds you up.
     a -= G * here.grade * 0.85;
     vf += a * DT;
@@ -313,10 +319,7 @@ export function step(t: Track, c: Car, keys: number): void {
 export const MAX_TICKS = HZ * 360;
 
 /** Play back a run from its key presses. Returns the finish tick, or null if it never finishes. */
-export function replay(
-  t: Track,
-  inputs: Uint8Array,
-): { finished: number | null; exact: number | null; splits: number[]; splitSpeeds: number[] } {
+export function replay(t: Track, inputs: Uint8Array): { finished: number | null; exact: number | null; splits: number[]; splitSpeeds: number[] } {
   const c = newCar(t);
   const n = Math.min(inputs.length, MAX_TICKS);
   for (let i = 0; i < n && c.finished === null; i++) step(t, c, inputs[i]);

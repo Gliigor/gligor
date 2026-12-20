@@ -23,6 +23,7 @@ export const LATEST_RULES = 5;
 const RULES_FROM: [string, number][] = [
   ["2026-12-18", 5],
   ["2026-12-19", 6],
+  ["2026-12-21", 7],
 ];
 export function rulesFor(day: string): number {
   let v = 4;

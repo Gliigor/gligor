@@ -207,6 +207,38 @@ describe("rules from 19 December", () => {
     };
     expect(lock("2026-12-18")).toBeGreaterThan(10);
     expect(lock("2026-12-19")).toBeLessThan(0);
+  });
+
+  it("rules from 21 December: a softer steering cost, mostly at high speed", () => {
+    expect(rulesFor("2026-12-20")).toBe(6);
+    expect(rulesFor("2026-12-21")).toBe(7);
+    const flatAt = (day: string) => {
+      const base = makeTrack(day);
+      const n = base.n;
+      return {
+        ...base,
+        w: new Float64Array(n).fill(400),
+        y: new Float64Array(n),
+        bank: new Float64Array(n),
+        h: new Float64Array(n),
+        x: Float64Array.from({ length: n }, (_, i) => i * 2),
+        z: new Float64Array(n),
+      };
+    };
+    // Speed (m/s) after warming up straight, then holding full lock for 3 s.
+    const lockAfter = (day: string, warm: number) => {
+      const t = flatAt(day);
+      const c = newCar(t);
+      for (let i = 0; i < warm; i++) step(t, c, 1);
+      for (let i = 0; i < 180; i++) step(t, c, 1 | 4);
+      return speedOf(c);
+    };
+    // At ~160 km/h, full lock costs much less than under rules 6, but still more than nothing.
+    const v5 = lockAfter("2026-12-18", 600),
+      v6 = lockAfter("2026-12-19", 600),
+      v7 = lockAfter("2026-12-21", 600);
+    expect(v7).toBeGreaterThan(v6 + 4);
+    expect(v7).toBeLessThan(v5 - 4);
 
     const air = (day: string) => {
       const t = makeTrack(day);
