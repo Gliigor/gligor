@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { RotateCw, Sparkles } from "lucide-react";
 import { playSfx } from "@/games/audio";
 import { useStageVisible } from "@/games/stageContext";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { COLORS, COLOR_NAME, playerName, type Action, type GameState } from "./engine";
-import { SECTOR_ANGLE, wheelFor, type Sector } from "./wheel";
+import { SECTOR_ANGLE, spinsSince, wheelFor, type Sector } from "./wheel";
 
 const paint: Record<Sector, { bg: string; ink: string; symbol: string }> = {
   lily: { bg: "#76da97", ink: "#0e4637", symbol: "M21 20L9 7C-7 20 8 44 28 35 44 27 38 1 15 4Z" },
@@ -42,10 +42,14 @@ function Wheel({ wheel, spinning, settle }: {
     const start = rotation.current;
     const distance = 360 + ((angle - start + 360) % 360);
     const duration = reduced || !visible ? 0 : Math.max(350, 800 - 120 * flipped);
-    const startTime = performance.now();
+    let previous = performance.now();
+    let elapsed = 0;
     let frame: number;
     const animate = (time: number) => {
-      const p = duration ? Math.min(1, Math.max(0, (time - startTime) / duration)) : 1;
+      // A slow frame on a spectator's phone shouldn't skip the whole spin.
+      elapsed += Math.max(0, Math.min(time - previous, 80));
+      previous = time;
+      const p = duration ? Math.min(1, elapsed / duration) : 1;
       const next = start + distance * (1 - (1 - p) ** 2.6);
       if (duration && Math.round(next / SECTOR_ANGLE) !== Math.round(rotation.current / SECTOR_ANGLE)) playSfx("tick");
       rotate(next);
@@ -56,7 +60,7 @@ function Wheel({ wheel, spinning, settle }: {
         settle(seq);
       }
     };
-    animate(startTime);
+    animate(previous);
     return () => cancelAnimationFrame(frame);
   }, [angle, flipped, hit, reduced, seq, settle, spinning, visible]);
 
@@ -106,23 +110,34 @@ function Wheel({ wheel, spinning, settle }: {
 
 export function Roulette({ game, me, act }: { game: GameState; me: string; act: (action: Action) => void }) {
   const wheel = wheelFor(game, me);
-  const { victim, target, flipped, result, hit, seq } = wheel;
-  const [settled, settle] = useState(seq);
-  const [dismissed, dismiss] = useState(seq);
-  const [pending, setPending] = useState(false);
-  const spinning = !!seq && seq !== settled;
   const active = !!game.roulette;
+  const last = useRef(active && wheel.seq ? wheel.seq - 1 : game.took?.seq ?? 0);
+  const [queue, setQueue] = useState<ReturnType<typeof wheelFor>[]>([]);
+  const [settled, settle] = useState<number>();
+  const [pending, setPending] = useState(false);
+  const shown = queue[0] ?? wheel;
+  const { victim, target, flipped, result, hit, seq } = shown;
+  const spinning = !!queue.length && seq !== settled;
   const mine = victim === me;
 
+  // Keep a snapshot of each spin until it lands. A fast bot, another
+  // player's draw or an unrelated table update must not replace it.
+  useLayoutEffect(() => {
+    const spins = spinsSince(game, me, last.current);
+    last.current = game.took?.seq ?? 0;
+    if (spins.length) setQueue((q) => [...q, ...spins]);
+  }, [game, me]);
+
   useEffect(() => {
-    if (!active && seq && !spinning) {
-      const timer = setTimeout(() => dismiss(seq), 1400);
-      return () => clearTimeout(timer);
-    }
-  }, [active, seq, spinning]);
+    if (!queue.length || spinning) return;
+    const advance = () => setQueue((q) => q.slice(1));
+    if (active || queue.length > 1) return advance();
+    const timer = setTimeout(advance, 1400);
+    return () => clearTimeout(timer);
+  }, [active, queue, spinning]);
 
   // Wait for the host before accepting another tap. Allow retry after a dropped request.
-  useEffect(() => setPending(false), [seq, target, active]);
+  useEffect(() => setPending(false), [wheel.seq, wheel.target, active]);
   useEffect(() => {
     if (!pending) return;
     const timer = setTimeout(() => setPending(false), 3000);
@@ -133,7 +148,7 @@ export function Roulette({ game, me, act }: { game: GameState; me: string; act: 
     act(action);
   }
 
-  if (!active && (!seq || seq === dismissed)) return null;
+  if (!active && !queue.length) return null;
   const name = playerName(game, victim);
   const status = !target ? (mine ? "Pick a colour to chase" : `${name} is picking a colour…`)
     : spinning ? `Spinning · Draw ${flipped}`
@@ -144,7 +159,7 @@ export function Roulette({ game, me, act }: { game: GameState; me: string; act: 
 
   return (
     <section aria-label="Pepe Roulette" className="mt-3 flex flex-col items-center justify-center rounded-2xl border border-[#ecc977]/50 bg-gradient-to-br from-[#143831] to-[#061d1b] p-3 text-center text-sm text-[#fff1c4] sm:flex-row sm:gap-7">
-      <Wheel wheel={wheel} spinning={spinning} settle={settle} />
+      <Wheel wheel={shown} spinning={spinning} settle={settle} />
       <div className="w-full max-w-60">
         <h3 className="font-serif text-xl font-bold">Pepe Roulette</h3>
         {target && (
@@ -156,7 +171,7 @@ export function Roulette({ game, me, act }: { game: GameState; me: string; act: 
           {hit && !spinning && <Sparkles size={18} className="text-amber-300" />}
           {status}
         </p>
-        {active && mine && (!target ? (
+        {active && mine && wheel.victim === me && wheel.seq === seq && (!target ? (
           <div className="grid grid-cols-2 gap-2">
             {COLORS.map((c) => (
               <button key={c} disabled={pending} className="rounded-xl py-2.5 font-bold active:scale-95 disabled:opacity-60"
