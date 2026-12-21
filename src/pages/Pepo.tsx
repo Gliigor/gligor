@@ -280,8 +280,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         : "Draw a card";
   const drawNote = cannon ? "fire it" : noMercy && v.stack && myTurn ? `take ${v.stack.total}` : victim ? "use wheel" : "draw";
   const handHint = (() => {
-    if (!me) return "";
-    if (v.phase !== "playing") return `You: ${me.score} pts`;
+    if (!me || v.phase !== "playing") return "";
     if (me.out) return "💀 Knocked out by the Mercy rule — back next round";
     if (!myTurn) return `${playerName(v, v.turn)} is playing…`;
     if (noMercy) {
@@ -439,10 +438,13 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           aria-label="Your hand"
         >
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <p className={`flex items-center gap-2 text-sm font-bold ${myTurn ? "text-[#f5d37a]" : "text-[#a9c7a0]"}`}>
+            <p className={`flex min-w-0 items-center gap-2 text-sm font-bold ${myTurn ? "text-[#f5d37a]" : "text-[#a9c7a0]"}`}>
               <Frog state={v} player={me} />
               <CardCount n={me.hand.length} mercy={noMercy} out={me.out} />
-              <span>{handHint}</span>
+              <span className="flex min-w-0 flex-col">
+                <span role="status" className="tabular-nums text-[#fff1c4]">You · {me.score} pts</span>
+                {handHint && <span className="[overflow-wrap:anywhere]">{handHint}</span>}
+              </span>
             </p>
             <div className="flex gap-2">
               {myTurn && v.stack && (
