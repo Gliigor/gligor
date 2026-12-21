@@ -411,7 +411,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
               <span className={`text-[11px] ${v.last?.to === i ? "font-bold text-[#f5d37a]" : "text-[#a9c7a0]"}`}>
                 needs {need > TOP ? "—" : need}
               </span>
-              <span className="flex gap-[2px]" aria-hidden>
+              <span className="flex gap-px min-[380px]:gap-[2px]" aria-hidden>
                 {Array.from({ length: TOP }, (_, k) => (
                   <span key={k} className={`h-1 w-1 rounded-full ${k < b.length ? "bg-[#f5d37a]" : "bg-white/15"}`} />
                 ))}
