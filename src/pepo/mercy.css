@@ -1,0 +1,78 @@
+/* Keep the gold turn glow independent of the warning around a seat. */
+[data-pepo-mercy]:not([data-pepo-mercy="out"]) {
+  position: relative;
+  border-color: #f49c63;
+  background-image: radial-gradient(ellipse at 0 0, #e65d2838, transparent 75%);
+}
+[data-pepo-mercy]:not([data-pepo-mercy="out"])::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 16px #ff843638;
+}
+[data-pepo-mercy="critical"], [data-pepo-mercy="last"] {
+  border-color: #ff746f;
+  background-image: linear-gradient(120deg, #8e233c66, #520f2240);
+}
+[data-pepo-mercy="critical"] .pepo-count,
+[data-pepo-mercy="last"] .pepo-count {
+  background-color: #430f1b;
+  box-shadow: 0 0 0 1px #f47773a8;
+}
+
+/* The lily sits under the frog, or under the count on a table without avatars. */
+[data-pepo-mercy] .pepo-frog,
+[data-pepo-mercy]:not(:has(.pepo-frog)) .pepo-count {
+  position: relative;
+  isolation: isolate;
+}
+[data-pepo-mercy] .pepo-frog::before,
+[data-pepo-mercy]:not(:has(.pepo-frog)) .pepo-count::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: -4%;
+  width: 108%;
+  height: 9px;
+  bottom: -3px;
+  border-radius: 50%;
+  background: conic-gradient(from 55deg, transparent 0 22deg, #a6d564 23deg, #478647 180deg, #88cc6f);
+  box-shadow: inset 0 -2px #25513b, 0 2px 0 1px #73ebdc45;
+}
+[data-pepo-mercy]:not(:has(.pepo-frog)) .pepo-count::before {
+  height: 5px;
+  bottom: -5px;
+}
+[data-pepo-mercy="out"] .pepo-frog::before,
+[data-pepo-mercy="out"] .pepo-count::before { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-pepo-mercy="critical"]::before, [data-pepo-mercy="last"]::before {
+    animation: pepo-heartbeat 960ms ease-out 4;
+  }
+  [data-pepo-mercy="last"]::before { animation-duration: 740ms; }
+  [data-pepo-mercy="last"] .pepo-frog::before,
+  [data-pepo-mercy="last"] .pepo-count::before {
+    animation: pepo-unsteady 740ms ease-in-out 4;
+  }
+  [data-pepo-mercy="out"] .pepo-frog::before,
+  [data-pepo-mercy="out"] .pepo-count::before {
+    animation: pepo-sink 800ms ease-in both;
+  }
+}
+@keyframes pepo-heartbeat {
+  8%, 27% { box-shadow: inset 0 0 18px #ed455a80, 0 0 0 2px #ff8787, 0 0 18px #ed455a6b; }
+  18%, 60% { box-shadow: inset 0 0 12px #ed455a30; }
+}
+@keyframes pepo-unsteady {
+  25% { transform: translateY(1px) rotate(-5deg); }
+  65% { transform: translateY(-1px) rotate(6deg); }
+}
+@keyframes pepo-sink {
+  0% { opacity: 1; }
+  45% { opacity: 1; transform: rotate(14deg) translateY(1px); }
+  100% { opacity: 0; transform: translateY(8px) scaleY(0); }
+}
