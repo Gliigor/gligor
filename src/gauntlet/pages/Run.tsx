@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, SkipForward } from "lucide-react";
-import type { GameModule, GameResult } from "../contract";
-import { SKIP_AFTER_MS, SKIP_PENALTY_MS, adjustOf } from "../contract";
+import type { GameModule, GameProps } from "../contract";
+import { SKIP_AFTER_MS, SKIP_PENALTY_MS } from "../contract";
 import { roundSeed } from "../plan";
 import { ActiveRun, Outcome, Split, adjOf, clockOf, formatTime } from "../race";
 import type { Peer } from "../live";
@@ -29,6 +29,8 @@ export function RunView({
   plan,
   modules,
   run,
+  finishedAt,
+  onComplete,
   peers,
   reducedMotion,
   onRoundEnd,
@@ -39,6 +41,8 @@ export function RunView({
   plan: string[];
   modules: Record<string, GameModule>;
   run: ActiveRun;
+  finishedAt: number | null;
+  onComplete: GameProps["onComplete"];
   peers: Peer[];
   reducedMotion: boolean;
   onRoundEnd: (outcome: Outcome, detail: string | undefined, adj: number) => void;
@@ -52,7 +56,8 @@ export function RunView({
   const playing = run.stage !== "break";
   const stage = useRef<HTMLDivElement>(null);
   const ended = useRef(-1);
-  const now = useNow(playing);
+  const ticking = useNow(playing && finishedAt === null);
+  const now = finishedAt ?? ticking;
   const [counting, setCounting] = useState(false);
 
   useEffect(() => {
@@ -60,12 +65,11 @@ export function RunView({
     if (playing) stage.current?.focus({ preventScroll: true });
   }, [index, playing]);
 
-  const end = (outcome: Outcome, detail: string | undefined, adj: number) => {
+  const end = (action: () => void) => {
     if (ended.current === index) return;
     ended.current = index;
-    onRoundEnd(outcome, detail, adj);
+    action();
   };
-  const complete = (r: GameResult) => end(r.success ? "solved" : "failed", r.detail, adjustOf(r));
 
   const roundMs = playing ? Math.max(0, now - run.roundStartedAt) : 0;
   const skipWait = playing ? Math.max(0, Math.ceil((SKIP_AFTER_MS - roundMs) / 1000)) : 0;
@@ -141,11 +145,11 @@ export function RunView({
                 </h2>
                 <p className="mt-0.5 text-xs text-gx-muted sm:text-sm">{mod.meta.howTo}</p>
               </header>
-              <GameErrorBoundary key={index} onCrash={() => end("skipped", "Puzzle crashed", 0)}>
+              <GameErrorBoundary key={index} onCrash={() => end(() => onRoundEnd("skipped", "Puzzle crashed", 0))}>
                 <mod.Component
                   key={`${code}:${index}`}
                   seed={roundSeed(code, index, id)}
-                  onComplete={complete}
+                  onComplete={(r, revealMs) => end(() => onComplete(r, revealMs))}
                   onProgress={onProgress}
                   reducedMotion={reducedMotion}
                 />
@@ -154,8 +158,8 @@ export function RunView({
                 <button
                   type="button"
                   className="gx-btn gx-btn-ghost !px-3 !py-1.5 text-xs"
-                  onClick={() => end("skipped", undefined, SKIP_PENALTY_MS)}
-                  disabled={skipWait > 0}
+                  onClick={() => end(() => onRoundEnd("skipped", undefined, SKIP_PENALTY_MS))}
+                  disabled={skipWait > 0 || finishedAt !== null}
                   aria-label={
                     skipWait > 0 ? `Skipping unlocks in ${skipWait} seconds` : `Skip this puzzle, adds ${SKIP_PENALTY_MS / 1000} seconds`
                   }
