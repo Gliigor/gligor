@@ -57,6 +57,8 @@ export interface GameState {
   seat: number;
   /** Who opened the last game, so a rematch swaps it. */
   opener: number;
+  /** Keep replay IDs increasing even when a rematch clears the last move. */
+  moveSeq: number;
   anim: Anim | null;
   /** Seat index of the winner, -1 for a draw, null while playing. */
   winner: number | null;
@@ -73,6 +75,7 @@ export const newGame = (): GameState => ({
   pits: Array(14).fill(0),
   seat: 0,
   opener: 0,
+  moveSeq: 0,
   anim: null,
   winner: null,
   log: [],
@@ -156,7 +159,7 @@ export function animMs(a: Anim | null): number {
 
 function startGame(s: GameState, opener: number): GameState {
   const pits = Array.from({ length: 14 }, (_, i) => (STORE.includes(i) ? 0 : s.eggs));
-  const next: GameState = { ...s, phase: "playing", pits, seat: opener, opener, winner: null, log: [] };
+  const next: GameState = { ...s, phase: "playing", pits, seat: opener, opener, anim: null, winner: null, log: [] };
   return log(next, `${s.players[opener].name} goes first.`);
 }
 
@@ -197,7 +200,7 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       const r = sow(s.pits, seat, a.pit);
       const name = s.players[seat].name;
       const anim: Anim = {
-        seq: (s.anim?.seq ?? 0) + 1,
+        seq: s.moveSeq + 1,
         seat,
         from: a.pit,
         before: s.pits,
@@ -207,7 +210,7 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
         sweep: r.sweep,
         logFrom: s.logSeq,
       };
-      let next: GameState = { ...s, pits: r.pits, anim, seat: r.again ? seat : 1 - seat };
+      let next: GameState = { ...s, pits: r.pits, moveSeq: anim.seq, anim, seat: r.again ? seat : 1 - seat };
       if (r.capture) next = log(next, `${name}'s frog gulps ${r.capture.eggs} eggs! 🐸`);
       if (r.again) next = log(next, `${name} lands in their frog and goes again.`);
       if (r.over) {
