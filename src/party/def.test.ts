@@ -69,20 +69,25 @@ describe("optional game votes", () => {
     expect(party.apply(solo, "host", { type: "pick", game: "pepo" }).go).toBe(1);
   });
 
-  it("offers Pepe Splash at every supported group size", () => {
-    for (let size = 2; size <= 8; size++) {
-      expect(eligibleGames(size).find((game) => game.id === "splash")).toMatchObject({
-        name: "Pepe Splash", path: "/splash", min: 2, max: 8,
-      });
-    }
+  it("removes Pepe Punch from the ballot when a fifth player joins", () => {
+    const s = join(vote(table("a", "b", "c", "d"), "b", "punch"), "e");
+    expect(s.poll).toEqual({ phase: "open", submitted: 0, ballots: {} });
+    expect(() => vote(s, "e", "punch")).toThrow("Choose a game that fits this group.");
+    expect(() => party.apply(s, "a", { type: "pick", game: "punch" })).toThrow("Too many players");
   });
 
-  it.each([7, 8])("lets a group of %i vote for Pepe Splash and launch it", (size) => {
-    const ids = Array.from({ length: size }, (_, i) => String(i));
-    const s = vote(table(...ids), "1", "splash");
-    const result = party.apply(s, "0", { type: "reveal" });
-    expect(result.poll).toEqual({ phase: "closed", counts: { splash: 1 } });
-    const picked = party.apply(result, "0", { type: "pick", game: "splash" });
-    expect(party.viewFor(picked, "1")).toMatchObject({ game: "splash", go: 1, poll: null });
+  it.each([
+    { game: "punch", name: "Pepe Punch", path: "/punch", max: 4 },
+    { game: "splash", name: "Pepe Splash", path: "/splash", max: 8 },
+  ])("lets every supported group size vote for $name and launch it", ({ game, name, path, max }) => {
+    for (let size = 2; size <= max; size++) {
+      expect(eligibleGames(size).find((g) => g.id === game)).toMatchObject({ name, path, min: 2, max });
+      const ids = Array.from({ length: size }, (_, i) => String(i));
+      const s = vote(table(...ids), "1", game);
+      const result = party.apply(s, "0", { type: "reveal" });
+      expect(result.poll).toEqual({ phase: "closed", counts: { [game]: 1 } });
+      const picked = party.apply(result, "0", { type: "pick", game });
+      expect(party.viewFor(picked, "1")).toMatchObject({ game, go: 1, poll: null });
+    }
   });
 });
