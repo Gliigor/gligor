@@ -2,7 +2,7 @@
 // banners and the page frame. Every game is started from the shared lobby
 // (/#/play); a game page opened on its own sends you there. Each game supplies
 // its rules and renders its own table once the game has started.
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { markLive, useStageVisible } from "./stageContext";
 import { toast } from "sonner";
@@ -402,24 +402,18 @@ export function GamePage<S extends BaseState, A extends AnyAction>(props: TableP
     return () => markLive(meta.path, null);
   }, [mode.kind, meta.path, meta.name]);
 
-  // Sent here by the shared lobby: ?party=CODE&role=host|guest&go=N opens the same room code here.
+  // The lobby can send the same link again after a guest backs out while connecting.
+  // Consume the URL each time, keeping the table only for the same room and role.
   const party = visible ? clean(params.get("party")) : "";
-  const role = params.get("role");
-  const go = params.get("go") ?? "";
-  const handled = useRef("");
+  const role = params.get("role") === "host" ? "host" : "guest";
   useEffect(() => {
-    if (!party || party.length !== 4) return;
-    const key = `${party}|${role}|${go}`;
-    if (handled.current === key) return;
-    handled.current = key;
-    const n = loadName() || "Frog";
-    const already = mode.kind !== "home" && (mode.kind === "guest" ? mode.code : mode.code) === party;
-    if (!already) {
-      setName(n);
+    if (party.length !== 4) return;
+    if (mode.kind !== role || mode.code !== party) {
+      setName(loadName() || "Frog");
       setMode(role === "host" ? { kind: "host", online: true, code: party, party: true } : { kind: "guest", code: party, party: true });
     }
     setParams({}, { replace: true });
-  }, [party, role, go, mode, setParams]);
+  }, [party, role, mode, setParams]);
 
   // Sent here by the lobby to play against bots.
   const solo = visible && params.get("solo") === "1";
@@ -435,11 +429,12 @@ export function GamePage<S extends BaseState, A extends AnyAction>(props: TableP
     setMode({ kind: "home" });
   };
 
+  // GameStage keeps pages mounted. A different room needs a fresh controller.
   if (mode.kind === "host")
-    return <HostTable {...props} name={name} online={mode.online} code={mode.code} party={mode.party} onLeave={leave} />;
+    return <HostTable key={mode.code ?? "solo"} {...props} name={name} online={mode.online} code={mode.code} party={mode.party} onLeave={leave} />;
   if (mode.kind === "guest")
-    return <GuestTable {...props} name={name} code={mode.code} party={mode.party} onLeave={leave} />;
+    return <GuestTable key={mode.code} {...props} name={name} code={mode.code} party={mode.party} onLeave={leave} />;
   // Nothing to play here yet: games start from the lobby.
-  if (!visible || party || solo) return null;
+  if (!visible || party.length === 4 || solo) return null;
   return <Navigate replace to={room ? `/play?room=${room}` : "/play"} />;
 }
