@@ -411,13 +411,27 @@
   .sp-call button { padding: 6px 8px; }
   .sp-count { font-size: 12px; }
 }
+@media (max-width: 580px) and (max-height: 740px) {
+  .sp-pond { height: clamp(274px, calc(100svh - 380px), 335px); }
+  .sp-panel { gap: 6px; padding: 8px 10px; }
+  .sp-message p { font-size: 13px; }
+  .sp-powers button { min-height: 48px; padding: 4px 2px; }
+  .sp-call button { font-size: 14px; }
+  .sp-powers small, .sp-call span { font-size: 12px; }
+}
 @media (min-width: 581px) and (max-height: 590px) and (orientation:landscape) {
-  .sp-table { grid-template-columns: minmax(0, 1fr) 236px; gap: 6px; }
+  .sp-cover { padding-block: 13px; }
+  .sp-hero { width: min(100%, 32svh); }
+  .sp-wordmark { font-size: 36px; margin: 5px 0 9px; }
+  .sp-cover p { font-size: 15px; }
+  .sp-bots { margin: 10px auto 8px; }
+  .sp-table { grid-template-columns: minmax(0, 1fr) 236px; gap: 6px; align-items: start; }
   .sp-pond { height: max(300px,calc(100svh - 102px)); }
   .sp-panel { gap: 8px; padding: 9px; min-height: 280px; }
   .sp-message h2 { font-size: 19px; }
   .sp-message p, .sp-call span, .sp-powers small { font-size: 12px; }
   .sp-powers button { min-height: 48px; padding: 4px; font-size: 14px; }
+  .sp-powers small { min-height: 2.5em; }
   .sp-action { font-size: 17px; min-height: 38px; }
   .sp-call button { min-height: 36px; font-size: 14px; }
   .sp-signals { font-size: 12px; }
