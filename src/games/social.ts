@@ -94,6 +94,7 @@ export function withSocial<S extends BaseState, A extends { type: string }>(
     botMove: (s, pid) => def.botMove(s, pid),
     safeMove: (s, pid) => def.safeMove(s, pid),
     botDelay: (s) => def.botDelay(s),
+    preservesTurn: (a) => isSocial(a) || !!def.preservesTurn?.(a),
     turnLimit: def.turnLimit
       ? {
           ms: def.turnLimit.ms,

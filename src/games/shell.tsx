@@ -126,6 +126,17 @@ export const Rules = ({ children }: { children: ReactNode }) => (
 
 // ---------------------------------------------------------------- lobby
 
+export function RoomClosed({ reason, onBack }: { reason: string; onBack: () => void }) {
+  return (
+    <div className="mt-6 space-y-4 rounded-2xl border border-[#f5d37a]/40 bg-black/25 p-4 text-center">
+      <p role="alert" className="text-base font-semibold text-[#fff1c4]">{reason}</p>
+      <button type="button" className={`${btn} w-full bg-[#f5d37a] text-[#1b1604]`} onClick={onBack}>
+        <ArrowLeft size={16} className="mr-1 inline" /> Back to the lobby
+      </button>
+    </div>
+  );
+}
+
 function Lobby<S extends BaseState, A extends AnyAction>({
   c,
   v,
@@ -366,9 +377,18 @@ function HostTable<S extends BaseState, A extends AnyAction>(
 }
 
 function GuestTable<S extends BaseState, A extends AnyAction>(
-  props: TableProps<S, A> & { name: string; code: string; party?: boolean; onLeave: () => void },
+  props: TableProps<S, A> & { name: string; code: string; party?: boolean; onLeave: () => void; onDismiss: () => void },
 ) {
   const c = useGuestGame(props.def, props.name, props.code);
+  if (c.rejection) {
+    const { meta } = props;
+    return (
+      <Felt background={meta.background} forest={meta.forest}>
+        <Title name={meta.name} small logo={meta.logo} forest={meta.forest} />
+        <RoomClosed reason={c.rejection} onBack={props.onDismiss} />
+      </Felt>
+    );
+  }
   return <Table {...props} c={c} />;
 }
 
@@ -433,7 +453,10 @@ export function GamePage<S extends BaseState, A extends AnyAction>(props: TableP
   if (mode.kind === "host")
     return <HostTable key={mode.code ?? "solo"} {...props} name={name} online={mode.online} code={mode.code} party={mode.party} onLeave={leave} />;
   if (mode.kind === "guest")
-    return <GuestTable key={mode.code} {...props} name={name} code={mode.code} party={mode.party} onLeave={leave} />;
+    return (
+      <GuestTable key={mode.code} {...props} name={name} code={mode.code} party={mode.party}
+        onLeave={leave} onDismiss={() => setMode({ kind: "home" })} />
+    );
   // Nothing to play here yet: games start from the lobby.
   if (!visible || party.length === 4 || solo) return null;
   return <Navigate replace to={room ? `/play?room=${room}` : "/play"} />;

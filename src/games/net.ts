@@ -46,6 +46,8 @@ export interface GameDef<S extends BaseState, A extends { type: string }> {
   botName: (taken: string[]) => string;
   /** How long a bot "thinks", in ms. Gets the state so it can wait for an animation to finish. */
   botDelay: (s: S) => number;
+  /** Side actions such as chat that don't change the play or restart a pending automatic move. */
+  preservesTurn?: (action: A) => boolean;
   /**
    * Optional turn clock. The host plays `timeout` for whoever is to move once
    * `ms` have passed since `since(s)` (a host Date.now() stamp; null = no clock).
@@ -83,6 +85,8 @@ export interface Controller<S extends BaseState, A extends { type: string }> {
   isHost: boolean;
   code: string | null;
   status: NetStatus;
+  /** Final refusal from the host, distinct from a transient connection failure. */
+  rejection?: string;
   act: (a: A) => void;
   addBot?: () => void;
   kick?: (id: string) => void;
@@ -126,6 +130,8 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
 ): Controller<S, A> {
   const [me] = useState(() => `host-${Math.random().toString(36).slice(2, 10)}`);
   const [state, setState] = useState<S>(() => def.addPlayer(def.create(), { id: me, name, bot: false }));
+  // Only gameplay and presence updates reschedule the clocks. Moves still use the latest stateRef.
+  const [turnState, setTurnState] = useState(state);
   const stateRef = useRef(state);
   const sv = useRef(0); // state version, so guests can tell if they're behind
   const seq = useRef(Date.now()); // message counter, to drop duplicates
@@ -154,19 +160,20 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
   );
 
   const commit = useCallback(
-    (next: S) => {
+    (next: S, action?: A) => {
       stateRef.current = next;
       sv.current++;
       setState(next);
+      if (!action || !def.preservesTurn?.(action)) setTurnState(next);
       guests.current.forEach((_, pid) => void sendState(pid));
     },
-    [sendState],
+    [sendState, def],
   );
 
   const run = useCallback(
     (pid: string, a: A): string | null => {
       try {
-        commit(def.apply(stateRef.current, pid, a));
+        commit(def.apply(stateRef.current, pid, a), a);
         return null;
       } catch (e) {
         return errMsg(e);
@@ -304,29 +311,29 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
   // Bots play their turns; a disconnected human gets auto-played after a while.
   const takenOver = useRef<string | null>(null);
   useEffect(() => {
-    if (state.phase === "lobby") return;
-    const turn = def.toMove(state);
-    const p = state.players.find((x) => x.id === turn);
+    const turn = turnState.phase === "lobby" ? null : def.toMove(turnState);
+    const p = turnState.players.find((x) => x.id === turn);
     if (!p || (!p.bot && p.online)) {
       takenOver.current = null;
       return;
     }
-    const delay = p.bot || takenOver.current === p.id ? def.botDelay(state) : AWAY_GRACE;
+    const delay = p.bot || takenOver.current === p.id ? def.botDelay(turnState) : AWAY_GRACE;
     const t = setTimeout(() => {
       const s = stateRef.current;
-      if (def.toMove(s) !== p.id) return;
+      const current = s.players.find((x) => x.id === p.id);
+      if (def.toMove(s) !== p.id || !current || (!current.bot && current.online)) return;
       takenOver.current = p.id;
       if (run(p.id, def.botMove(s, p.id))) run(p.id, def.safeMove(s, p.id));
     }, delay);
     return () => clearTimeout(t);
-  }, [state, run, def]);
+  }, [turnState, run, def]);
 
   // The turn clock: when time runs out the host plays the game's timeout move for that player.
   useEffect(() => {
     const limit = def.turnLimit;
-    if (!limit || state.phase === "lobby") return;
-    const turn = def.toMove(state);
-    const since = limit.since(state);
+    if (!limit || turnState.phase === "lobby") return;
+    const turn = def.toMove(turnState);
+    const since = limit.since(turnState);
     if (!turn || since == null) return;
     const t = setTimeout(
       () => {
@@ -335,10 +342,10 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
         const err = run(turn, limit.timeout(s, turn));
         if (err) run(turn, def.safeMove(s, turn));
       },
-      Math.max(0, since + (typeof limit.ms === "function" ? limit.ms(state) : limit.ms) - Date.now()),
+      Math.max(0, since + (typeof limit.ms === "function" ? limit.ms(turnState) : limit.ms) - Date.now()),
     );
     return () => clearTimeout(t);
-  }, [state, run, def]);
+  }, [turnState, run, def]);
 
   const act = useCallback(
     (a: A) => {
@@ -361,10 +368,11 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
   const kick = useCallback(
     (id: string) => {
       try {
-        void sendTo(id, { k: "reject", msg: "The host removed you from the room." }).then(() =>
-          guests.current.delete(id),
-        );
-        commit(def.removePlayer(stateRef.current, id));
+        const next = def.removePlayer(stateRef.current, id);
+        // Exclude the removed guest before broadcasting. A newer state could outrun the rejection.
+        void sendTo(id, { k: "reject", msg: "The host removed you from the room." });
+        guests.current.delete(id);
+        commit(next);
       } catch (e) {
         toast.error(errMsg(e));
       }
@@ -393,6 +401,7 @@ export function useGuestGame<S extends BaseState, A extends { type: string }>(
   const [me, setMe] = useState("");
   const [view, setView] = useState<S | null>(null);
   const [status, setStatus] = useState<NetStatus>("connecting");
+  const [rejection, setRejection] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const post = useRef<((body: Record<string, unknown>) => Promise<boolean>) | null>(null);
 
@@ -412,6 +421,7 @@ export function useGuestGame<S extends BaseState, A extends { type: string }>(
     let timer: ReturnType<typeof setInterval> | undefined;
     setStatus("connecting");
     setView(null);
+    setRejection(undefined);
 
     void (async () => {
       const id = await loadIdentity("pepe-games-id");
@@ -420,8 +430,9 @@ export function useGuestGame<S extends BaseState, A extends { type: string }>(
       const toHost = hostTopic(def.id, code);
 
       const send = async (body: Record<string, unknown>) => {
-        if (!key || !r || links === 0) return false;
+        if (done || !key || !r || links === 0) return false;
         const sealed = await seal(key, { ...body, n: ++n });
+        if (done) return false;
         r.publish(toHost, JSON.stringify({ t: "m", pid: id.pid, ...sealed }));
         return true;
       };
@@ -471,8 +482,13 @@ export function useGuestGame<S extends BaseState, A extends { type: string }>(
           toast.error(body.msg);
         } else if (body.k === "reject") {
           done = true;
+          post.current = null;
+          clearInterval(timer);
+          r?.close();
+          r = null;
+          setView(null);
+          setRejection(body.msg || "This room is no longer available.");
           setStatus("error");
-          toast.error(body.msg);
         }
       };
 
@@ -515,10 +531,12 @@ export function useGuestGame<S extends BaseState, A extends { type: string }>(
   }, [code, name, attempt, def]);
 
   const act = useCallback((a: A) => {
-    void (post.current?.({ k: "action", action: a }) ?? Promise.resolve(false)).then((sent) => {
-      if (!sent) toast.error("Not connected — trying to reconnect…");
+    const send = post.current;
+    if (!send) return;
+    void send({ k: "action", action: a }).then((sent) => {
+      if (!sent && send === post.current) toast.error("Not connected — trying to reconnect…");
     });
   }, []);
 
-  return { view, me, isHost: false, code, status, act, retry: () => setAttempt((n) => n + 1) };
+  return { view, me, isHost: false, code, status, rejection, act, retry: () => setAttempt((n) => n + 1) };
 }

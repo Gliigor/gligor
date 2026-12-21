@@ -8,11 +8,12 @@ import { toast } from "sonner";
 import { ArrowLeft, Bot, Copy, Share2, Users } from "lucide-react";
 import { Controller, useGuestGame, useHostGame } from "@/games/net";
 import { isRoomCode, roomInput } from "@/games/roomCode";
-import { Felt, Title, btn, loadName, saveName } from "@/games/shell";
+import { Felt, RoomClosed, Title, btn, loadName, saveName } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
 import { ChatPanel, SoundControl } from "@/games/TableTalk";
 import { markLive, useStageVisible } from "@/games/stageContext";
 import { PARTY_GAMES, PartyAction, PartyState, party } from "@/party/def";
+import { GameVote } from "@/party/GameVote";
 import pepeboLogo from "@/pepebo/faces/logo.webp";
 
 type View = WithSocial<PartyState>;
@@ -149,7 +150,7 @@ const Room = ({ c, onLeave }: { c: Ctl; onLeave: () => void }) => {
             </div>
           </div>
 
-          {current && (
+          {current && v.poll?.phase !== "open" && (
             <Link
               to={`${current.path}?party=${c.code}&role=${c.isHost ? "host" : "guest"}&go=${v.go}`}
               className={`${btn} block bg-[#f5d37a] text-center text-[#1b1604]`}
@@ -158,13 +159,16 @@ const Room = ({ c, onLeave }: { c: Ctl; onLeave: () => void }) => {
             </Link>
           )}
 
-          <div>
-            <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">
-              {c.isHost ? "Pick a game — everyone goes there" : "The host picks the game"}
-            </p>
-            <GameTiles current={v.game} players={v.players.length} pick={c.isHost ? (id) => c.act({ type: "pick", game: id }) : undefined} />
-            {!c.isHost && <p className="mt-2 text-center text-xs text-[#a9c7a0]">You'll be taken there automatically.</p>}
-          </div>
+          <GameVote room={v} me={c.me} isHost={c.isHost} act={c.act} />
+          {v.poll?.phase !== "open" && (
+            <div>
+              <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">
+                {c.isHost ? "Pick a game — everyone goes there" : "The host picks the game"}
+              </p>
+              <GameTiles current={v.game} players={v.players.length} pick={c.isHost ? (id) => c.act({ type: "pick", game: id }) : undefined} />
+              {!c.isHost && <p className="mt-2 text-center text-xs text-[#a9c7a0]">You'll be taken there automatically.</p>}
+            </div>
+          )}
           <ChatPanel social={v.social} me={c.me} send={(text) => c.act({ type: "chat", text })} />
         </>
       )}
@@ -177,9 +181,15 @@ const Room = ({ c, onLeave }: { c: Ctl; onLeave: () => void }) => {
 };
 
 const HostRoom = ({ name, onLeave }: { name: string; onLeave: () => void }) => <Room c={useHostGame(party, name, true)} onLeave={onLeave} />;
-const GuestRoom = ({ name, code, onLeave }: { name: string; code: string; onLeave: () => void }) => (
-  <Room c={useGuestGame(party, name, code)} onLeave={onLeave} />
-);
+const GuestRoom = ({ name, code, onLeave, onDismiss }: {
+  name: string;
+  code: string;
+  onLeave: () => void;
+  onDismiss: () => void;
+}) => {
+  const c = useGuestGame(party, name, code);
+  return c.rejection ? <RoomClosed reason={c.rejection} onBack={onDismiss} /> : <Room c={c} onLeave={onLeave} />;
+};
 
 const Play = () => {
   const visible = useStageVisible();
@@ -232,7 +242,7 @@ const Play = () => {
       {mode.kind === "host" ? (
         <HostRoom name={cleanName} onLeave={leave} />
       ) : mode.kind === "guest" ? (
-        <GuestRoom name={cleanName} code={mode.code} onLeave={leave} />
+        <GuestRoom name={cleanName} code={mode.code} onLeave={leave} onDismiss={() => setMode({ kind: "home" })} />
       ) : (
         <div className="space-y-6">
           <div>
