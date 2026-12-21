@@ -11,6 +11,7 @@ import { SocialAction, WithSocial } from "@/games/social";
 import { ChatPanel, CheerRain, Confetti, SoundControl, useCheers } from "@/games/TableTalk";
 import { playSfx, useMusic } from "@/games/audio";
 import { LOGO_FACE } from "@/games/faces";
+import { Frog } from "@/pepo/Frog";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 type View = WithSocial<GameState>;
@@ -287,7 +288,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   return (
     <div className="mx-auto max-w-3xl space-y-3">
       {/* the others */}
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className="pepo-seats flex flex-wrap justify-center gap-2">
         {others.map((p) => {
           const turn = v.turn === p.id && v.phase === "playing";
           return (
@@ -298,19 +299,20 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
                 turn ? "frog-turn-glow border-[#f5d37a]/70 bg-[#f5d37a]/[0.07]" : "border-white/10 bg-[#071815]/70"
               } ${p.out ? "opacity-50" : ""}`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className={`h-2 w-2 shrink-0 rounded-full ${p.bot || p.online ? "bg-[#7ee07e]" : "bg-red-400"}`} />
-                  <span className="truncate text-sm font-bold">{p.name}</span>
+              <div className="flex items-center gap-2">
+                <span className="relative inline-flex">
+                  <Frog state={v} player={p} />
+                  <span className={`absolute bottom-0 right-0 z-10 h-2.5 w-2.5 rounded-full border border-[#071815] ${p.bot || p.online ? "bg-[#7ee07e]" : "bg-red-400"}`} />
                 </span>
-                <span className="text-[11px] text-[#a9c7a0]">{p.score} pts</span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-sm font-bold" title={p.name}>{p.name}</span>
+                  <span className="text-[11px] text-[#a9c7a0]">{p.score} pts</span>
+                </span>
               </div>
               <div className="mt-1.5 flex items-center justify-between gap-2">
-                <span className="flex">
+                <span className="grid min-w-0 auto-cols-[minmax(0,8px)] grid-flow-col pr-3.5">
                   {Array.from({ length: Math.min(p.count, 8) }, (_, i) => (
-                    <span key={i} className={i ? "-ml-3.5" : ""}>
-                      <PepoBack size="xs" />
-                    </span>
+                    <PepoBack key={i} size="xs" />
                   ))}
                 </span>
                 <CardCount n={p.count} mercy={noMercy} out={p.out} big />
@@ -460,8 +462,9 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           data-pepo-seat={c.me}
           aria-label="Your hand"
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className={`flex items-center gap-2 text-sm font-bold ${myTurn ? "text-[#f5d37a]" : "text-[#a9c7a0]"}`}>
+              <Frog state={v} player={me} />
               <CardCount n={me.hand.length} mercy={noMercy} out={me.out} />
               <span>{handHint}</span>
             </p>
