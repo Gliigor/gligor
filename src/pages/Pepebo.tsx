@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Hourglass } from "lucide-react";
 import { Card, Stack, CardSize } from "@/pepebo/Card";
+import { BestCombo, TurnStrip } from "@/pepebo/Combos";
 import pepeboLogo from "@/pepebo/faces/logo.webp";
 import {
   Action,
@@ -53,6 +54,10 @@ const rules = (
       your stock pile, or the top of one of your discard piles.
     </li>
     <li>Play all 5 hand cards and you draw 5 new ones and keep going.</li>
+    <li>
+      Play one or more hand or discard cards followed by a stock card to make a <b>combo</b>.
+      The table replays the longest combo after the game.
+    </li>
     <li>
       End your turn by putting one hand card on one of your 4 <b>discard piles</b>. Everyone can see every discard pile,
       but only the top card can be played.
@@ -180,29 +185,42 @@ const MARK_LABEL: Record<Mark["kind"], string> = {
   timeout: "Time's up",
 };
 
+const MarkText = ({ m }: { m: Mark }) => (
+  <span className="rounded-xl bg-black/90 px-2.5 py-0.5 text-center text-[11px] font-bold text-white shadow-lg">
+    {MARK_LABEL[m.kind]} · {m.text}
+  </span>
+);
+
 const MarkBadge = ({ m }: { m: Mark }) => (
-  <span key={m.id} className="frog-mark pointer-events-none absolute left-1/2 top-1/2 z-30 flex flex-col items-center gap-1">
+  <span key={m.id} className="frog-mark pointer-events-none absolute left-1/2 top-1/2 z-30 flex w-4/5 flex-col items-center gap-1">
     <span className={`frog-badge text-xl frog-badge-${m.kind === "timeout" ? "mistake" : m.kind}`}>{MARK_SYMBOL[m.kind]}</span>
-    <span className="whitespace-nowrap rounded-full bg-black/80 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-lg">
-      {MARK_LABEL[m.kind]} · {m.text}
-    </span>
+    {"seat" in m.at && <MarkText m={m} />}
   </span>
 );
 
 /** The newest mark, for 2.6 seconds after it lands (with its sound). Older marks don't replay on load. */
 function useFreshMark(mark: Mark | null): Mark | null {
-  const last = useRef(mark?.id ?? 0);
-  const [fresh, setFresh] = useState<Mark | null>(null);
+  // Guests receive a new object even when only chat or the clock changed.
+  // Keep the dismissal timer tied to the move itself.
+  const id = mark?.id;
+  const kind = mark?.kind;
+  const last = useRef(id ?? 0);
+  const [fresh, setFresh] = useState(false);
   useEffect(() => {
-    if (!mark || mark.id <= last.current) return;
-    last.current = mark.id;
-    setFresh(mark);
+    if (id == null || !kind) {
+      last.current = 0;
+      setFresh(false);
+      return;
+    }
+    if (id <= last.current) return;
+    last.current = id;
+    setFresh(true);
     const sound = { blunder: "blunder", mistake: "mistake", dubious: "mistake", great: "great", brilliant: "brilliant", timeout: "timeout" } as const;
-    playSfx(sound[mark.kind]);
-    const t = setTimeout(() => setFresh(null), 2600);
+    playSfx(sound[kind]);
+    const t = setTimeout(() => setFresh(false), 2600);
     return () => clearTimeout(t);
-  }, [mark]);
-  return fresh;
+  }, [id, kind]);
+  return fresh ? mark : null;
 }
 
 const markOn = (m: Mark | null, where: { build: number } | { seat: string }) => {
@@ -377,7 +395,13 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           {v.draw.length} in the deck{v.done.length ? ` · ${v.done.length} cleared` : ""}
         </span>
       </div>
-      <div className="flex items-end justify-around gap-2">
+      <div className="relative flex items-end justify-around gap-2">
+        {/* Keep the symbol on its pile but center the caption even for the outermost piles. */}
+        {fresh && "build" in fresh.at && (
+          <span key={fresh.id} className="frog-mark pointer-events-none absolute left-1/2 top-3/4 z-30 flex w-4/5 justify-center">
+            <MarkText m={fresh} />
+          </span>
+        )}
         <div className="hidden flex-col items-center gap-1 sm:flex" aria-label={`Deck, ${v.draw.length} cards`}>
           <span className="relative" style={{ width: 66, height: 99 }}>
             {[2, 1, 0].map((k) => (
@@ -421,6 +445,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         })}
       </div>
 
+      {(!over || (!v.bestCombo && !!v.turnPlays?.length)) && <TurnStrip plays={v.turnPlays ?? []} />}
       {over && (
         <div className="mt-4 rounded-2xl border border-[#f5d37a]/40 bg-black/40 p-4 text-center">
           <p className="text-2xl font-black text-[#f5d37a]" style={{ fontFamily: "var(--gx-font-display)" }}>
@@ -435,6 +460,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
               .map((p) => `${p.name}: ${p.stock.length} left`)
               .join(" · ")}
           </p>
+          {v.bestCombo && <BestCombo name={playerName(v, v.bestCombo.by)} plays={v.bestCombo.plays} />}
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button
               className={`${btn} border border-[#f5d37a]/50 bg-black/30 text-[#fff1c4]`}
