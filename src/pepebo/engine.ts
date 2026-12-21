@@ -93,6 +93,8 @@ export interface GameState {
   logSeq: number;
   /** Host clock (ms) when the current turn started; the turn clock counts from here. */
   turnAt: number | null;
+  /** Remaining time at the host when this view was sent. Guest clocks may differ. */
+  turnRemainingMs?: number;
   /** Cards played this turn from hand or discards since the last stock card. */
   combo: number;
   mark: Mark | null;
@@ -433,10 +435,13 @@ export function judgeDiscard(s: GameState, pid: string, handIndex: number, to: n
 }
 
 /** What a player may see: their own hand, and only the top card of every stock pile. */
-export function viewFor(s: GameState, pid: string): GameState {
+export function viewFor(s: GameState, pid: string, now = Date.now()): GameState {
+  const duration = turnSeconds(s) * 1000;
+  const ticking = s.phase === "playing" && s.turnAt != null && duration > 0;
   const hide = (cards: number[]) => cards.map(() => HIDDEN);
   return {
     ...s,
+    turnRemainingMs: ticking ? Math.max(0, Math.min(duration, s.turnAt + duration - now)) : undefined,
     draw: hide(s.draw),
     done: hide(s.done),
     players: s.players.map((p) => ({
