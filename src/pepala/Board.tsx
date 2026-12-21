@@ -92,7 +92,11 @@ function useReplay(v: GameState): Frame | null {
 
   useEffect(() => {
     const a = v.anim;
-    if (!a || a.seq <= seen.current) return;
+    if (!a) {
+      setActive(null);
+      return;
+    }
+    if (a.seq <= seen.current) return;
     seen.current = a.seq;
     started.current = performance.now();
     setT(0);
@@ -110,7 +114,7 @@ function useReplay(v: GameState): Frame | null {
     return () => window.clearInterval(id);
   }, [active]);
 
-  return active ? frameAt(active, t, v.pits) : null;
+  return active && v.anim?.seq === active.seq ? frameAt(active, t, v.pits) : null;
 }
 
 // ---------------------------------------------------------------- layout
