@@ -20,6 +20,8 @@ export interface GhostRun {
   label: string;
   color: string;
   inputs: Uint8Array;
+  /** Group replay: a clearly visible car that keeps rolling after its finish. */
+  strong?: boolean;
 }
 
 export interface Hud {
@@ -36,6 +38,8 @@ export interface Hud {
   z: number;
   heading: number;
   ghosts: { id: string; x: number; z: number; color: string }[];
+  /** Steps since the start, still counting after the finish (group replay). */
+  clock: number;
 }
 
 export interface RaceEvents {
@@ -50,7 +54,7 @@ export interface RaceEvents {
   toggleGhosts?: () => void;
 }
 
-/** A floating name tag above a ghost, so you can spot it from far away. */
+/** A small floating name tag above a ghost. */
 function nameTag(label: string, color: string): THREE.Sprite {
   const cv = document.createElement("canvas");
   cv.width = 512;
@@ -72,13 +76,15 @@ function nameTag(label: string, color: string): THREE.Sprite {
   g.fillText(label, x0 + 68, 58, w - 80);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.5 });
   const sp = new THREE.Sprite(mat);
-  sp.scale.set(4.4, 0.96, 1);
-  sp.position.set(0, 2.6, 0);
+  sp.scale.set(2.3, 0.5, 1);
+  sp.position.set(0, 2.25, 0);
   sp.renderOrder = 10;
   return sp;
 }
+
+const ramp = (a: number, b: number, x: number) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 
 const KEYMAP: Record<string, number> = {
   KeyW: KEY_UP,
@@ -159,12 +165,17 @@ export class RallyRace {
   private camera: THREE.PerspectiveCamera;
   private world: World;
   private me: Runner;
+  /** Group replay: the driver the camera is on (null = the main car). */
+  private followId: string | null = null;
+  private meTag: THREE.Sprite | null = null;
   private ghosts: { run: GhostRun; r: Runner; done: boolean; tag: THREE.Sprite }[] = [];
   private keys = 0;
   readonly touch = new TouchKeys();
   /** Show the ghost cars (the G key / ghost button). */
   ghostsOn = true;
   private inputs: number[] = [];
+  /** Steps since the start, still counting after the main car has finished (group replay). */
+  private replayTicks = 0;
   private practice: Practice | null = null;
   private phase: Hud["phase"] = "countdown";
   private countdownT = 0;
@@ -191,6 +202,8 @@ export class RallyRace {
     ghosts: GhostRun[] = [],
     /** Watch mode: drive the car from a saved run instead of the keyboard. */
     private replay: Uint8Array | null = null,
+    /** Group replay: the name and colour of the main car, shown on a tag like the others. */
+    private mainDriver: { label: string; color: string } | null = null,
   ) {
     const quality = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4 ? "low" : "high";
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -213,6 +226,10 @@ export class RallyRace {
     model.setRims(livery.rims);
     this.scene.add(model.group);
     this.me = new Runner(track, model);
+    if (mainDriver) {
+      this.meTag = nameTag(mainDriver.label, mainDriver.color);
+      model.group.add(this.meTag);
+    }
     if (!events.ghosts) this.setGhosts(ghosts);
 
     this.ro = new ResizeObserver(() => this.resize());
@@ -243,21 +260,25 @@ export class RallyRace {
       ctx.fillRect(0, 0, 8, 8);
       const m = buildCar(cv);
       m.setAccent("#ffffff");
-      m.setGhost(true);
-      // A soft glow in the ghost's own colour so it stands out against the snow.
-      const glow = new THREE.Color(run.color);
-      m.group.traverse((o) => {
-        const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (mat && "emissive" in mat) {
-          mat.emissive = glow;
-          mat.emissiveIntensity = 0.55;
-        }
-      });
+      m.setGhost(run.id !== this.followId, run.color);
       const tag = nameTag(run.label, run.color);
       m.group.add(tag);
       this.scene.add(m.group);
       return { run, r: new Runner(this.track, m), done: false, tag };
     });
+  }
+
+  /** Group replay: put the camera on another driver (null = the main car). */
+  follow(id: string | null) {
+    this.followId = id;
+    this.me.model.setGhost(id !== null, this.mainDriver?.color);
+    for (const g of this.ghosts) g.r.model.setGhost(g.run.id !== id, g.run.color);
+    this.placeCameraBehind();
+  }
+
+  /** The car the camera and the speedometer are on. */
+  private get focus(): Runner {
+    return (this.followId !== null && this.ghosts.find((g) => g.run.id === this.followId)?.r) || this.me;
   }
 
   /**
@@ -303,6 +324,7 @@ export class RallyRace {
       g.done = false;
     }
     this.inputs = [];
+    this.replayTicks = 0;
     this.phase = "countdown";
     this.countdownT = 0;
     this.lastBeep = -1;
@@ -324,7 +346,7 @@ export class RallyRace {
   }
 
   private placeCameraBehind() {
-    const c = this.me.car;
+    const c = this.focus.car;
     this.camDir.set(Math.cos(c.heading), 0, Math.sin(c.heading));
     this.camPos
       .set(c.x, c.y, c.z)
@@ -407,20 +429,28 @@ export class RallyRace {
     }
 
     const a = this.phase === "countdown" ? 1 : Math.min(1, this.acc / DT);
-    const p = this.me.pose(a);
+    const main = this.focus;
+    let p = this.me.pose(a);
     for (const g of this.ghosts) {
-      g.r.pose(a);
-      // Fade a ghost out once it has finished, or when it sits right on top of you.
-      const d = g.r.model.group.position.distanceTo(this.me.model.group.position);
-      g.r.model.group.visible = this.ghostsOn && !g.done && d > 1.6;
+      const gp = g.r.pose(a);
+      if (g.r === main) p = gp;
+    }
+    for (const g of this.ghosts) {
+      g.r.model.group.visible = g.run.strong || (this.ghostsOn && !g.done);
+      if (g.r !== main) this.fadeGhost(g.r, g.tag, main, !!g.run.strong);
+      else g.tag.material.opacity = 0;
+    }
+    if (this.meTag) {
+      if (this.me === main) this.meTag.material.opacity = 0;
+      else this.fadeGhost(this.me, this.meTag, main, true);
     }
     this.updateCamera(p, dt);
     this.world.updateSnow(this.camera, dt);
     this.world.sun.position.set(p.x, p.y, p.z).addScaledVector(this.world.sunDir, 140);
     this.world.sun.target.position.set(p.x, p.y, p.z);
 
-    const c = this.me.car;
-    const keys = this.controls();
+    const c = main.car;
+    const keys = main === this.me ? this.controls() : KEY_UP;
     if (this.phase === "racing") this.audio.engine(speedOf(c), keys & KEY_UP ? 1 : 0, !c.ground);
     else if (this.phase === "countdown") this.audio.engine(0, keys & KEY_UP ? 1 : 0, false);
     else this.audio.engine(speedOf(c) * 0.5, 0, false);
@@ -434,7 +464,7 @@ export class RallyRace {
         phase: this.phase,
         countdown: Math.max(0, COUNTDOWN - this.countdownT),
         approach: Math.max(0, (this.practice?.sector.start ?? 0) - c.tick) / HZ,
-        ticks: Math.max(0, (c.exact ?? c.tick) - (this.practice?.sector.start ?? 0)),
+        ticks: Math.max(0, (this.me.car.exact ?? c.tick) - (this.practice?.sector.start ?? 0)),
         speed: speedOf(c),
         cp: c.nextCp,
         wrongWay: this.wrongT > 0.8,
@@ -442,10 +472,27 @@ export class RallyRace {
         x: c.x,
         z: c.z,
         heading: c.heading,
-        ghosts: this.ghosts.filter((g) => this.ghostsOn && !g.done).map((g) => ({ id: g.run.id, x: g.r.car.x, z: g.r.car.z, color: g.run.color })),
+        ghosts: [
+          ...this.ghosts
+            .filter((g) => g.r !== main && (g.run.strong || (this.ghostsOn && !g.done)))
+            .map((g) => ({ id: g.run.id, x: g.r.car.x, z: g.r.car.z, color: g.run.color })),
+          ...(this.me === main ? [] : [{ id: "main", x: this.me.car.x, z: this.me.car.z, color: this.mainDriver?.color ?? "#ffffff" }]),
+        ],
+        clock: this.replayTicks,
       });
     }
   };
+
+  /**
+   * A ghost is faint by nature: a bit clearer far ahead so you can chase it, and just a
+   * breath of a car when you drive through it, so it never hides the road (or vanishes).
+   */
+  private fadeGhost(r: Runner, tag: THREE.Sprite, main: Runner, strong: boolean) {
+    const d = r.model.group.position.distanceTo(main.model.group.position);
+    const near = ramp(1, 14, d);
+    r.model.setGhostOpacity(strong ? 0.4 + 0.45 * near : 0.13 + 0.17 * near);
+    tag.material.opacity = strong ? 0.35 + 0.55 * near : 0.5 * ramp(5, 16, d);
+  }
 
   private controls() {
     const c = this.me.car;
@@ -463,8 +510,9 @@ export class RallyRace {
     if (racing && !this.practice) this.inputs.push(keys);
     const before = c.nextCp;
     this.me.tick(racing ? keys : 0);
+    if (this.phase !== "countdown") this.replayTicks++;
     for (const g of this.ghosts) {
-      if (g.done) continue;
+      if (g.done && !g.run.strong) continue;
       const k = g.r.car.tick < g.run.inputs.length ? g.run.inputs[g.r.car.tick] : 0;
       g.r.tick(k);
       if (g.r.car.finished !== null) g.done = true;
@@ -485,7 +533,7 @@ export class RallyRace {
     if (racing && c.nextCp > before) {
       for (let k = before; k < c.nextCp; k++) {
         this.world.markCheckpoint(k, true);
-        if (!this.practice && k < this.track.checkpoints.length - 1) this.events.split(k, c.splits[k], c.splitSpeeds[k]);
+        if (!this.practice && k < this.track.checkpoints.length - 1) this.events.split(k, c.exactSplits[k], c.splitSpeeds[k]);
       }
       // Even at the finish line, practice can never reach full-run submission.
       if (this.practice) {
@@ -494,20 +542,20 @@ export class RallyRace {
         if (c.nextCp > index) {
           this.phase = "finished";
           this.touch.clear();
-          this.events.practiceFinish?.((c.exact ?? c.splits[index]) - start);
+          this.events.practiceFinish?.((c.exact ?? c.exactSplits[index]) - start);
         }
         return;
       }
       if (c.finished !== null) {
         this.phase = "finished";
         this.touch.clear();
-        this.events.finish(c.exact ?? c.finished, Uint8Array.from(this.inputs), [...c.splits], [...c.splitSpeeds]);
+        this.events.finish(c.exact ?? c.finished, Uint8Array.from(this.inputs), [...c.exactSplits], [...c.splitSpeeds]);
       }
     }
   }
 
   private updateCamera(p: { x: number; y: number; z: number; heading: number }, dt: number) {
-    const c = this.me.car;
+    const c = this.focus.car;
     const sp = speedOf(c);
     // Follow the direction of travel when moving fast, the nose when slow.
     const want = new THREE.Vector3(Math.cos(p.heading), 0, Math.sin(p.heading));
@@ -554,7 +602,9 @@ export class RallyRace {
     this.audio.dispose();
     this.world.dispose();
     this.me.model.dispose();
-    for (const g of this.ghosts) g.r.model.dispose();
+    this.meTag?.material.map?.dispose();
+    this.meTag?.material.dispose();
+    this.setGhosts([]);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

@@ -70,6 +70,27 @@ describe("track layouts", () => {
     expect(layoutFor("2026-12-19")).toBe(2);
   });
 
+  it("layout 3 (from 23 December): more braking corners, a road that opens up, two lanes to pick from", () => {
+    expect(layoutFor("2026-12-22")).toBe(2);
+    expect(layoutFor("2026-12-23")).toBe(3);
+    expect(rulesFor("2026-12-22")).toBe(7);
+    expect(rulesFor("2026-12-23")).toBe(8);
+    expect(makeTrack("2026-12-22").lanes).toEqual([]);
+    for (let d = 0; d < 40; d++) {
+      const day = new Date(Date.UTC(2026, 11, 23 + d)).toISOString().slice(0, 10);
+      const t = makeTrack(day);
+      // S-bends and tightening bends count once: their halves sit right behind each other.
+      const hard = t.turns.filter((x) => x.hard);
+      const spots = hard.filter((x, k) => k === 0 || x.s0 - hard[k - 1].s1 > 20).length;
+      expect(spots, day).toBeGreaterThanOrEqual(4);
+      expect(Math.max(...t.w), day).toBeGreaterThan(18);
+      expect(Math.min(...t.w), day).toBeGreaterThan(11);
+      expect(t.lanes.some((l) => l.kind === "carve"), day).toBe(true);
+      // Barriers never jump: at most half a metre per side for every 2 m of road.
+      for (let i = 1; i < t.n; i++) expect(Math.abs(t.w[i] - t.w[i - 1])).toBeLessThan(1);
+    }
+  });
+
   it("varies the opening from day to day", () => {
     const firsts = new Set<string>();
     for (let d = 0; d < 30; d++) {
@@ -252,6 +273,40 @@ describe("rules from 19 December", () => {
     };
     expect(air("2026-12-18")).not.toBe(0);
     expect(air("2026-12-19")).toBe(0);
+  });
+});
+
+describe("lanes (rules 8)", () => {
+  /** A flat, straight, very wide road with one lane covering its right half. */
+  const speedAndTurn = (kind: "carve" | "powder" | null, keys: number) => {
+    const base = makeTrack("2026-12-23");
+    const n = base.n;
+    const t = {
+      ...base,
+      w: new Float64Array(n).fill(400),
+      y: new Float64Array(n),
+      bank: new Float64Array(n),
+      h: new Float64Array(n),
+      x: Float64Array.from({ length: n }, (_, i) => i * 2),
+      z: new Float64Array(n),
+      lanes: kind ? [{ kind, s0: 0, s1: n * 2, side: 1, width: 400 }] : [],
+    };
+    const c = newCar(t);
+    c.vx = 30;
+    for (let i = 0; i < 60; i++) step(t, c, keys);
+    return { v: speedOf(c), turn: Math.abs(c.heading) };
+  };
+  it("the carve lane turns harder and steering there costs no speed", () => {
+    const road = speedAndTurn(null, 1 | 8);
+    const carve = speedAndTurn("carve", 1 | 8);
+    expect(carve.turn).toBeGreaterThan(road.turn * 1.15);
+    expect(carve.v).toBeGreaterThan(road.v + 1);
+    // Straight on it's just road: no free speed.
+    expect(speedAndTurn("carve", 1).v).toBe(speedAndTurn(null, 1).v);
+  });
+  it("deep snow slows you down but never stops you", () => {
+    expect(speedAndTurn("powder", 1).v).toBeLessThan(speedAndTurn(null, 1).v - 4);
+    expect(speedAndTurn("powder", 1).v).toBeGreaterThan(10);
   });
 });
 

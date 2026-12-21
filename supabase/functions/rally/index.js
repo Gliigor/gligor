@@ -44,14 +44,18 @@ var DS = 2;
 var RULES_FROM = [
   ["2026-12-18", 5],
   ["2026-12-19", 6],
-  ["2026-12-21", 7]
+  ["2026-12-21", 7],
+  ["2026-12-23", 8]
 ];
 function rulesFor(day) {
   let v = 4;
   for (const [from, ver] of RULES_FROM) if (day >= from) v = ver;
   return v;
 }
-var LAYOUT_FROM = [["2026-12-19", 2]];
+var LAYOUT_FROM = [
+  ["2026-12-19", 2],
+  ["2026-12-23", 3]
+];
 function layoutFor(day) {
   let v = 1;
   for (const [from, ver] of LAYOUT_FROM) if (day >= from) v = ver;
@@ -62,6 +66,7 @@ var MAX_HEADING = 1.45;
 var TARGET_LENGTH = 1480;
 function makeTrack(day) {
   const layout = layoutFor(day);
+  if (layout >= 3) return makeTrack3(day, layout);
   if (layout >= 2) return makeTrack2(day, layout);
   const seed = hashSeed("pepe-rally/" + day);
   const r = rng(seed);
@@ -229,6 +234,112 @@ function makeTrack2(day, layout) {
   pieces.push({ kind: "straight", len: 110, jump: false });
   return finishTrack(day, layout, pieces, r, pick(0.35, 1.7));
 }
+function makeTrack3(day, layout) {
+  const r = rng(hashSeed(`pepe-rally/layout${layout}/` + day));
+  const pick = (a, b) => a + (b - a) * r();
+  const side = () => r() < 0.5 ? -1 : 1;
+  const target = 1400;
+  const pieces = [];
+  let heading = 0;
+  let len = 0;
+  let jumps = 0;
+  let lastWasTurn = false;
+  const roomFor = (dir) => dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading;
+  const addTurn = (radius, angle, w, extra = {}) => {
+    pieces.push({ kind: "turn", radius: Math.round(radius), angle, w, ...extra });
+    heading += angle;
+    len += radius * Math.abs(angle);
+    lastWasTurn = true;
+  };
+  const addStraight = (sl, w, jump = false) => {
+    pieces.push({ kind: "straight", len: Math.round(sl), jump, w });
+    len += Math.round(sl);
+    lastWasTurn = false;
+  };
+  const flow = r();
+  const tightP = 0.4 - 0.25 * flow;
+  const sweepP = 0.15 + 0.3 * flow;
+  const straightP = pick(0.14, 0.26);
+  addStraight(pick(45, 80), WIDTH);
+  const open = Math.floor(r() * 5);
+  const d0 = side();
+  if (open === 0) addTurn(pick(110, 160), pick(0.6, 1) * d0, pick(14, 18));
+  else if (open === 1) addTurn(pick(28, 36), pick(1.1, 1.4) * d0, pick(15, 18));
+  else if (open === 2) {
+    const a = pick(0.55, 0.8);
+    addTurn(pick(38, 52), a * d0, 15);
+    addStraight(pick(6, 14), 15);
+    addTurn(pick(38, 52), -a * d0, 15);
+  } else if (open === 3) {
+    addStraight(pick(60, 90), WIDTH);
+    addTurn(pick(26, 34), pick(1.1, 1.4) * d0, pick(15, 18));
+  } else
+    for (let k = 0; k < 3; k++) {
+      const dir = k % 2 ? -d0 : d0;
+      addTurn(pick(55, 75), Math.min(pick(0.45, 0.65), roomFor(dir) - 0.02) * dir, pick(13, 17));
+    }
+  addStraight(pick(15, 35), WIDTH);
+  const hardCount = 4 + (r() < 0.4 ? 1 : 0);
+  const first = len + 40;
+  const span = (target - 170 - first) / hardCount;
+  const hardAt = [];
+  for (let k = 0; k < hardCount; k++) hardAt.push(Math.round(first + span * (k + pick(0, 0.35))));
+  let made = 0;
+  while (len < target - 90 || hardAt.length) {
+    if (hardAt.length && (len >= hardAt[0] || len >= target - 90)) {
+      hardAt.shift();
+      const dir2 = heading <= 0 ? 1 : -1;
+      const room = roomFor(dir2) - 0.02;
+      const kind = r();
+      const wide = made === 0 || r() < 0.5;
+      made++;
+      if (wide || kind < 0.3) {
+        const angle2 = Math.min(pick(1.45, 2.4), room);
+        const w = wide ? pick(21, 25) : pick(15, 18);
+        addStraight(pick(45, 75), WIDTH);
+        addTurn(wide ? pick(25, 31) : pick(19, 25), angle2 * dir2, w, { hard: true, label: angle2 > 1.7 ? "hairpin" : "square", lanes: wide });
+      } else if (kind < 0.6) {
+        addStraight(pick(45, 75), WIDTH);
+        const total = Math.min(pick(1.3, 1.9), room);
+        const a1 = total * pick(0.35, 0.5);
+        const w = pick(14, 18);
+        addTurn(pick(46, 60), a1 * dir2, w, { hard: true, label: "tightens" });
+        addTurn(pick(20, 26), (total - a1) * dir2, w, { hard: true, label: "tightens" });
+      } else {
+        addStraight(pick(45, 75), WIDTH);
+        const a = Math.min(pick(0.75, 1.1), room);
+        const w = pick(14, 20);
+        addTurn(pick(20, 28), a * dir2, w, { hard: true, label: "sbend" });
+        addStraight(pick(4, 10), w);
+        addTurn(pick(20, 28), -a * dir2, w, { hard: true, label: "sbend" });
+      }
+      addStraight(pick(25, 45), pick(13, 16));
+      continue;
+    }
+    const roll = r();
+    if (lastWasTurn && roll < straightP) {
+      const sl = Math.round(roll < 0.06 ? pick(110, 140) : pick(25, 60));
+      const jump = sl >= 110 && jumps < 2 && len > 250 && r() < 0.6;
+      if (jump) jumps++;
+      addStraight(sl, jump ? 15 : pick(12, 16), jump);
+      continue;
+    }
+    const style = r();
+    const tight = style < tightP;
+    const sweep = style > 1 - sweepP;
+    const radius = tight ? pick(28, 45) : sweep ? pick(95, 160) : pick(48, 85);
+    let angle = tight ? pick(0.8, 1.4) : pick(0.45, 1.1);
+    let dir = side();
+    if (heading > 0.5 && r() < 0.75) dir = -1;
+    if (heading < -0.5 && r() < 0.75) dir = 1;
+    if (roomFor(dir) < 0.3) dir = -dir;
+    angle = Math.min(angle, roomFor(dir));
+    if (angle < 0.25) continue;
+    addTurn(radius, angle * dir, sweep ? pick(15, 20) : pick(12.5, 17));
+  }
+  pieces.push({ kind: "straight", len: 110, jump: false, w: WIDTH });
+  return finishTrack(day, layout, pieces, r, pick(0.35, 1.7));
+}
 function finishTrack(day, layout, pieces, r, hilliness) {
   const pick = (a, b) => a + (b - a) * r();
   const xs = [0];
@@ -237,6 +348,8 @@ function finishTrack(day, layout, pieces, r, hilliness) {
   const ks = [0];
   const turns = [];
   const jumpAt = [];
+  const lanes = [];
+  const ws = [WIDTH];
   let x = 0;
   let z = 0;
   let h = 0;
@@ -254,15 +367,27 @@ function finishTrack(day, layout, pieces, r, hilliness) {
     if (p.kind === "straight") {
       const n2 = Math.round(p.len / DS);
       if (p.jump) jumpAt.push((xs.length - 1) * DS + Math.min(40, p.len * 0.3) + 18);
-      for (let i = 0; i < n2; i++) step2(0);
+      for (let i = 0; i < n2; i++) {
+        step2(0);
+        ws.push(p.w ?? WIDTH);
+      }
     } else {
       const arc = p.radius * Math.abs(p.angle);
       const n2 = Math.max(2, Math.round(arc / DS));
       const s0 = (xs.length - 1) * DS;
-      for (let i = 0; i < n2; i++) step2(p.angle / n2);
+      for (let i = 0; i < n2; i++) {
+        step2(p.angle / n2);
+        ws.push(p.w ?? WIDTH);
+      }
       const turn = { s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius, hard: !!p.hard };
       if (p.label) turn.kind = p.label;
       turns.push(turn);
+      if (p.lanes) {
+        lanes.push({ kind: "carve", s0: s0 - 6, s1: turn.s1 + 6, side: -turn.dir, width: 5.5 });
+        const mid = (s0 + turn.s1) / 2;
+        const reach = Math.min(16, (turn.s1 - s0) * 0.3);
+        lanes.push({ kind: "powder", s0: mid - reach, s1: mid + reach, side: turn.dir, width: 6 });
+      }
     }
   }
   const n = xs.length;
@@ -308,6 +433,12 @@ function finishTrack(day, layout, pieces, r, hilliness) {
     bank[i] = sum / c;
   }
   const w = new Float64Array(n).fill(WIDTH);
+  if (layout >= 3)
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      for (let j = i - 8; j <= i + 8; j++) sum += ws[clamp(j, 0, n - 1)];
+      w[i] = sum / 17;
+    }
   const finish = length - 70;
   const checkpoints = [];
   const CP = 5;
@@ -329,6 +460,7 @@ function finishTrack(day, layout, pieces, r, hilliness) {
     finish,
     turns,
     jumps: jumpAt,
+    lanes,
     sceneSeed: hashSeed("pepe-rally-scene/" + day)
   };
 }
@@ -365,6 +497,8 @@ var STEER_SCRUB = 0.09;
 var V7_POWER_LOSS = 0.4;
 var V7_SCRUB = 0.07;
 var V7_SCRUB_CAP = 25;
+var CARVE_TURN = 1.3;
+var POWDER_DRAG = 7;
 var REVERSE = 12;
 var REV_MAX = 14;
 var STEER = 2.7;
@@ -391,6 +525,8 @@ function newCar(t) {
     splitSpeeds: [],
     finished: null,
     exact: null,
+    exactSplits: [],
+    surface: null,
     bump: 0,
     wall: false,
     stick: 0,
@@ -425,6 +561,10 @@ function locate(t, x, z, hint) {
   const grade = (t.y[i + 1] - t.y[i]) / DS;
   return { i, s: i * DS + along, lat, heading: hd, y, bank, w, grade };
 }
+function laneAt(t, s, lat, w) {
+  for (const l of t.lanes) if (s >= l.s0 && s <= l.s1 && lat * l.side >= w / 2 - l.width) return l.kind;
+  return null;
+}
 var groundAt = (y, bank, lat) => y - bank * lat;
 function step(t, c, keys) {
   const sBefore = c.s;
@@ -443,6 +583,8 @@ function step(t, c, keys) {
   let vf = c.vx * ch + c.vz * sh;
   let vl = -c.vx * sh + c.vz * ch;
   const here = locate(t, c.x, c.z, c.seg);
+  c.surface = t.rules >= 8 && c.ground ? laneAt(t, here.s, here.lat, here.w) : null;
+  const carve = c.surface === "carve";
   if (c.ground) {
     let a = 0;
     const v5 = t.rules >= 5;
@@ -450,19 +592,21 @@ function step(t, c, keys) {
     const brake = v5 ? BRAKE_STRAIGHT - (BRAKE_STRAIGHT - BRAKE_TURNING) * steerAbs : BRAKE;
     const v6 = t.rules >= 6;
     const v7 = t.rules >= 7;
-    const powerLoss = v7 ? V7_POWER_LOSS : STEER_POWER_LOSS;
+    const powerLoss = carve ? 0 : v7 ? V7_POWER_LOSS : STEER_POWER_LOSS;
     if (up && !down)
       a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1) * (v6 ? 1 - powerLoss * steerAbs : 1);
     else if (down && !up) a = vf > 0.5 ? -brake : -REVERSE * (1 + vf / REV_MAX);
     a -= AIR * vf * (vf < 0 ? -vf : vf) + (vf > 0.2 ? ROLL : vf < -0.2 ? -ROLL : vf * 2);
-    if (v7 && vf > 0) a -= V7_SCRUB * steerAbs * (vf < V7_SCRUB_CAP ? vf : V7_SCRUB_CAP);
-    else if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
+    if (v7) {
+      if (vf > 0 && !carve) a -= V7_SCRUB * steerAbs * (vf < V7_SCRUB_CAP ? vf : V7_SCRUB_CAP);
+    } else if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
+    if (c.surface === "powder") a -= POWDER_DRAG * clamp(vf / 12, -1, 1);
     a -= G * here.grade * 0.85;
     vf += a * DT;
     if (!up && !down && vf > -0.3 && vf < 0.3) vf = 0;
     if (done) vf = vf > 0 ? Math.max(0, vf - 14 * DT) : Math.min(0, vf + 14 * DT);
     const sp = vf < 0 ? -vf : vf;
-    const turnRate = STEER * clamp(sp / 7, 0, 1) / (1 + sp / 18);
+    const turnRate = STEER * clamp(sp / 7, 0, 1) / (1 + sp / 18) * (carve ? CARVE_TURN : 1);
     c.heading += c.steer * turnRate * (vf < 0 ? -1 : 1) * DT;
     vl += G * here.bank * 0.35 * DT;
     vl *= SLIDE_KEEP;
@@ -545,6 +689,9 @@ function step(t, c, keys) {
   if (c.finished === null) {
     while (c.nextCp < t.checkpoints.length && c.s >= t.checkpoints[c.nextCp]) {
       c.splits.push(c.tick);
+      const gate = c.s - sBefore;
+      const part = gate > 1e-9 ? clamp((t.checkpoints[c.nextCp] - sBefore) / gate, 0, 1) : 1;
+      c.exactSplits.push(Math.round((c.tick - 1 + part) * 1e3) / 1e3);
       c.splitSpeeds.push(Math.sqrt(c.vx * c.vx + c.vz * c.vz));
       c.nextCp++;
     }
@@ -565,7 +712,7 @@ function replay(t, inputs) {
   const c = newCar(t);
   const n = Math.min(inputs.length, MAX_TICKS);
   for (let i = 0; i < n && c.finished === null; i++) step(t, c, inputs[i]);
-  return { finished: c.finished, exact: c.exact, splits: c.splits, splitSpeeds: c.splitSpeeds };
+  return { finished: c.finished, exact: c.exact, splits: c.splits, exactSplits: c.exactSplits, splitSpeeds: c.splitSpeeds };
 }
 function encodeInputs(inputs) {
   const out = [];

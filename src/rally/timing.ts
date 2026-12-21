@@ -1,7 +1,7 @@
 import { replay } from "./sim/car";
 import type { Track } from "./sim/track";
 
-/** The simulation records checkpoints on whole ticks but interpolates the finish. */
+/** The last checkpoint is the finish line, so it always shows the official time. */
 export function crossingTimes(splits: number[], ticks: number): number[] {
   return splits.map((time, i) => i === splits.length - 1 ? ticks : time);
 }
@@ -10,7 +10,22 @@ export function crossingTimes(splits: number[], ticks: number): number[] {
 export function recordedTimes(track: Track, run: { inputs: Uint8Array; ticks: number }) {
   const timing = replay(track, run.inputs);
   if (timing.finished === null || (timing.exact ?? timing.finished) !== run.ticks) return null;
-  return { splits: crossingTimes(timing.splits, run.ticks), speeds: timing.splitSpeeds };
+  return { splits: crossingTimes(timing.exactSplits, run.ticks), speeds: timing.splitSpeeds };
+}
+
+/**
+ * Several runs side by side: where everyone is after `ticks`, in order. The gap is to
+ * the leader at the last checkpoint that driver has passed (0 for the leader there).
+ */
+export function standings<T extends { splits: number[] }>(runs: T[], ticks: number): { run: T; cp: number; gap: number | null }[] {
+  return runs
+    .map((run) => {
+      const cp = run.splits.filter((t) => t <= ticks).length;
+      const at = run.splits[cp - 1];
+      return { run, cp, at, gap: cp ? at - Math.min(...runs.map((o) => o.splits[cp - 1])) : null };
+    })
+    .sort((a, b) => b.cp - a.cp || (a.at ?? 0) - (b.at ?? 0))
+    .map(({ run, cp, gap }) => ({ run, cp, gap }));
 }
 
 export interface Sector {

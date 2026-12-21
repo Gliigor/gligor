@@ -13,10 +13,14 @@ export interface CarModel {
   setRims: (c: string) => void;
   /** Spin the wheels (metres travelled) and turn the front ones (-1..1). */
   animate: (distance: number, steer: number) => void;
-  setGhost: (on: boolean) => void;
+  /** Turn the car into a see-through ghost, tinted towards `color`. */
+  setGhost: (on: boolean, color?: string) => void;
+  /** How solid a ghost looks right now (0..1). Only for cars in ghost mode. */
+  setGhostOpacity: (opacity: number) => void;
   dispose: () => void;
 }
 
+const BLACK = new THREE.Color(0);
 const L = 4.0;
 const H = 0.9;
 const W = 1.9;
@@ -196,15 +200,24 @@ export function buildCar(canvas: HTMLCanvasElement): CarModel {
         if (w.front) w.steer.rotation.y = -steer * 0.42;
       }
     },
-    setGhost: (on) => {
+    setGhost: (on, color) => {
+      const glow = new THREE.Color(color ?? "#ffffff");
       for (const m of allMaterials) {
+        if (m === head1 || m === tail) m.emissiveIntensity = on ? 0.15 : m === head1 ? 1.4 : 1.2;
+        else {
+          m.emissive.copy(on ? glow : BLACK);
+          m.emissiveIntensity = on ? 0.12 : 1;
+        }
         m.transparent = on || m === glass;
-        m.opacity = on ? 0.38 : m === glass ? 0.45 : 1;
+        m.opacity = on ? 0.25 : m === glass ? 0.45 : 1;
         m.depthWrite = !on;
       }
       group.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = !on;
       });
+    },
+    setGhostOpacity: (opacity) => {
+      for (const m of allMaterials) m.opacity = m === glass ? opacity * 0.6 : opacity;
     },
     dispose: () => {
       texture.dispose();
