@@ -245,6 +245,32 @@ describe("accounts (email login link)", () => {
     expect((r.body as { account: { player: string } }).account.player).toBe("aaaaaaaaaaaa");
   });
 
+  it("a second device still holding an old guest id must log in, and never shows up twice", async () => {
+    const store = memoryStore();
+    const m = mailer();
+    const day = DAY;
+    // Thomas raced as a guest on his laptop, then logged in on his phone; the laptop's times moved over.
+    await call(store, { action: "login", email: "t@example.com" }, m.deps);
+    await call(store, { action: "verify_code", email: "t@example.com", code: m.sent[0].code, player: "phonephone01" });
+    await store.mergePlayer("laptopguest1", "phonephone01");
+    const acc = await store.accountByPlayer("laptopguest1");
+    expect(acc?.player).toBe("phonephone01");
+    // The laptop, still not logged in, can't save as that old guest id.
+    const run = botRun(1).packed;
+    const guest = await call(store, { day, v: rulesFor(day), name: "Thomas", color: "#3fae5a", player: "laptopguest1", inputs: run });
+    expect(guest.status).toBe(403);
+    // After logging in on the laptop, it races as the account and nothing is merged again.
+    await call(store, { action: "login", email: "t@example.com" }, m.deps);
+    const v = await call(store, { action: "verify_code", email: "t@example.com", code: m.sent[1].code, player: "laptopguest1" });
+    expect((v.body as { account: { player: string } }).account.player).toBe("phonephone01");
+    const session = (v.body as { session: string }).session;
+    // Even if an old page posts with the guest id plus a valid session, the time lands on the account.
+    const ok = await call(store, { day, v: rulesFor(day), name: "Thomas", color: "#3fae5a", player: "laptopguest1", session, inputs: run });
+    expect(ok.status).toBe(200);
+    expect(await store.get(day, "laptopguest1")).toBeNull();
+    expect((await store.get(day, "phonephone01"))?.ticks).toBeGreaterThan(0);
+  });
+
   it("only the newest code works", async () => {
     const store = memoryStore();
     const m = mailer();

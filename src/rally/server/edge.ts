@@ -69,7 +69,10 @@ const store: Store = {
   loginTokensSince: (email, since) => countWhere(`email=eq.${enc(email)}&created_at=gte.${enc(since.toISOString())}`, "rally_login_tokens", "email"),
   useLoginToken: async (hash) => ((await rpc("rally_use_token", { p_hash: hash })) as string | null) || null,
   accountByEmail: (email) => one<Account>(`rally_accounts?select=${ACC}&email=eq.${enc(email)}`),
-  accountByPlayer: (player) => one<Account>(`rally_accounts?select=${ACC}&player=eq.${enc(player)}`),
+  accountByPlayer: async (player) => {
+    const rows = (await rpc("rally_account_by_player", { p_player: player })) as Account[] | null;
+    return rows?.[0] ?? null;
+  },
   createAccount: async (email, player) =>
     ((await (await rest("rally_accounts", json({ email, player }, { prefer: "return=representation" }))).json()) as Account[])[0],
   setAccountName: async (id, name) => {
