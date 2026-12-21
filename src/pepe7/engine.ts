@@ -63,13 +63,25 @@ export interface Player extends BasePlayer {
 /** Something that has to be sorted out before play goes on. */
 export type Task =
   | { k: "choose"; card: ActionCard; by: string }
-  | { k: "flip"; target: string; left: number; held: ActionCard[] };
+  | { k: "flip"; id: number; target: string; left: number; held: ActionCard[] };
 
 export type Phase = "lobby" | "playing" | "roundEnd" | "over";
 
 export interface LogEntry {
   id: number;
   text: string;
+}
+
+export interface Draw {
+  card: Card;
+  effect: "number" | "seven" | "modifier" | "save" | "bust" | "protection" | "held" | "action";
+  seq: number;
+}
+
+export interface FlipReplay {
+  id: number;
+  pid: string;
+  draws: Draw[];
 }
 
 export interface GameState {
@@ -90,7 +102,9 @@ export interface GameState {
   /** Cards in the draw pile; kept so guests can see it without seeing the cards. */
   deckLeft: number;
   /** Last card taken, for highlighting. */
-  flash: { pid: string; seq: number; card: Card } | null;
+  flash: (Draw & { pid: string; fromSix: boolean }) | null;
+  /** Only public, already resolved Flip Three draws. A held action can start another run. */
+  flips?: FlipReplay[];
   winner: string | null;
   /**
    * Someone made a Pepe 7: everyone else has to clap before the next round
@@ -239,45 +253,58 @@ function takeTop(s: GameState): [GameState, Card | null] {
 function giveCard(s: GameState, pid: string, flip: Extract<Task, { k: "flip" }> | null): GameState {
   const [s1, card] = takeTop(s);
   if (card === null) return log(s1, "No cards left to draw!");
-  let next: GameState = { ...s1, flash: { pid, seq: (s1.flash?.seq ?? 0) + 1, card } };
+  let next = s1;
   const p = find(next, pid);
+
+  // Capture the outcome at the rule that resolves it, before another draw changes the hand.
+  const record = (effect: Draw["effect"], text: string): GameState => {
+    const draw = { card, effect, seq: next.logSeq + 1 };
+    const flash = { ...draw, pid, fromSix: p.nums.length === SET_SIZE - 1 };
+    if (!flip) return log({ ...next, flash }, text);
+    const runs = next.flips ?? [];
+    const last = runs[runs.length - 1];
+    const flips = last?.id === flip.id
+      ? [...runs.slice(0, -1), { ...last, draws: [...last.draws, draw] }]
+      : [...runs.slice(-2), { id: flip.id, pid, draws: [draw] }];
+    return log({ ...next, flash, flips }, text);
+  };
 
   if (isNumber(card)) {
     if (p.nums.includes(card)) {
       if (p.chance) {
         next = patch(next, pid, (x) => ({ ...x, chance: false }));
         next = { ...next, discard: [...next.discard, card, "chance"] };
-        return log(next, `${p.name} drew another ${card} — Second Chance saves them!`);
+        return record("save", `${p.name} drew another ${card} — Second Chance saves them!`);
       }
       next = patch(next, pid, (x) => ({ ...x, status: "bust", bustCard: card }));
       next = { ...next, discard: [...next.discard, card] };
-      return log(next, `${p.name} drew a second ${card} and busts! 💥`);
+      return record("bust", `${p.name} drew a second ${card} and busts! 💥`);
     }
     const nums = [...p.nums, card];
     next = patch(next, pid, (x) => ({ ...x, nums }));
     if (nums.length >= SET_SIZE) {
       next = patch(next, pid, (x) => ({ ...x, status: "pepe7" }));
-      return log(next, `🐸 ${p.name} has seven different numbers — PEPE 7! +${BONUS}`);
+      return record("seven", `🐸 ${p.name} has seven different numbers — PEPE 7! +${BONUS}`);
     }
-    return log(next, `${p.name} drew ${cardName(card)}.`);
+    return record("number", `${p.name} drew ${cardName(card)}.`);
   }
 
   if (isModifier(card)) {
     next = patch(next, pid, (x) => ({ ...x, mods: [...x.mods, card] }));
-    return log(next, `${p.name} drew ${cardName(card)}.`);
+    return record("modifier", `${p.name} drew ${cardName(card)}.`);
   }
 
   // Action cards.
   if (card === "chance" && !p.chance) {
     next = patch(next, pid, (x) => ({ ...x, chance: true }));
-    return log(next, `${p.name} drew a Second Chance.`);
+    return record("protection", `${p.name} drew a Second Chance.`);
   }
   if (flip) {
     flip.held.push(card);
-    return log(next, `${p.name} drew ${cardName(card)} — it waits until the Flip Three is done.`);
+    return record("held", `${p.name} drew ${cardName(card)} — it waits until the Flip Three is done.`);
   }
   next = { ...next, tasks: [{ k: "choose", card, by: pid }, ...next.tasks] };
-  return log(next, `${p.name} drew ${cardName(card)}.`);
+  return record("action", `${p.name} drew ${cardName(card)}.`);
 }
 
 /** Hands an action card from `by` to `to` and sets its effect going. */
@@ -292,7 +319,7 @@ function resolve(s: GameState, card: ActionCard, by: string, to: string): GameSt
     const next: GameState = {
       ...s,
       discard: [...s.discard, "flip3"],
-      tasks: [{ k: "flip", target: to, left: 3, held: [] }, ...s.tasks],
+      tasks: [{ k: "flip", id: s.logSeq + 1, target: to, left: 3, held: [] }, ...s.tasks],
     };
     return log(next, `${giver} makes ${who} flip three!`);
   }
@@ -432,6 +459,7 @@ function startRound(s: GameState, dealer: number): GameState {
     advance: false,
     tasks: [],
     flash: null,
+    flips: [],
     winner: null,
     ovation: null,
   };

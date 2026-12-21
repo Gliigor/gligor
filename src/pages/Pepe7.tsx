@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Heart, X } from "lucide-react";
 import { CardBack, PepeCard } from "@/pepe7/Card";
+import { FlipSummary, FlipThree, OnSix } from "@/pepe7/FlipThree";
+import { useFlipReplay } from "@/pepe7/useFlipReplay";
 import {
   Action,
   BONUS,
@@ -106,7 +108,7 @@ const STATUS: Record<Player["status"], { text: string; cls: string } | null> = {
 /** The cards in front of a player: numbers, then + cards, then a Second Chance. */
 const Hand = ({ v, p, size }: { v: View; p: Player; size: "sm" | "md" }) => {
   const flash = v.flash?.pid === p.id && v.phase === "playing" ? v.flash.card : null;
-  const freshNum = flash !== null && isNumber(flash) ? p.nums.length - 1 : -1;
+  const freshNum = flash !== null && isNumber(flash) && v.flash?.effect === "number" ? p.nums.length - 1 : -1;
   const freshMod = flash !== null && isModifier(flash) ? p.mods.lastIndexOf(flash) : -1;
   const dim = p.status === "bust";
   const empty = !p.nums.length && !p.mods.length && !p.chance && p.bustCard === null;
@@ -119,7 +121,7 @@ const Hand = ({ v, p, size }: { v: View; p: Player; size: "sm" | "md" }) => {
       {p.mods.map((m, i) => (
         <PepeCard key={`m${i}`} card={m} size={size} fresh={i === freshMod} dim={dim} />
       ))}
-      {p.chance && <PepeCard card="chance" size={size} fresh={flash === "chance"} />}
+      {p.chance && <PepeCard card="chance" size={size} fresh={flash === "chance" && v.flash?.effect !== "held"} />}
       {empty && <span className="text-xs italic text-white/40">no cards</span>}
     </div>
   );
@@ -155,6 +157,7 @@ const Seat = ({ v, p, active, dealer }: { v: View; p: Player; active: boolean; d
         </span>
       </div>
       <Hand v={v} p={p} size="sm" />
+      <OnSix v={v} p={p} />
       <Bar value={p.total} goal={v.goal} />
     </div>
   );
@@ -257,6 +260,10 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const myTurn = !choosing && waiting === c.me;
   const dealerId = v.players[v.dealer]?.id;
   const risk = me && myTurn ? nextCardRisk(v, me) : null;
+  const { pending, setPlayed, current } = useFlipReplay(v);
+  if (pending) {
+    return <FlipThree key={pending.id} run={pending} name={playerName(v, pending.pid)} onDone={setPlayed} />;
+  }
 
   return (
     <div className="space-y-3">
@@ -272,6 +279,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         </span>
       </div>
 
+      {current && <FlipSummary run={current} v={v} />}
       <div className="space-y-2">
         {others.map((p) => (
           <Seat key={p.id} v={v} p={p} active={waiting === p.id} dealer={p.id === dealerId} />
@@ -386,6 +394,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             </span>
           </div>
           <Hand v={v} p={me} size="md" />
+          <OnSix v={v} p={me} />
           <Bar value={me.total} goal={v.goal} />
 
           {v.phase === "playing" && (

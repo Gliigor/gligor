@@ -53,7 +53,7 @@ interface Props {
 export const PepeCard = ({ card, size = "md", fresh, dim, bad }: Props) => {
   const z = SIZES[size];
   const base = `relative inline-flex shrink-0 select-none items-center justify-center font-black border-2 shadow-[0_2px_0_rgba(0,0,0,0.35)] ${
-    fresh ? "animate-in zoom-in-50 fade-in duration-300 ring-2 ring-[#ffd54a]" : ""
+    fresh ? "motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:fade-in motion-safe:duration-300 ring-2 ring-[#ffd54a]" : ""
   } ${bad ? "ring-[3px] ring-red-500" : ""} ${dim ? "opacity-40 grayscale" : ""}`;
   const style: React.CSSProperties = { width: z.w, height: z.h, borderRadius: z.radius };
   const corner = (text: string, color: string) =>
