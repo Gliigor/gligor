@@ -1,9 +1,12 @@
 import { useCallback, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Board, Egg } from "@/pepala/Board";
+import { CapturePuzzle, ShareCapture } from "@/pepala/CapturePuzzle";
 import { Action, EGG_OPTIONS, GameState, STORE, seatOf } from "@/pepala/engine";
 import { pepala } from "@/pepala/def";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
+import { StageVisible, useStageVisible } from "@/games/stageContext";
 
 type Ctl = Controller<GameState, Action>;
 
@@ -134,6 +137,7 @@ const Game = ({ c, v }: { c: Ctl; v: GameState }) => {
           <button className={`${btn} mt-3 w-full bg-[#b7f27a] text-[#0d2b1b]`} onClick={() => c.act({ type: "rematch" })}>
             Rematch
           </button>
+          {v.bestCapture && <ShareCapture capture={v.bestCapture} />}
         </div>
       )}
 
@@ -153,10 +157,23 @@ const Game = ({ c, v }: { c: Ctl; v: GameState }) => {
   );
 };
 
-const Pepala = () => (
-  <GamePage def={pepala} meta={meta} lobbyExtra={(c, v) => <LobbyOptions c={c} v={v} />}>
-    {(c, v) => <Game c={c} v={v} />}
-  </GamePage>
-);
+const Pepala = () => {
+  const visible = useStageVisible();
+  const [params] = useSearchParams();
+  const puzzle = visible ? params.get("capture") : null;
+  return (
+    <>
+      {/* A puzzle must neither connect to a room nor tear down an existing one. */}
+      <StageVisible.Provider value={visible && puzzle === null}>
+        <div hidden={puzzle !== null}>
+          <GamePage def={pepala} meta={meta} lobbyExtra={(c, v) => <LobbyOptions c={c} v={v} />}>
+            {(c, v) => <Game c={c} v={v} />}
+          </GamePage>
+        </div>
+      </StageVisible.Provider>
+      {puzzle !== null && <CapturePuzzle key={puzzle} token={puzzle} background={meta.background} />}
+    </>
+  );
+};
 
 export default Pepala;
