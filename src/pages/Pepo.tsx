@@ -265,6 +265,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const noMercy = v.mode === "nomercy";
   const cannon = v.mode === "extreme";
   const t = top(v);
+  const tableColour = v.roulette?.color ?? v.color;
 
   const pileStamp = v.discard.length;
   const firstPile = useRef(pileStamp);
@@ -432,10 +433,16 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           <div data-pepo-discard className="flex flex-col items-center gap-1">
             {t && <PepoCard card={t} mode={v.mode} as={t.color === null ? v.color : undefined} size={mobile ? "md" : "lg"} key={t.id} />}
             <span className="flex items-center gap-1.5 text-[11px] text-[#cfe0c4]">
-              <span className="h-3 w-3 rounded-full border border-white/40" style={{ background: TONE[v.color].bg }} />
-              {COLOR_NAME[v.color]}
-              <ArrowLeftRight size={12} className={v.dir === 1 ? "" : "scale-x-[-1]"} />
-              {v.dir === 1 ? "clockwise" : "back"}
+              <span className="h-3 w-3 rounded-full border border-white/40" style={{ background: TONE[tableColour].bg }} />
+              {v.roulette?.color ? (
+                <b role="status">Target · {COLOR_NAME[tableColour]}</b>
+              ) : (
+                <>
+                  {COLOR_NAME[tableColour]}
+                  <ArrowLeftRight size={12} className={v.dir === 1 ? "" : "scale-x-[-1]"} />
+                  {v.dir === 1 ? "clockwise" : "back"}
+                </>
+              )}
             </span>
           </div>
         </div>

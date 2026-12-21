@@ -23,6 +23,20 @@ function landing(s: GameState, me: string) {
 }
 
 describe("Pepe Roulette", () => {
+  it("keeps every colour on the public wheel and uses one neutral sector for all private misses", () => {
+    const s = chaseSun();
+    const miss = apply(s, "Bob", { type: "draw" });
+    const wild = apply(miss, "Bob", { type: "draw" });
+    const publicWheel = (game: GameState) => wheelFor(viewFor(game, "Alice"), "Alice");
+    const first = publicWheel(s);
+    expect(first.target).toBe("sun");
+    expect(first.slices).toEqual(expect.arrayContaining(["lily", "lotus", "sun", "dusk", "miss"]));
+    expect(first.slices).not.toContain("wild");
+    expect(publicWheel(miss).slices).toEqual(first.slices);
+    expect(publicWheel(miss).angle).toBe(publicWheel(wild).angle);
+    expect(publicWheel(wild).result).toBe("miss");
+  });
+
   it("lands on each actual draw, including wilds, and keeps the final hit after the turn advances", () => {
     let s = chaseSun();
     for (const [i, colour] of ["lotus", "wild", "sun"].entries()) {
