@@ -114,7 +114,13 @@ export interface GameState {
   /** The last cannon shot, for the animation. */
   shot: { by: string; n: number; seq: number } | null;
   /** The last cards someone took by hand (No Mercy), for a small flash. */
-  took: { by: string; n: number; seq: number } | null;
+  took: {
+    by: string;
+    n: number;
+    seq: number;
+    /** Public even after the final draw clears roulette. Keep the card itself private. */
+    roulette?: { target: Color; flipped: number; hit: boolean };
+  } | null;
   roundWinner: string | null;
   winner: string | null;
   log: LogEntry[];
@@ -537,11 +543,12 @@ function mercyDraw(s: GameState, pid: string): GameState {
       after = log(after, `The pond is empty — ${name} stops turning cards over.`);
       return mercy(nextTurn({ ...after, roulette: null, color: want }));
     }
-    const c = got[0];
-    if (c.color === want) {
+    const hit = got[0].color === want;
+    after = { ...after, took: { ...after.took!, roulette: { target: want, flipped, hit } } };
+    if (hit) {
       after = log(
         { ...after, roulette: null, color: want },
-        `🎰 ${name} turns over ${cardName(c)} after ${flipped} card${flipped === 1 ? "" : "s"} — ${COLOR_NAME[want]} it is.`,
+        `🎰 ${name} hits ${COLOR_NAME[want]} after ${flipped} card${flipped === 1 ? "" : "s"}.`,
       );
       return mercy(nextTurn(after));
     }
