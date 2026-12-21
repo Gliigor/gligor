@@ -4,7 +4,7 @@
 import { ArrowLeftRight, ChevronsRight, Trash2, Waves } from "lucide-react";
 import { WILD_FACE, faceFor, LOGO_FACE } from "@/games/faces";
 import { BackFace, CARD_BACK_BG, CARD_BACK_EDGE } from "@/games/CardBack";
-import { Card as CardT, Color } from "./engine";
+import { cannonShots, cardName, type Card as CardT, type Color, type Mode } from "./engine";
 
 /** Which Pepe each boost shows. */
 const BOOST_FACE = { hop: 11, swirl: 12, plus2: 8, splash: 2, plus4: 6, dump: 10, hopall: 5 } as const;
@@ -67,19 +67,24 @@ interface Props {
   playable?: boolean;
   dim?: boolean;
   onClick?: () => void;
-  label?: string;
+  mode?: Mode;
   lift?: boolean;
 }
 
-export const PepoCard = ({ card, as, size = "md", playable, dim, onClick, label, lift }: Props) => {
+export const PepoCard = ({ card, as, size = "md", playable, dim, onClick, mode = "classic", lift }: Props) => {
   const z = SIZES[size];
   const wild = card.color === null;
   const tone = card.color ? TONE[card.color] : as ? TONE[as] : null;
   const Tag = onClick ? "button" : "span";
-  const sym = symbol(card.kind);
+  const shots = cannonShots(card, mode);
+  const sym = shots ? "+?" : symbol(card.kind);
+  const label = shots
+    ? `${onClick ? "Play" : "Discard"} ${cardName(card, mode)}, 0 to 6 random cards per shot`
+    : onClick ? `Play ${card.color ?? "wild"} ${card.kind}` : undefined;
   const center = () => {
     if (typeof card.kind === "number") return <Face src={card.kind === 0 ? LOGO_FACE : faceFor(card.kind)} size={z.pad * 0.86} />;
     if (wild) return <Face src={WILD_FACE} size={z.pad * 0.9} />;
+    if (shots) return <Face src={faceFor(BOOST_FACE.plus2)} size={z.pad * 0.8} />;
     const kind = card.kind as keyof typeof BOOST_FACE;
     const ink = tone!.ink;
     const icon = z.pad * 0.32;
@@ -118,6 +123,7 @@ export const PepoCard = ({ card, as, size = "md", playable, dim, onClick, label,
       type={onClick ? "button" : undefined}
       onClick={onClick}
       aria-label={label}
+      role={shots && !onClick ? "img" : undefined}
       className={`relative inline-flex shrink-0 select-none flex-col items-center justify-center overflow-hidden border-2 font-black shadow-[0_3px_0_rgba(0,0,0,0.35)] transition-all duration-150 ${
         playable ? "ring-[3px] ring-[#fff1a8] -translate-y-1" : ""
       } ${lift ? "-translate-y-3" : ""} ${dim ? "opacity-55 saturate-50" : ""} ${onClick ? "cursor-pointer hover:-translate-y-1.5 active:scale-95" : ""}`}
@@ -148,7 +154,20 @@ export const PepoCard = ({ card, as, size = "md", playable, dim, onClick, label,
           </span>
         </>
       )}
-      {WILD_BADGE[String(card.kind)] && z.pad > 0 && (
+      {shots > 0 && z.pad > 0 ? (
+        <span
+          aria-hidden
+          className="absolute left-1/2 inline-flex w-max -translate-x-1/2 items-center gap-0.5 rounded-full border border-[#ffdf8d] bg-[#09281c] px-1 leading-none text-[#ffdf8d] shadow-sm"
+          style={{ bottom: z.corner + 3, fontSize: z.corner }}
+        >
+          <svg viewBox="0 0 20 20" width="1em" height="1em" fill="currentColor">
+            <path d="M1 10Q0 7 4 6L14 3L16 8L5 14Q2 15 1 10ZM13 2L16 1L19 8L16 9Z" />
+            <circle cx="8" cy="14" r="4.5" stroke="#09281c" strokeWidth="1.5" />
+            <circle cx="8" cy="14" r="1.5" fill="#09281c" />
+          </svg>
+          ×{shots}
+        </span>
+      ) : WILD_BADGE[String(card.kind)] && z.pad > 0 && (
         <span className="absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/75 px-1 text-[10px] leading-tight">
           {WILD_BADGE[String(card.kind)]}
         </span>

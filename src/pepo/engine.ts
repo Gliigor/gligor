@@ -194,9 +194,17 @@ export const KIND_NAME: Record<Exclude<Kind, number>, string> = {
   roulette: "Pepe Roulette",
 };
 
-export function cardName(c: Card): string {
+/** Only Extreme replaces fixed draws with independently rolled cannon shots. */
+export function cannonShots(c: Card, mode: Mode): 0 | 1 | 2 {
+  if (mode !== "extreme") return 0;
+  return c.kind === "plus2" ? 1 : c.kind === "wild4" ? 2 : 0;
+}
+
+export function cardName(c: Card, mode: Mode): string {
   const col = c.color ? `${COLOR_NAME[c.color]} ` : "";
   if (typeof c.kind === "number") return `${col}${c.kind}`;
+  const shots = cannonShots(c, mode);
+  if (shots) return `${col || "Pepe "}+? (${shots} cannon shot${shots === 1 ? "" : "s"})`;
   return col + KIND_NAME[c.kind];
 }
 
@@ -317,7 +325,7 @@ function fire(s: GameState, pid: string, shots: number, rnd = Math.random): Game
   const rolls = Array.from({ length: shots }, () => cannonShot(rnd));
   const [next, cards] = take(s, pid, rolls.reduce((a, b) => a + b, 0));
   const total = cards.length;
-  // A Pepe +4 fires twice. A depleted pond can shorten either shot.
+  // A wild +? fires twice. A depleted pond can shorten either shot.
   let left = total;
   const targets = rolls.map((roll) => {
     const n = Math.min(roll, left);
@@ -332,9 +340,10 @@ function fire(s: GameState, pid: string, shots: number, rnd = Math.random): Game
   );
 }
 
-/** A penalty: draw `n` (classic) or fire the cannon `shots` times (Extreme). */
-function punish(s: GameState, pid: string, n: number, shots: number): GameState {
-  if (s.mode === "extreme") return fire(s, pid, shots);
+function punish(s: GameState, pid: string, card: Card): GameState {
+  const shots = cannonShots(card, s.mode);
+  if (shots) return fire(s, pid, shots);
+  const n = drawValue(card);
   const [next] = take(s, pid, n);
   return log(next, `${playerName(s, pid)} draws ${n}.`);
 }
@@ -403,7 +412,7 @@ function deal(s: GameState, dealer: number): GameState {
     winner: null,
     turn: players[(dealer + 1) % players.length].id,
   };
-  return log(next, `Round ${next.round}. ${cardName(start)} starts the pile.`);
+  return log(next, `Round ${next.round}. ${cardName(start, s.mode)} starts the pile.`);
 }
 
 function startGame(s: GameState): GameState {
@@ -449,7 +458,7 @@ function play(s: GameState, pid: string, id: number, chosen?: Color, target?: st
   if (!card) throw new Error("You don't have that card.");
   if (!canPlay(s, card)) {
     if (s.stack) throw new Error(`Stack a draw card of +${s.stack.min} or more, or take the ${s.stack.total} cards.`);
-    throw new Error(`That doesn't match — play a ${COLOR_NAME[s.color]} card or a ${cardName(top(s)!).replace(/^\w+ /, "")}.`);
+    throw new Error(`That doesn't match — play a ${COLOR_NAME[s.color]} card or a ${cardName(top(s)!, s.mode).replace(/^\w+ /, "")}.`);
   }
   const needsColor = card.color === null && card.kind !== "roulette";
   if (needsColor && (!chosen || !COLORS.includes(chosen))) throw new Error("Pick a colour for your Pepe.");
@@ -479,7 +488,7 @@ function play(s: GameState, pid: string, id: number, chosen?: Color, target?: st
     exposed: null,
     drew: false,
   };
-  next = log(next, `${me.name} plays ${cardName(card)}${needsColor ? ` and picks ${COLOR_NAME[chosen!]}` : ""}.`);
+  next = log(next, `${me.name} plays ${cardName(card, s.mode)}${needsColor ? ` and picks ${COLOR_NAME[chosen!]}` : ""}.`);
   if (dumped.length) next = log(next, `🗑️ …and dumps ${dumped.length} more ${COLOR_NAME[card.color!]} card${dumped.length === 1 ? "" : "s"}!`);
 
   if (hand.length === 0) return endRound(next, pid);
@@ -536,14 +545,10 @@ function play(s: GameState, pid: string, id: number, chosen?: Color, target?: st
       next = { ...next, dir: (next.dir * -1) as 1 | -1 };
       next = log(next, "The pond swirls the other way.");
       return two ? nextTurn(next, 2) : nextTurn(next);
-    case "plus2": {
-      const victim = seatAfter(next, pid);
-      next = punish(next, victim, 2, 1);
-      return nextTurn(next, 2);
-    }
+    case "plus2":
     case "wild4": {
       const victim = seatAfter(next, pid);
-      next = punish(next, victim, 4, 2);
+      next = punish(next, victim, card);
       return nextTurn(next, 2);
     }
     case "splash": {
