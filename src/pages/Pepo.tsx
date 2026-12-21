@@ -15,7 +15,8 @@ import { StackBurst, StackWarning } from "@/pepo/Stack";
 import { GameMeta, GamePage, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
 import { HandTransfers } from "@/pepo/HandTransfers";
-import { ChatPanel, CheerRain, Confetti, SoundControl, useCheers } from "@/games/TableTalk";
+import { ChatPanel, CheerRain, Confetti, SoundControl } from "@/games/TableTalk";
+import { useCheers } from "@/games/useCheers";
 import { LilyCannon } from "@/pepo/LilyCannon";
 import { playSfx, useMusic } from "@/games/audio";
 import { LOGO_FACE } from "@/games/faces";
@@ -211,7 +212,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
     return () => window.clearTimeout(timer);
   }, [beat]);
   const mobile = useIsMobile();
-  const cheers = useCheers(v.social, "hands");
+  const cheers = useCheers(v.social);
   const took = useTook(v);
   const me = v.players.find((p) => p.id === c.me);
   const paused = v.catchRemainingMs != null;

@@ -1,4 +1,4 @@
-// Sound for the frog games, made on the fly with Web Audio: no audio files.
+// Sound for the frog games, synthesized with Web Audio except for recorded applause.
 //
 // - Music: "Lily Pad Lounge", an original slow bossa in the elevator-music
 //   style (electric piano, vibraphone, upright bass, brushes). It loops.
@@ -7,7 +7,7 @@
 // Browsers only allow sound after the player has touched the page, so nothing
 // plays until the first tap. Music starts at 30% and both volumes are saved.
 import { useEffect, useSyncExternalStore } from "react";
-import { renderHandClaps } from "./handClaps";
+import { createApplause } from "./applause";
 import { useStageVisible } from "./stageContext";
 
 export interface Volumes {
@@ -38,6 +38,7 @@ let musicBus: GainNode | null = null;
 let sfxBus: GainNode | null = null;
 let reverb: ConvolverNode | null = null;
 let noise: AudioBuffer | null = null;
+let applause: ReturnType<typeof createApplause> | undefined;
 
 /** Slider value 0–1 → gain. Squared so the low end is gentle; 30% music is background level. */
 const musicGain = (v: number) => v * v * 0.55;
@@ -81,6 +82,7 @@ function ensure(): AudioContext | null {
   sfxBus = ctx.createGain();
   sfxBus.gain.value = sfxGain(volumes.sfx);
   sfxBus.connect(comp);
+  applause = createApplause(ctx, sfxBus, ready);
 
   noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noise.getChannelData(0);
@@ -212,7 +214,7 @@ function bass(out: AudioNode, midi: number, t: number, dur: number, vel = 0.32) 
   o.stop(t + dur + 0.4);
 }
 
-/** Filtered noise: brushes, rim clicks and claps. */
+/** Filtered noise: brushes and rim clicks. */
 function hiss(out: AudioNode, t: number, dur: number, vel: number, freq: number, q = 0.8, type: BiquadFilterType = "bandpass") {
   const c = ctx!;
   const src = c.createBufferSource();
@@ -493,13 +495,11 @@ export function playSfx(kind: Sfx) {
     case "brilliant":
       [72, 76, 79, 84, 88, 91].forEach((m, i) => vibes(out, m, t + i * 0.06, 0.5, 0.11));
       break;
-    case "clap": {
-      // one hand clap: a few very short bursts of band-passed noise
-      for (let i = 0; i < 3; i++) hiss(out, t + i * 0.011, 0.03 + (i === 2 ? 0.09 : 0), 0.5, 1200 + Math.random() * 500, 1.6);
-      break;
-    }
-    case "applause":
+    case "clap":
       playApplause("table");
+      break;
+    case "applause":
+      void applause?.();
       break;
     case "chat":
       vibes(out, 88, t, 0.12, 0.07);
@@ -514,153 +514,7 @@ export function playSfx(kind: Sfx) {
   }
 }
 
-// ------------------------------------------------------------------ applause
-
-/** Length of one round of applause, in seconds. */
-export const APPLAUSE_SECONDS = 5;
-
-export type ApplauseStyle = "crowd" | "hands";
-
-let handClapBuf: AudioBuffer | null = null;
-let applauseBuf: AudioBuffer | null = null;
-let hallIR: AudioBuffer | null = null;
-
-function handClapBuffer(c: AudioContext) {
-  if (handClapBuf?.sampleRate === c.sampleRate) return handClapBuf;
-  const channels = renderHandClaps(c.sampleRate);
-  const buf = c.createBuffer(2, channels[0].length, c.sampleRate);
-  channels.forEach((samples, i) => buf.getChannelData(i).set(samples));
-  handClapBuf = buf;
-  return buf;
-}
-
-/**
- * Five seconds of an audience clapping, made once and reused: about forty
- * people, each clapping at their own pace and spot in the room, with soft
- * palm-on-palm claps (more body, less hiss). It swells in, holds, and thins out
- * as people stop one by one.
- */
-function applauseBuffer(c: AudioContext): AudioBuffer {
-  if (applauseBuf && applauseBuf.sampleRate === c.sampleRate) return applauseBuf;
-  const sr = c.sampleRate;
-  const n = Math.floor(APPLAUSE_SECONDS * sr);
-  const buf = c.createBuffer(2, n, sr);
-  const L = buf.getChannelData(0);
-  const R = buf.getChannelData(1);
-  const people = 40;
-  for (let p = 0; p < people; p++) {
-    const rate = 3 + Math.random() * 2.4; // claps per second
-    const near = Math.random(); // close people are louder and brighter
-    const loud = 0.25 + near * 0.75;
-    const pan = Math.random();
-    const body = 0.06 + Math.random() * 0.05; // low-pass for the "thump" of cupped hands
-    const air = 0.18 + near * 0.22; // low-pass for the slap
-    const join = Math.random() * 0.6; // people join in over the first half second
-    const stop = 2.6 + Math.random() * 2.3; // and get tired at different times
-    let at = join;
-    while (at < stop) {
-      const start = Math.floor(at * sr);
-      const len = Math.floor((0.06 + Math.random() * 0.04) * sr);
-      const tau = (0.012 + Math.random() * 0.012) * sr;
-      const swell = Math.min(1, (at - join) / 0.35 + 0.35);
-      const fade = at > stop - 1 ? Math.max(0, (stop - at) / 1) : 1;
-      let a = 0;
-      let b = 0;
-      let hp = 0;
-      for (let k = 0; k < len && start + k < n; k++) {
-        const x = (Math.random() * 2 - 1) * Math.exp(-k / tau);
-        a += (x - a) * body;
-        b += (x - b) * air;
-        const mix = a * 2.2 + b * 0.8;
-        hp += (mix - hp) * 0.012; // take out the rumble
-        const y = (mix - hp) * loud * swell * fade;
-        L[start + k] += y * (1 - pan * 0.6);
-        R[start + k] += y * (0.4 + pan * 0.6);
-      }
-      at += (1 / rate) * (0.8 + Math.random() * 0.4);
-    }
-  }
-  let peak = 0;
-  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
-  const g = peak ? 0.85 / peak : 1;
-  for (let i = 0; i < n; i++) {
-    L[i] *= g;
-    R[i] *= g;
-  }
-  applauseBuf = buf;
-  return buf;
-}
-
-/** A short, warm room echo so the claps sound like a hall, not a microphone. */
-function hall(c: AudioContext): AudioBuffer {
-  if (hallIR && hallIR.sampleRate === c.sampleRate) return hallIR;
-  const sr = c.sampleRate;
-  const n = Math.floor(1.6 * sr);
-  const ir = c.createBuffer(2, n, sr);
-  for (let ch = 0; ch < 2; ch++) {
-    const d = ir.getChannelData(ch);
-    let lp = 0;
-    for (let i = 0; i < n; i++) {
-      const t = i / sr;
-      lp += ((Math.random() * 2 - 1) - lp) * (0.35 - Math.min(0.3, t * 0.25)); // darker as it decays
-      d[i] = lp * Math.exp(-t * 3.2) * (t < 0.012 ? t / 0.012 : 1);
-    }
-  }
-  hallIR = ir;
-  return ir;
-}
-
-const applauding = new Map<string, { src: AudioBufferSourceNode; gain: GainNode }>();
-
-/**
- * Plays a round of applause for `who`. Clapping again starts their round over
- * (it never stacks), while different people's rounds play at the same time.
- */
-export function playApplause(who: string, style: ApplauseStyle = "crowd") {
-  if (!ready()) return;
-  const c = ctx!;
-  const hands = style === "hands";
-  const old = applauding.get(who);
-  // A single network update can bring several people clapping at once.
-  // Stagger the sharp attacks slightly and fade a repeat before it restarts.
-  const t = c.currentTime + 0.01 + (hands && !old ? Math.min(applauding.size, 5) * 0.009 : 0);
-  if (old) {
-    old.gain.gain.cancelScheduledValues(t);
-    old.gain.gain.setTargetAtTime(0.0001, hands ? c.currentTime : t, hands ? 0.002 : 0.05);
-    old.src.stop(hands ? t : t + 0.4);
-  }
-  const src = c.createBufferSource();
-  src.buffer = hands ? handClapBuffer(c) : applauseBuffer(c);
-  src.playbackRate.value = 0.95 + Math.random() * 0.1; // so two rounds never sound identical
-  // warm it up: roll off the hiss, lift the low mids
-  const lp = c.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.frequency.value = hands ? 7800 : 4200;
-  lp.Q.value = hands ? 0.7 : 0.5;
-  const warm = c.createBiquadFilter();
-  warm.type = "peaking";
-  warm.frequency.value = 650;
-  warm.Q.value = 0.8;
-  warm.gain.value = hands ? 1 : 4;
-  const gain = c.createGain();
-  // Keep the first palm impact intact. Only the distant crowd fades in.
-  if (!hands) {
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(0.55, t + 0.25);
-  }
-  const dry = c.createGain();
-  dry.gain.value = 0.8;
-  const verb = c.createConvolver();
-  verb.buffer = hall(c);
-  const wet = c.createGain();
-  wet.gain.value = hands ? 0.16 : 0.35;
-  src.connect(lp).connect(warm).connect(gain);
-  gain.connect(dry).connect(sfxBus!);
-  gain.connect(verb).connect(wet).connect(sfxBus!);
-  src.start(t);
-  const voice = { src, gain };
-  applauding.set(who, voice);
-  src.onended = () => {
-    if (applauding.get(who) === voice) applauding.delete(who);
-  };
+/** A player clapping for someone at the table, including Pepe 7 ovations. */
+export function playApplause(who: string) {
+  void applause?.(who);
 }

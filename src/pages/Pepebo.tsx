@@ -26,7 +26,8 @@ import { pepebo } from "@/pepebo/def";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
-import { ChatPanel, CheerRain, Confetti, SoundControl, useCheers } from "@/games/TableTalk";
+import { ChatPanel, CheerRain, Confetti, SoundControl } from "@/games/TableTalk";
+import { useCheers } from "@/games/useCheers";
 import { playSfx, useMusic } from "@/games/audio";
 import { useIsMobile } from "@/hooks/use-mobile";
 
