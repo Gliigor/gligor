@@ -2,6 +2,8 @@
 // Every move is replayed step by step from the move record in the game state,
 // so both players watch the same eggs travel.
 import { CSSProperties, useEffect, useRef, useState } from "react";
+import { Eye } from "lucide-react";
+import { previewMove } from "./preview";
 import { FrogHead } from "@/pepudo/Die";
 import { Anim, CAPTURE_MS, GameState, PICK_MS, STORE, animMs, isOwnPit, stepMs } from "./engine";
 
@@ -148,6 +150,34 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
   const counts = f?.counts ?? v.pits;
   const last = !busy ? v.anim?.from : undefined;
 
+  const [confirm, setConfirm] = useState(false);
+  const [from, setFrom] = useState<number | null>(null);
+  const preview = canPlay && !busy && from !== null ? previewMove(v.pits, seat, from) : null;
+  useEffect(() => setFrom(null), [canPlay, seat, v.anim?.seq]);
+
+  const marker = (hole: number) => {
+    if (!preview) return null;
+    const landing = preview.last === hole;
+    const captured = preview.opposite === hole;
+    if (!landing && !captured && hole !== preview.from) return null;
+    return (
+      <span
+        aria-hidden
+        className={`pointer-events-none absolute inset-0 rounded-[50%] border-[3px] ${
+          landing
+            ? "border-[#ffda70] shadow-[0_0_18px_#ffda7066]"
+            : captured ? "border-dashed border-[#ffad99]" : "border-white/90"
+        }`}
+      >
+        {(landing || captured) && (
+          <span className={`absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2 text-[10px] font-black leading-4 text-[#271c0a] ${landing ? "bg-[#ffda70]" : "bg-[#ffad99]"}`}>
+            {landing ? "Last egg" : "Capture"}
+          </span>
+        )}
+      </span>
+    );
+  };
+
   const pit = (hole: number) => {
     const { x, y } = spot(hole, seat);
     const mine = isOwnPit(seat, hole);
@@ -159,8 +189,20 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
         key={hole}
         type="button"
         disabled={!playable}
-        onClick={() => onSow(hole)}
-        aria-label={`${mine ? "Your" : "Their"} pit with ${n} eggs`}
+        onPointerEnter={(e) => {
+          if (!confirm && playable && e.pointerType === "mouse") setFrom(hole);
+        }}
+        onPointerLeave={(e) => { if (!confirm && e.pointerType === "mouse") setFrom(null); }}
+        onFocus={(e) => { if (!confirm && e.currentTarget.matches(":focus-visible")) setFrom(hole); }}
+        onBlur={() => { if (!confirm) setFrom(null); }}
+        onKeyDown={(e) => { if (e.key === "Escape") setFrom(null); }}
+        onClick={() => {
+          if (confirm && preview?.from !== hole) return setFrom(hole);
+          setFrom(null);
+          onSow(hole);
+        }}
+        aria-pressed={confirm && playable ? preview?.from === hole : undefined}
+        aria-label={`${mine ? "Your" : "Their"} pit ${hole % 7 + 1} with ${n} ${n === 1 ? "egg" : "eggs"}`}
         className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-[50%] transition-all duration-200 ${
           playable ? "cursor-pointer ring-2 ring-[#b7f27a]/70 hover:ring-[#ffd54a] active:scale-95" : "cursor-default"
         } ${gulping ? "animate-pulse ring-[3px] ring-[#ffd54a]" : ""} ${last === hole ? "ring-1 ring-white/40" : ""}`}
@@ -181,6 +223,7 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
         >
           {n}
         </span>
+        {marker(hole)}
       </button>
     );
   };
@@ -214,6 +257,7 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
           >
             {counts[hole]}
           </span>
+          {marker(hole)}
         </div>
         <div
           className="absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-200"
@@ -243,7 +287,32 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
   const hand = f?.hand;
   const handAt = hand ? spot(hand.hole, seat) : null;
 
-  return (
+  const controls = (
+    <div className="flex min-h-14 items-center gap-2 rounded-2xl border border-white/10 bg-black/20 p-1.5">
+      <button
+        type="button"
+        className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm font-bold ${
+          confirm ? "bg-[#f5d37a] text-[#241e0c]" : "bg-white/10 text-[#fff1c4]"
+        }`}
+        aria-pressed={confirm}
+        onClick={() => { setFrom(null); setConfirm(!confirm); }}
+      >
+        <Eye size={16} aria-hidden /> Preview
+      </button>
+      <div role="status" className="min-w-0 flex-1 text-center text-xs text-[#d3e6cb]">
+        {preview ? (
+          <>
+            <b className="block text-sm text-[#ffda70]">{preview.label}</b>
+            {confirm ? "Tap the same pit to sow" : "Gold marks the last egg"}
+          </>
+        ) : !canPlay || busy ? (
+            confirm ? "Preview on your next turn" : "One tap to sow on your turn"
+          ) : confirm ? "Tap a pit to see the last egg" : "Turn on to check before sowing"}
+      </div>
+    </div>
+  );
+
+  const pond = (
     <div
       className="relative w-full select-none overflow-hidden rounded-[28px] border-4 border-[#6b4a2b]"
       style={{
@@ -277,4 +346,6 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
       )}
     </div>
   );
+
+  return <>{controls}{pond}</>;
 };
