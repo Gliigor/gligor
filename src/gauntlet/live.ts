@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Relay } from "@/games/relay";
+import type { Pick } from "./duel";
 
 /**
  * Live race presence over the existing games relay (relay/worker.js, a free
@@ -24,6 +25,8 @@ export interface Presence {
   plan: string;
   /** Encoded RunResult once done. */
   result?: string;
+  /** Present only on a separate best-of-three invitation topic. */
+  duel?: Pick;
 }
 
 export interface Peer extends Presence {
@@ -42,6 +45,7 @@ export function useLiveRace(
   getPresence: () => Presence,
   presenceKey: string,
   onGo: (from: string) => void,
+  duelId?: string,
 ): { peers: Peer[]; status: LiveStatus; sendGo: () => void } {
   const [peers, setPeers] = useState<Record<string, Peer>>({});
   const [status, setStatus] = useState<LiveStatus>("connecting");
@@ -51,7 +55,7 @@ export function useLiveRace(
   presence.current = getPresence;
   const goCb = useRef(onGo);
   goCb.current = onGo;
-  const topic = `gligor-gauntlet/v1/${code}/all`;
+  const topic = duelId ? `gligor-pepetle/v1/${code}/duel-${duelId}` : `gligor-gauntlet/v1/${code}/all`;
 
   const publish = useCallback(
     (m: Msg) => {

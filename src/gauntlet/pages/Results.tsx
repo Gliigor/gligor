@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import type { GameModule } from "../contract";
 import {
   RunResult,
+  Rival,
+  rivalKey,
   adjOf,
   formatAdj,
   splitEmoji,
@@ -23,6 +25,7 @@ import {
 } from "../race";
 import { BASE_PATH, GAME_NAME } from "../brand";
 import { roundSeed } from "../plan";
+import { RaceReplay } from "../ui/RaceReplay";
 
 const OUTCOME_TEXT = { solved: "Solved", failed: "Missed", skipped: "Skipped" } as const;
 
@@ -52,14 +55,18 @@ export function Results({
 }: {
   onReplay: () => void;
   me: RunResult;
-  rivals: RunResult[];
+  rivals: Rival[];
   modules: Record<string, GameModule>;
   /** Live friends still running. */
-  waiting?: { name: string; round: number }[];
+  waiting?: { name: string; round: number; pid: string }[];
 }) {
   const board = useMemo(() => standings(me, rivals), [me, rivals]);
-  const [vsName, setVsName] = useState<string | null>(null);
-  const vs = rivals.find((r) => r.name === vsName) ?? [...rivals].sort((a, b) => totalOf(a.splits) - totalOf(b.splits))[0];
+  const [vsId, setVsId] = useState<string | null>(null);
+  const vs = rivals.find((r) => rivalKey(r) === vsId) ?? [...rivals].sort((a, b) => totalOf(a.splits) - totalOf(b.splits))[0];
+  const label = (r: Rival) => {
+    const same = rivals.filter((other) => other.name === r.name);
+    return r !== me && same.length > 1 ? `${r.name} · ${same.indexOf(r) + 1}` : r.name;
+  };
   const link = raceLink(me.code, me.plan, me);
   const best = storage.best(me.code);
   const total = totalOf(me.splits);
@@ -98,7 +105,7 @@ export function Results({
           <p className={`mt-3 font-gx-display text-xl italic ${leading ? "text-gx-accent" : "text-gx-text"}`}>
             {leading
               ? tied ? "Tied for first!" : waiting.length ? "You're in first!" : "You win the race!"
-              : `${tied ? "The leaders are ahead" : board[0].r.name + " leads"} by ${formatFinish(total - board[0].ms)}`}
+              : `${tied ? "The leaders are ahead" : label(board[0].r) + " leads"} by ${formatFinish(total - board[0].ms)}`}
           </p>
         )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -126,14 +133,14 @@ export function Results({
             <Trophy size={18} className="text-gx-accent" aria-hidden /> Standings
           </h3>
           <ol className="flex flex-col gap-1.5">
-            {board.map(({ r, you, ms, rank }, i) => (
+            {board.map(({ r, you, ms, rank }) => (
               <li
-                key={`${r.name}-${i}`}
+                key={you ? "self" : rivalKey(r)}
                 className={`flex items-center justify-between rounded-xl px-3 py-2 ${you ? "bg-gx-water/10 ring-1 ring-gx-water/40" : "bg-gx-bg/40"}`}
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="w-5 font-gx-mono text-gx-muted">{rank}</span>
-                  <span className="truncate font-semibold">{r.name}</span>
+                  <span className="truncate font-semibold">{label(r)}</span>
                   {you && <span className="text-xs text-gx-water">you</span>}
                 </span>
                 <span className="ml-2 shrink-0 text-right font-gx-mono tabular-nums">
@@ -147,7 +154,7 @@ export function Results({
               </li>
             ))}
             {waiting.map((w) => (
-              <li key={w.name} className="flex items-center justify-between rounded-xl bg-gx-bg/40 px-3 py-2 text-gx-muted">
+              <li key={`waiting:${w.pid}`} className="flex items-center justify-between rounded-xl bg-gx-bg/40 px-3 py-2 text-gx-muted">
                 <span className="pl-7">{w.name}</span>
                 <span className="text-sm">
                   still racing · {w.round + 1}/{me.plan.length}
@@ -165,22 +172,24 @@ export function Results({
             <div className="flex flex-wrap gap-1">
               {rivals.map((r) => (
                 <button
-                  key={r.name}
-                  onClick={() => setVsName(r.name)}
-                  className={`rounded-full px-2.5 py-1 text-xs ${vs?.name === r.name ? "bg-gx-accent text-gx-bg" : "bg-gx-bg/50 text-gx-muted"}`}
+                  key={rivalKey(r)}
+                  onClick={() => setVsId(rivalKey(r))}
+                  aria-pressed={vs === r}
+                  className={`rounded-full px-3 py-2 text-xs ${vs === r ? "bg-gx-accent text-gx-bg" : "bg-gx-bg/50 text-gx-muted"}`}
                 >
-                  vs {r.name}
+                  vs {label(r)}
                 </button>
               ))}
             </div>
           )}
         </div>
+        {vs && <RaceReplay key={rivalKey(vs)} mine={me.splits} theirs={vs.splits} name={label(vs)} modules={modules} />}
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-wider text-gx-muted">
             <tr>
               <th className="pb-2 font-semibold">Puzzle</th>
               <th className="pb-2 text-right font-semibold">You</th>
-              {vs && <th className="pb-2 text-right font-semibold">{vs.name}</th>}
+              {vs && <th className="max-w-24 break-words pb-2 text-right font-semibold">{label(vs)}</th>}
             </tr>
           </thead>
           <tbody>

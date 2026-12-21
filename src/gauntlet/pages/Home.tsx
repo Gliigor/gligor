@@ -90,6 +90,16 @@ export default function GauntletHome() {
         <p className="mt-2 text-xs text-gx-muted">A new set of puzzles every day at midnight.</p>
       </section>
 
+      <Link to={`${BASE_PATH}/duel`} onClick={() => storage.setName(name.trim().slice(0, 16))}
+        className="gx-card mt-4 flex items-center gap-3 border-gx-water/50 px-4 py-4 hover:bg-gx-water/10">
+        <span aria-hidden className="text-3xl">⚔️</span>
+        <span className="flex-1">
+          <span className="block text-lg font-bold text-gx-accent">Best of three</span>
+          <span className="text-sm text-gx-muted">Pick a puzzle each. A mystery third breaks a tie.</span>
+        </span>
+        <span className="text-xl text-gx-water" aria-hidden>→</span>
+      </Link>
+
       <section className="mt-6 px-1">
         <h2 className="text-xl">How it works</h2>
         <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-gx-muted">

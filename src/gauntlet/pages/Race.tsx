@@ -13,6 +13,7 @@ import {
   ActiveRun,
   Outcome,
   RunResult,
+  Rival,
   cleanCode,
   clockOf,
   dayLabel,
@@ -104,13 +105,14 @@ function RaceReady({
   const [run, setRun] = useState<ActiveRun | null>(() => (storage.result(code, plan) ? null : storage.run(code, plan)));
   const [phase, setPhase] = useState<Phase>(() => (result ? "done" : run ? "running" : "lobby"));
   const [goFrom, setGoFrom] = useState<string | undefined>();
-  const [rivals, setRivals] = useState<RunResult[]>(() => storage.rivals(code, plan));
+  const [rivals, setRivals] = useState<Rival[]>(() => storage.rivals(code, plan));
   const progress = useRef(0);
 
   const addRival = useCallback(
-    (r: RunResult | null) => {
+    (r: RunResult | null, participantId?: string) => {
       if (!r || r.code !== code || r.plan.join(".") !== planStr) return;
-      storage.addRival(r);
+      if (r.resultId && r.resultId === storage.result(code, plan)?.resultId) return;
+      storage.addRival(r, participantId);
       setRivals(storage.rivals(code, plan));
     },
     [code, plan, planStr],
@@ -164,9 +166,9 @@ function RaceReady({
 
   // Friends who finish while we're connected land in the standings automatically.
   useEffect(() => {
-    samePlanPeers.forEach((p) => p.result && addRival(decodeResult(p.result)));
+    samePlanPeers.forEach((p) => p.result && addRival(decodeResult(p.result), p.pid));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [samePlanPeers.map((p) => p.result ?? "").join("|")]);
+  }, [samePlanPeers.map((p) => `${p.pid}:${p.result ?? ""}`).join("|")]);
 
   function onRoundEnd(outcome: Outcome, detail: string | undefined, adj: number, now = Date.now()) {
     if (!run) return;
@@ -179,7 +181,8 @@ function RaceReady({
     };
     progress.current = 0;
     if (next.splits.length >= plan.length) {
-      const r: RunResult = { name: displayName, code, plan, splits: next.splits, finishedAt: now };
+      const resultId = `${now.toString(36)}-${Math.random().toString(36).slice(2)}`;
+      const r: RunResult = { resultId, name: displayName, code, plan, splits: next.splits, finishedAt: now };
       storage.setResult(r);
       storage.recordBest(r);
       storage.setRun(null, code, plan);
@@ -248,7 +251,7 @@ function RaceReady({
             me={result}
             rivals={rivals}
             modules={modules}
-            waiting={samePlanPeers.filter((p) => p.phase === "running").map((p) => ({ name: p.name, round: p.round }))}
+            waiting={samePlanPeers.filter((p) => p.phase === "running")}
           />
         </div>
       </Frame>
