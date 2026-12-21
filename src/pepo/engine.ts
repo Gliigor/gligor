@@ -606,13 +606,14 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       if (s.phase !== "playing" || !s.roulette || s.roulette.victim !== pid) throw new Error("Not now.");
       if (s.roulette.color) throw new Error("You already picked a colour.");
       if (!COLORS.includes(a.color)) throw new Error("Unknown colour.");
-      return log({ ...s, roulette: { ...s.roulette, color: a.color } }, `${playerName(s, pid)} hopes for ${COLOR_NAME[a.color]}…`);
+      return log({ ...s, exposed: null, roulette: { ...s.roulette, color: a.color } }, `${playerName(s, pid)} hopes for ${COLOR_NAME[a.color]}…`);
     }
     case "play":
     case "draw":
     case "pass": {
       if (s.phase !== "playing" || s.turn !== pid) throw new Error("It's not your turn.");
-      const cleared = s.exposed && s.exposed !== pid ? { ...s, exposed: null } : s;
+      // A skip can give the same player the next move. Drawing still closes the catch window.
+      const cleared = s.exposed ? { ...s, exposed: null } : s;
       if (s.mode === "nomercy") {
         if (a.type === "pass") throw new Error(s.drew ? "You found a card that fits — play it!" : "No passing in No Mercy — draw until you can play.");
         if (a.type === "draw") return mercyDraw(cleared, pid);
@@ -621,7 +622,9 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
           const hand = find(s, pid).hand;
           if (hand[hand.length - 1]?.id !== a.id) throw new Error("Play the card you just found.");
         }
-        return play(cleared, pid, a.id, a.color, a.target);
+        const next = play(cleared, pid, a.id, a.color, a.target);
+        // A 0 or 7 can replace the one-card hand before the move finishes.
+        return next.exposed && find(next, next.exposed).count !== 1 ? { ...next, exposed: null } : next;
       }
       if (a.type === "play") return play(cleared, pid, a.id, a.color, a.target);
       if (a.type === "pass") {

@@ -42,18 +42,20 @@ describe("pepo", () => {
     expect(v.draw).toHaveLength(0);
   });
 
-  it("lets anyone catch a player who forgot to shout Pepo", () => {
-    let s = table(2, false);
+  it.each(["classic", "extreme"] as const)("allows a catch after Hop only until the next move (%s)", (mode) => {
+    let s = table(2, mode);
     const hand: Card[] = [
-      { id: 501, color: s.color, kind: 9 },
+      { id: 501, color: s.color, kind: "hop" },
       { id: 502, color: "dusk", kind: 3 },
     ];
     s = { ...s, turn: "p0", players: s.players.map((p) => (p.id === "p0" ? { ...p, hand, count: 2, called: false } : p)) };
     s = apply(s, "p0", { type: "play", id: 501 });
     expect(s.exposed).toBe("p0");
-    s = apply(s, "p1", { type: "catch", who: "p0" });
-    expect(s.players[0].hand).toHaveLength(3);
-    expect(s.exposed).toBeNull();
+    const caught = apply(s, "p1", { type: "catch", who: "p0" });
+    expect(caught.players[0].hand).toHaveLength(3);
+    expect(caught.exposed).toBeNull();
+    const drawn = apply(s, "p0", { type: "draw" });
+    expect(drawn.exposed).toBeNull();
   });
 
   for (const mode of ["classic", "extreme", "nomercy"] as Mode[]) {
@@ -106,6 +108,28 @@ describe("No Mercy", () => {
   const filler = (from: number, n: number): Card[] => Array.from({ length: n }, (_, i) => c(from + i, "dusk", (i % 9) + 1));
   const base = (n = 3): GameState => ({ ...table(n, "nomercy"), turn: "p0", dir: 1, color: "lily", discard: [c(900, "lily", 5)] });
 
+  it("closes the catch window when the same player draws after Hop All", () => {
+    let s = withHands(base(), { p0: [c(1, "lily", "hopall"), c(2, "dusk", 1)] });
+    s = { ...s, draw: [c(3, "lotus", 6), c(4, "sun", 4), c(5, "lily", 3)] };
+    s = apply(s, "p0", { type: "play", id: 1 });
+    expect(s.exposed).toBe("p0");
+    s = apply(s, "p0", { type: "draw" });
+    expect(s.drew).toBe(true);
+    // A late penalty would bury the only card the player is allowed to play.
+    expect(() => apply(s, "p1", { type: "catch", who: "p0" })).toThrow(/Too late/);
+    s = apply(s, "p0", { type: "play", id: 5 });
+    expect(s.turn).toBe("p1");
+    expect(s.exposed).toBe("p0");
+  });
+
+  it.each([0, 7])("prevents a catch after a %i gives the player a larger hand", (kind) => {
+    let s = withHands(base(), { p0: [c(1, "lily", kind), c(2, "dusk", 1)], p2: filler(300, MERCY - 1) });
+    s = apply(s, "p0", { type: "play", id: 1, target: "p2" });
+    expect(s.players[0].count).toBe(MERCY - 1);
+    expect(s.exposed).toBeNull();
+    expect(() => apply(s, "p1", { type: "catch", who: "p0" })).toThrow(/Too late/);
+  });
+
   it("stacks draw cards (equal or higher) and makes the next player take the total", () => {
     let s = withHands(base(), { p0: [c(1, "lily", "plus2"), ...filler(100, 3)], p1: [c(2, null, "wild6"), c(3, "sun", "plus2"), ...filler(200, 3)] });
     s = apply(s, "p0", { type: "play", id: 1 });
@@ -145,12 +169,14 @@ describe("No Mercy", () => {
   });
 
   it("Pepe Roulette: the next player picks a colour and turns cards over one by one", () => {
-    let s = withHands(base(2), { p0: [c(1, null, "roulette"), ...filler(100, 3)], p1: filler(200, 3) });
+    let s = withHands(base(2), { p0: [c(1, null, "roulette"), c(2, "dusk", 1)], p1: filler(200, 3) });
     s = { ...s, draw: [c(60, "sun", 2), c(61, null, "wild6"), c(62, "lotus", 7)] };
     s = apply(s, "p0", { type: "play", id: 1 });
     expect(s.roulette).toEqual({ victim: "p1", color: null, flipped: 0 });
     expect(() => apply(s, "p1", { type: "draw" })).toThrow(/colour first/);
+    expect(s.exposed).toBe("p0");
     s = apply(s, "p1", { type: "roulette", color: "sun" });
+    expect(s.exposed).toBeNull();
     s = apply(s, "p1", { type: "draw" }); // lotus 7
     s = apply(s, "p1", { type: "draw" }); // a Pepe doesn't count
     expect(s.roulette?.flipped).toBe(2);
