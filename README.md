@@ -1,96 +1,40 @@
 # gligor.xyz
 
-Personal site and tools, plus **Vee**, a friendly AI helper in progress.
-See [docs/vee/README.md](docs/vee/README.md) for how Vee is built, how to
-deploy it on Vercel, and the per-phase test checklists.
+Gligor Jancev’s personal site, tools and games. The root app uses React, TypeScript and Vite.
 
-**Plannr** — a financial planning tool for Dutch planners and DGA's — lives in
-[`plannr/`](plannr/README.md) as a separate Next.js + Supabase app with its own
-setup guide.
+## Run the site
 
-**Gligor.ai admin** — the private dashboard (clients, logbook, tickets, payments) lives in
-[`gligor-admin/`](gligor-admin/README.md) as a separate Next.js + Supabase app.
-
-**Pepetle** (the Gauntlet in code): a puzzle race (`/#/pepetle`) built from small seeded mini-games in
-[`src/gauntlet/`](src/gauntlet). To add a game, follow
-[docs/gauntlet/game-contract.md](docs/gauntlet/game-contract.md). The forest landing page lives in
-[`src/forest/`](src/forest). `npm test` runs the unit tests (including the game contract check).
-
-**gligor.ai** — the landing page for the AI consultancy — lives in
-[`gligor-ai/`](gligor-ai/README.md) as a separate static Astro + Tailwind site.
-
----
-
-# Welcome to your Lovable project
-
-## Project info
-
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
-
-## How can I edit this code?
-
-There are several ways of editing your application.
-
-**Use Lovable**
-
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
+From the repository root, use npm with Node.js 20, the version used in CI.
 
 ```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
+npm ci
 npm run dev
 ```
 
-**Edit a file directly in GitHub**
+Open the local URL printed by Vite. To play Pepo, go to `/#/play` and choose **Pepo** under solo play, or create a lobby and share the code with friends.
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+## Find a feature
 
-**Use GitHub Codespaces**
+| Feature | Route | Where to start |
+| --- | --- | --- |
+| Forest home | `/#/` | [Landing scene](src/forest) |
+| Frog games | `/#/play` | [Shared lobby](src/pages/Play.tsx), [Pepo rules and tests](src/pepo), [multiplayer relay](relay/README.md) |
+| Pepetle | `/#/pepetle` | [Puzzle race](src/gauntlet) and [guide to adding games](docs/gauntlet/game-contract.md) |
+| Pepe Rally | `/#/rally` | [Simulation and leaderboard](src/rally) |
+| Vee | `/#/vee` | [Setup and API configuration](docs/vee/README.md) |
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+## Check a change
 
-## What technologies are used for this project?
+Run the same checks as [CI](.github/workflows/ci.yml) from the root.
 
-This project is built with:
+```sh
+npm run lint:gauntlet
+npm test
+npm run build
+```
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+The build writes the static site to `dist/`. Use `npm run preview` to inspect it locally.
 
-## How can I deploy this project?
+## Other apps
 
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
-
-## Can I connect a custom domain to my Lovable project?
-
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+[Plannr](plannr/README.md), [Gligor.ai admin](gligor-admin/README.md) and [gligor.ai](gligor-ai/README.md) each have their own setup and build.
