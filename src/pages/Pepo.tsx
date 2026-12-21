@@ -3,7 +3,7 @@ import { useStageVisible } from "@/games/stageContext";
 import { heartbeatInterval, mercyLevel } from "@/pepo/mercy";
 import "@/pepo/mercy.css";
 import { toast } from "sonner";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight, Check, Megaphone } from "lucide-react";
 import { PepoBack, PepoCard, TONE } from "@/pepo/Card";
 import { Roulette } from "@/pepo/Roulette";
 import { COLORS, COLOR_NAME, Color, GOALS, Action, MERCY, Mode, active, canPlay, cardName, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
@@ -307,6 +307,20 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const others = me ? [...v.players.slice(v.players.indexOf(me) + 1), ...v.players.slice(0, v.players.indexOf(me))] : v.players;
   const nextUp = v.turn ? seatAfter(v, v.turn) : null;
   const canPepo = !!me && v.phase === "playing" && me.hand.length <= 2 && me.hand.length > 0 && !me.called;
+  const { act } = c;
+  useEffect(() => {
+    // Games remain mounted in the lobby. Only the visible table owns the shortcut.
+    if (!visible || !canPepo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "p") return;
+      const el = e.target;
+      if (el instanceof HTMLElement && (el.isContentEditable || el.closest("input, textarea, select, [role=textbox]"))) return;
+      e.preventDefault();
+      act({ type: "pepo" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [act, canPepo, visible]);
   const playable = me && myTurn ? me.hand.filter((x) => canPlay(v, x)).length : 0;
   const victim = v.roulette?.victim === c.me;
   const canDraw = myTurn && !v.drew && !v.roulette;
@@ -486,7 +500,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
                 {handHint && <span className="[overflow-wrap:anywhere]">{handHint}</span>}
               </span>
             </p>
-            <div className="flex gap-2">
+            <div className={`flex gap-2 ${canPepo || me.called ? "w-full sm:w-auto" : ""}`}>
               {myTurn && v.stack && (
                 <button className={`${btn} bg-red-500/80 py-1.5 text-sm text-white`} onClick={() => c.act({ type: "draw" })}>
                   Take {v.stack.total}
@@ -498,11 +512,22 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
                 </button>
               )}
               <button
+                type="button"
                 disabled={!canPepo}
+                aria-keyshortcuts={canPepo ? "p" : undefined}
                 onClick={() => c.act({ type: "pepo" })}
-                className={`${btn} py-1.5 text-sm ${canPepo ? "frog-urgent bg-[#f5d37a] text-[#1b1604]" : "border border-white/15 text-[#a9c7a0]"}`}
+                className={`${btn} inline-flex items-center justify-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                  canPepo
+                    ? "min-h-12 flex-1 border border-[#fff0b7] bg-[#f5d37a] text-lg text-[#1b1604] shadow-[0_3px_0_#ac731d] hover:bg-[#ffe49f]"
+                    : me.called
+                      ? "min-h-12 flex-1 border border-[#97db9c]/50 bg-[#17392b] text-[#bdedb6] disabled:opacity-100"
+                      : "border border-white/15 py-1.5 text-sm text-[#a9c7a0]"
+                }`}
               >
-                {me.called && me.hand.length <= 2 ? "Pepo! ✓" : "PEPO!"}
+                {canPepo && <Megaphone aria-hidden size={20} />}
+                {me.called && <Check aria-hidden size={20} />}
+                {me.called ? "Called PEPO!" : "PEPO!"}
+                {canPepo && <kbd aria-hidden className="hidden rounded border border-black/30 px-1.5 text-xs sm:block">P</kbd>}
               </button>
             </div>
           </div>
