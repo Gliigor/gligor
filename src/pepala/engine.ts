@@ -48,6 +48,14 @@ export interface LogEntry {
   text: string;
 }
 
+/** A single public position, just before the biggest gulp of the game. */
+export interface Capture {
+  pits: number[];
+  seat: number;
+  from: number;
+  eggs: number;
+}
+
 export interface GameState {
   phase: Phase;
   players: BasePlayer[];
@@ -60,6 +68,7 @@ export interface GameState {
   /** Keep replay IDs increasing even when a rematch clears the last move. */
   moveSeq: number;
   anim: Anim | null;
+  bestCapture: Capture | null;
   /** Seat index of the winner, -1 for a draw, null while playing. */
   winner: number | null;
   log: LogEntry[];
@@ -77,6 +86,7 @@ export const newGame = (): GameState => ({
   opener: 0,
   moveSeq: 0,
   anim: null,
+  bestCapture: null,
   winner: null,
   log: [],
   logSeq: 0,
@@ -159,7 +169,7 @@ export function animMs(a: Anim | null): number {
 
 function startGame(s: GameState, opener: number): GameState {
   const pits = Array.from({ length: 14 }, (_, i) => (STORE.includes(i) ? 0 : s.eggs));
-  const next: GameState = { ...s, phase: "playing", pits, seat: opener, opener, anim: null, winner: null, log: [] };
+  const next: GameState = { ...s, phase: "playing", pits, seat: opener, opener, anim: null, bestCapture: null, winner: null, log: [] };
   return log(next, `${s.players[opener].name} goes first.`);
 }
 
@@ -194,7 +204,7 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
     case "sow": {
       const seat = seatOf(s, pid);
       if (s.phase !== "playing" || seat !== s.seat) throw new Error("It's not your turn.");
-      if (!isOwnPit(seat, a.pit)) throw new Error("That's not your pit.");
+      if (!Number.isInteger(a.pit) || !isOwnPit(seat, a.pit)) throw new Error("That's not your pit.");
       if (s.pits[a.pit] === 0) throw new Error("That pit is empty.");
 
       const r = sow(s.pits, seat, a.pit);
@@ -211,7 +221,12 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
         logFrom: s.logSeq,
       };
       let next: GameState = { ...s, pits: r.pits, moveSeq: anim.seq, anim, seat: r.again ? seat : 1 - seat };
-      if (r.capture) next = log(next, `${name}'s frog gulps ${r.capture.eggs} eggs! 🐸`);
+      if (r.capture) {
+        if (r.capture.eggs > (s.bestCapture?.eggs ?? 0)) {
+          next.bestCapture = { pits: s.pits, seat, from: a.pit, eggs: r.capture.eggs };
+        }
+        next = log(next, `${name}'s frog gulps ${r.capture.eggs} eggs! 🐸`);
+      }
       if (r.again) next = log(next, `${name} lands in their frog and goes again.`);
       if (r.over) {
         const [a0, a1] = [r.pits[STORE[0]], r.pits[STORE[1]]];

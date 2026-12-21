@@ -140,25 +140,29 @@ interface BoardProps {
   /** Seat allowed to tap pits right now, if any. */
   canPlay: boolean;
   onSow: (pit: number) => void;
-  onBusy: (busy: boolean) => void;
+  onBusy?: (busy: boolean) => void;
+  /** Hide forecasts until the one-move puzzle has been answered. */
+  puzzle?: { original: number; guess: number | null };
 }
 
-export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
+export const Board = ({ v, seat, canPlay, onSow, onBusy, puzzle }: BoardProps) => {
   const f = useReplay(v);
   const busy = !!f;
-  useEffect(() => onBusy(busy), [busy, onBusy]);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]);
   const counts = f?.counts ?? v.pits;
   const last = !busy ? v.anim?.from : undefined;
 
   const [confirm, setConfirm] = useState(false);
   const [from, setFrom] = useState<number | null>(null);
-  const preview = canPlay && !busy && from !== null ? previewMove(v.pits, seat, from) : null;
+  const forecast = puzzle ? (puzzle.guess === null ? null : puzzle.original) : canPlay && !busy ? from : null;
+  const preview = forecast === null ? null : previewMove(v.pits, seat, forecast);
   useEffect(() => setFrom(null), [canPlay, seat, v.anim?.seq]);
 
   const marker = (hole: number) => {
     if (!preview) return null;
     const landing = preview.last === hole;
     const captured = preview.opposite === hole;
+    const original = puzzle && hole === preview.from;
     if (!landing && !captured && hole !== preview.from) return null;
     return (
       <span
@@ -169,9 +173,9 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
             : captured ? "border-dashed border-[#ffad99]" : "border-white/90"
         }`}
       >
-        {(landing || captured) && (
+        {(landing || captured || original) && (
           <span className={`absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2 text-[10px] font-black leading-4 text-[#271c0a] ${landing ? "bg-[#ffda70]" : "bg-[#ffad99]"}`}>
-            {landing ? "Last egg" : "Capture"}
+            {original ? "Original" : landing ? "Last egg" : "Capture"}
           </span>
         )}
       </span>
@@ -216,6 +220,16 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
         }}
       >
         <EggPile n={n} cap={16} seed={hole * 1.7} size={17} />
+        {puzzle && mine && (
+          <span
+            aria-hidden
+            className={`absolute -left-[16%] top-1/2 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-xs font-bold ${
+              puzzle.guess === hole ? "bg-[#ffd54a] text-[#271c0a]" : "bg-black/40 text-[#d9f5bd]"
+            }`}
+          >
+            {hole % 7 + 1}
+          </span>
+        )}
         <span
           className={`absolute -top-1.5 rounded-full px-1.5 text-[11px] font-bold leading-4 ${
             mine ? "-right-1 bg-[#b7f27a] text-[#0d2b1b]" : "-left-1 bg-[#c9b3ff] text-[#24124d]"
@@ -347,5 +361,5 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
     </div>
   );
 
-  return <>{controls}{pond}</>;
+  return <>{!puzzle && controls}{pond}</>;
 };
