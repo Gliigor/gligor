@@ -11,6 +11,7 @@ import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
 import { HandTransfers } from "@/pepo/HandTransfers";
 import { ChatPanel, CheerRain, Confetti, SoundControl, useCheers } from "@/games/TableTalk";
+import { LilyCannon } from "@/pepo/LilyCannon";
 import { playSfx, useMusic } from "@/games/audio";
 import { LOGO_FACE } from "@/games/faces";
 import { Frog } from "@/pepo/Frog";
@@ -113,21 +114,6 @@ const LobbyOptions = ({ c, v }: { c: Ctl; v: View }) => (
   </div>
 );
 
-/** A big "💥 3 cards!" over the table whenever the cannon fires. */
-function useShot(v: View) {
-  const last = useRef(v.shot?.seq ?? 0);
-  const [shot, setShot] = useState<View["shot"]>(null);
-  useEffect(() => {
-    if (!v.shot || v.shot.seq <= last.current) return;
-    last.current = v.shot.seq;
-    setShot(v.shot);
-    playSfx(v.shot.n === 0 ? "pick" : v.shot.n >= 4 ? "blunder" : "card");
-    const t = setTimeout(() => setShot(null), 1800);
-    return () => clearTimeout(t);
-  }, [v.shot]);
-  return shot;
-}
-
 const ColorPicker = ({ onPick, onCancel }: { onPick: (c: Color) => void; onCancel: () => void }) => (
   <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onCancel}>
     <div className="frog-pop w-full max-w-xs rounded-3xl border border-[#f5d37a]/50 bg-[#0b2219] p-4" onClick={(e) => e.stopPropagation()}>
@@ -210,7 +196,6 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   useMusic();
   const mobile = useIsMobile();
   const cheers = useCheers(v.social);
-  const shot = useShot(v);
   const took = useTook(v);
   const me = v.players.find((p) => p.id === c.me);
   const myTurn = v.phase === "playing" && v.turn === c.me;
@@ -288,7 +273,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   })();
 
   return (
-    <div className="mx-auto max-w-3xl space-y-3">
+    <div data-cannon-table className="mx-auto max-w-3xl space-y-3">
       {/* the others */}
       <div className="pepo-seats flex flex-wrap justify-center gap-2">
         {others.map((p) => {
@@ -349,28 +334,21 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         {noMercy && <HandTransfers v={v} me={c.me} />}
         <div className="flex items-center justify-center gap-6 sm:gap-10">
           <div className="flex flex-col items-center gap-1">
-            <button
-              type="button"
-              disabled={!canDraw}
-              onClick={() => c.act({ type: "draw" })}
-              className={`relative rounded-2xl transition active:scale-95 disabled:cursor-default ${canDraw ? "frog-turn-glow" : ""} ${
-                shot && shot.n > 0 ? "frog-shake" : ""
-              }`}
-              aria-label={drawLabel}
-            >
-              {cannon ? (
-                <span className="flex h-[110px] w-[76px] flex-col items-center justify-center rounded-2xl border-2 border-[#f5d37a] bg-[radial-gradient(circle_at_50%_35%,#3b2a12,#120c04_75%)] text-[#f5d37a]">
-                  <span className="text-3xl">💥</span>
-                  <span className="mt-1 text-[10px] font-black uppercase leading-tight tracking-wider">Lily
-                    <br />
-                    Cannon</span>
-                </span>
-              ) : (
+            {cannon ? (
+              <LilyCannon key={v.round} label={drawLabel} game={v} me={c.me} disabled={!canDraw} fire={() => c.act({ type: "draw" })} />
+            ) : (
+              <button
+                type="button"
+                disabled={!canDraw}
+                onClick={() => c.act({ type: "draw" })}
+                className={`relative rounded-2xl transition active:scale-95 disabled:cursor-default ${canDraw ? "frog-turn-glow" : ""}`}
+                aria-label={drawLabel}
+              >
                 <PepoBack size={mobile ? "md" : "lg"} />
-              )}
-            </button>
+              </button>
+            )}
             <span className="text-[11px] text-[#a9c7a0]">
-              {drawNote} · {v.deckLeft} left
+              {cannon ? "Lily Cannon" : drawNote} · {v.deckLeft} left
             </span>
           </div>
 
@@ -397,12 +375,6 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             label={took.by === c.me ? "You take" : `${playerName(v, took.by)} takes`}
           />
         )}
-        {shot && (
-          <div className="frog-pop pointer-events-none absolute inset-x-0 top-2 z-20 mx-auto w-fit rounded-full bg-black/80 px-4 py-1.5 text-center text-lg font-black text-[#f5d37a] shadow-xl">
-            {shot.n === 0 ? `💨 ${playerName(v, shot.by)}: nothing!` : `💥 ${shot.n} card${shot.n === 1 ? "" : "s"} for ${playerName(v, shot.by)}!`}
-          </div>
-        )}
-
         {(v.phase === "roundEnd" || over) && (
           <div className="mt-4 rounded-2xl border border-[#f5d37a]/40 bg-black/40 p-4 text-center">
             <p className="text-2xl font-black text-[#f5d37a]" style={{ fontFamily: "var(--gx-font-display)" }}>

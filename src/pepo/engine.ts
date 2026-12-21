@@ -117,8 +117,8 @@ export interface GameState {
   roulette: { victim: string; color: Color | null; flipped: number } | null;
   /** Someone went down to one card without shouting Pepo; anyone can catch them until the next move. */
   exposed: string | null;
-  /** The last cannon shot, for the animation. */
-  shot: { by: string; n: number; seq: number } | null;
+  /** Splash resolves in one move. Send every target's count, never the cards. */
+  shot: { by: string; n: number; seq: number; targets?: { by: string; n: number }[] } | null;
   /** The last cards someone took by hand (No Mercy), for a small flash. */
   took: {
     by: string;
@@ -310,13 +310,20 @@ export function cannonShot(rnd = Math.random): number {
 }
 
 function fire(s: GameState, pid: string, shots: number, rnd = Math.random): GameState {
-  let total = 0;
-  for (let i = 0; i < shots; i++) total += cannonShot(rnd);
-  const [next] = take(s, pid, total);
+  const rolls = Array.from({ length: shots }, () => cannonShot(rnd));
+  const [next, cards] = take(s, pid, rolls.reduce((a, b) => a + b, 0));
+  const total = cards.length;
+  // A Pepe +4 fires twice. A depleted pond can shorten either shot.
+  let left = total;
+  const targets = rolls.map((roll) => {
+    const n = Math.min(roll, left);
+    left -= n;
+    return { by: pid, n };
+  });
   const seq = (s.shot?.seq ?? 0) + 1;
   const name = playerName(s, pid);
   return log(
-    { ...next, shot: { by: pid, n: total, seq } },
+    { ...next, shot: { by: pid, n: total, seq, targets } },
     total === 0 ? `💨 The Lily Cannon puffs at ${name}… nothing! Phew.` : `💥 The Lily Cannon blasts ${total} card${total === 1 ? "" : "s"} at ${name}!`,
   );
 }
@@ -536,7 +543,13 @@ function play(s: GameState, pid: string, id: number, chosen?: Color, target?: st
       return nextTurn(next, 2);
     }
     case "splash": {
-      for (const p of next.players) if (p.id !== pid) next = fire(next, p.id, 1);
+      const targets = [];
+      for (const p of next.players) {
+        if (p.id === pid) continue;
+        next = fire(next, p.id, 1);
+        targets.push({ by: p.id, n: next.shot!.n });
+      }
+      next = { ...next, shot: { ...next.shot!, targets } };
       return nextTurn(next);
     }
     default:
