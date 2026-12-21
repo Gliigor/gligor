@@ -218,7 +218,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
     return () => window.clearTimeout(timer);
   }, [beat]);
   const mobile = useIsMobile();
-  const cheers = useCheers(v.social);
+  const cheers = useCheers(v.social, "hands");
   const took = useTook(v);
   const me = v.players.find((p) => p.id === c.me);
   const myTurn = v.phase === "playing" && v.turn === c.me;

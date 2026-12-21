@@ -7,6 +7,7 @@
 // Browsers only allow sound after the player has touched the page, so nothing
 // plays until the first tap. Music starts at 30% and both volumes are saved.
 import { useEffect, useSyncExternalStore } from "react";
+import { renderHandClaps } from "./handClaps";
 import { useStageVisible } from "./stageContext";
 
 export interface Volumes {
@@ -518,8 +519,20 @@ export function playSfx(kind: Sfx) {
 /** Length of one round of applause, in seconds. */
 export const APPLAUSE_SECONDS = 5;
 
+export type ApplauseStyle = "crowd" | "hands";
+
+let handClapBuf: AudioBuffer | null = null;
 let applauseBuf: AudioBuffer | null = null;
 let hallIR: AudioBuffer | null = null;
+
+function handClapBuffer(c: AudioContext) {
+  if (handClapBuf?.sampleRate === c.sampleRate) return handClapBuf;
+  const channels = renderHandClaps(c.sampleRate);
+  const buf = c.createBuffer(2, channels[0].length, c.sampleRate);
+  channels.forEach((samples, i) => buf.getChannelData(i).set(samples));
+  handClapBuf = buf;
+  return buf;
+}
 
 /**
  * Five seconds of an audience clapping, made once and reused: about forty
@@ -603,38 +616,44 @@ const applauding = new Map<string, { src: AudioBufferSourceNode; gain: GainNode 
  * Plays a round of applause for `who`. Clapping again starts their round over
  * (it never stacks), while different people's rounds play at the same time.
  */
-export function playApplause(who: string) {
+export function playApplause(who: string, style: ApplauseStyle = "crowd") {
   if (!ready()) return;
   const c = ctx!;
-  const t = c.currentTime + 0.01;
+  const hands = style === "hands";
   const old = applauding.get(who);
+  // A single network update can bring several people clapping at once.
+  // Stagger the sharp attacks slightly and fade a repeat before it restarts.
+  const t = c.currentTime + 0.01 + (hands && !old ? Math.min(applauding.size, 5) * 0.009 : 0);
   if (old) {
     old.gain.gain.cancelScheduledValues(t);
-    old.gain.gain.setTargetAtTime(0.0001, t, 0.05);
-    old.src.stop(t + 0.4);
+    old.gain.gain.setTargetAtTime(0.0001, hands ? c.currentTime : t, hands ? 0.002 : 0.05);
+    old.src.stop(hands ? t : t + 0.4);
   }
   const src = c.createBufferSource();
-  src.buffer = applauseBuffer(c);
+  src.buffer = hands ? handClapBuffer(c) : applauseBuffer(c);
   src.playbackRate.value = 0.95 + Math.random() * 0.1; // so two rounds never sound identical
   // warm it up: roll off the hiss, lift the low mids
   const lp = c.createBiquadFilter();
   lp.type = "lowpass";
-  lp.frequency.value = 4200;
-  lp.Q.value = 0.5;
+  lp.frequency.value = hands ? 7800 : 4200;
+  lp.Q.value = hands ? 0.7 : 0.5;
   const warm = c.createBiquadFilter();
   warm.type = "peaking";
   warm.frequency.value = 650;
   warm.Q.value = 0.8;
-  warm.gain.value = 4;
+  warm.gain.value = hands ? 1 : 4;
   const gain = c.createGain();
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.linearRampToValueAtTime(0.55, t + 0.25);
+  // Keep the first palm impact intact. Only the distant crowd fades in.
+  if (!hands) {
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.55, t + 0.25);
+  }
   const dry = c.createGain();
   dry.gain.value = 0.8;
   const verb = c.createConvolver();
   verb.buffer = hall(c);
   const wet = c.createGain();
-  wet.gain.value = 0.35;
+  wet.gain.value = hands ? 0.16 : 0.35;
   src.connect(lp).connect(warm).connect(gain);
   gain.connect(dry).connect(sfxBus!);
   gain.connect(verb).connect(wet).connect(sfxBus!);

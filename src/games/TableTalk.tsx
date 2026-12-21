@@ -2,7 +2,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Music, Send, Volume2, VolumeX, X } from "lucide-react";
 import { CHAT_MAX, ChatMsg, Cheer, Social } from "./social";
-import { playApplause, playSfx, setVolume, useVolumes } from "./audio";
+import { type ApplauseStyle, playApplause, playSfx, setVolume, useVolumes } from "./audio";
 
 // ------------------------------------------------------------------ sound
 
@@ -209,7 +209,7 @@ export function ChatPanel({
  * newest ones for the rain. Each person has one round at a time: clapping again
  * starts theirs over, and four people clapping make four rounds at once.
  */
-export function useCheers(social: Social | undefined): Cheer[] {
+export function useCheers(social: Social | undefined, style: ApplauseStyle = "crowd"): Cheer[] {
   const cheers = useMemo(() => social?.cheers ?? [], [social?.cheers]);
   const last = cheers[cheers.length - 1]?.id ?? 0;
   const seen = useRef(last);
@@ -218,11 +218,11 @@ export function useCheers(social: Social | undefined): Cheer[] {
     if (last <= seen.current) return;
     const added = cheers.filter((c) => c.id > seen.current);
     seen.current = last;
-    added.forEach((c) => playApplause(c.by));
+    added.forEach((c) => playApplause(c.by, style));
     setFresh((f) => [...f, ...added].slice(-24));
     const t = setTimeout(() => setFresh((f) => f.filter((c) => !added.includes(c))), 2200);
     return () => clearTimeout(t);
-  }, [last, cheers]);
+  }, [last, cheers, style]);
   return fresh;
 }
 
