@@ -30,7 +30,7 @@ const guides: Record<Mode, { name: string; draw: string; cards: Example[] }> = {
     cards: [
       ...common,
       ["hopall", "lily", "Hop All", "Skip everyone else and take another turn."],
-      ["dump", "lotus", "Dump All", "Discard every card of this colour together. Only the Dump All card takes effect."],
+      ["dump", "lotus", "Dump All", "Discard every card of this colour together. Only the Dump All card takes effect. If a dump takes you from three or more cards to one, use “Dump and call PEPO!” to do both at once."],
       [0, "sun", "0 · Pass hands", "Everyone passes their hand to the next player in the direction of play."],
       [7, "dusk", "7 · Swap hands", "Choose another player and trade hands with them."],
       ["roulette", null, "Pepe Roulette", "The next player picks a colour and spins once per card until it appears. They keep all the cards, including the match."],
