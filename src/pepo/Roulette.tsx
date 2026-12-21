@@ -104,7 +104,7 @@ function Wheel({ wheel, spinning, settle }: {
   );
 }
 
-export function Roulette({ game, me, act }: { game: GameState; me: string; act: (action: Action) => void }) {
+export function Roulette({ game, me, act, paused }: { paused: boolean; game: GameState; me: string; act: (action: Action) => void }) {
   const wheel = wheelFor(game, me);
   const { victim, target, flipped, result, hit, seq } = wheel;
   const [settled, settle] = useState(seq);
@@ -159,14 +159,14 @@ export function Roulette({ game, me, act }: { game: GameState; me: string; act: 
         {active && mine && (!target ? (
           <div className="grid grid-cols-2 gap-2">
             {COLORS.map((c) => (
-              <button key={c} disabled={pending} className="rounded-xl py-2.5 font-bold active:scale-95 disabled:opacity-60"
+              <button key={c} disabled={paused || pending} className="rounded-xl py-2.5 font-bold active:scale-95 disabled:opacity-60"
                 style={{ background: paint[c].bg, color: paint[c].ink }} onClick={() => send({ type: "roulette", color: c })}>
                 {names[c]}
               </button>
             ))}
           </div>
         ) : (
-          <button disabled={pending || spinning} onClick={() => send({ type: "draw" })}
+          <button disabled={paused || pending || spinning} onClick={() => send({ type: "draw" })}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#ffe8ad] to-[#eeb453] py-3 font-extrabold text-[#382711] shadow-lg active:scale-95 disabled:opacity-60">
             <RotateCw size={18} /> Draw &amp; spin
           </button>
