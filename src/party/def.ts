@@ -26,17 +26,49 @@ export const PARTY_GAMES: PartyGame[] = [
 
 export const MAX_PARTY = 8;
 
+export type Poll =
+  | { phase: "open"; ballots: Record<string, string>; submitted: number }
+  | { phase: "closed"; counts: Record<string, number>; drawn?: string };
+
+export const eligibleGames = (size: number) => PARTY_GAMES.filter((g) => size >= g.min && size <= g.max);
+
+export function leaders(counts: Record<string, number>) {
+  const high = Math.max(0, ...Object.values(counts));
+  return high > 0 ? PARTY_GAMES.filter((g) => counts[g.id] === high) : [];
+}
+
 export interface PartyState extends BaseState {
   phase: "lobby";
   players: BasePlayer[];
   /** The game the host picked last, and a counter that goes up every time they send everyone there. */
   game: string | null;
   go: number;
+  poll: Poll | null;
+  pollId: number;
 }
 
-export type PartyAction = { type: "pick"; game: string };
+export type PartyAction =
+  | { type: "pick"; game: string }
+  | { type: "openVote" }
+  | { type: "vote"; pollId: number; game: string | null }
+  | { type: "reveal" }
+  | { type: "drawTie" };
 
-const newParty = (): PartyState => ({ phase: "lobby", players: [], game: null, go: 0 });
+const newParty = (): PartyState => ({ phase: "lobby", players: [], game: null, go: 0, poll: null, pollId: 0 });
+
+const voting = (ballots: Record<string, string>): Poll => ({
+  phase: "open", ballots, submitted: Object.keys(ballots).length,
+});
+
+// The group can change while voting. Keep only eligible choices from current members.
+function roster(s: PartyState, players: BasePlayer[]): PartyState {
+  if (s.poll?.phase !== "open") return { ...s, players };
+  const games = eligibleGames(players.length);
+  const valid = Object.entries(s.poll.ballots).filter(([id, game]) =>
+    players.some((p) => p.id === id) && games.some((g) => g.id === game),
+  );
+  return { ...s, players, poll: games.length > 1 ? voting(Object.fromEntries(valid)) : null };
+}
 
 const base: GameDef<PartyState, PartyAction> = {
   id: "party",
@@ -45,16 +77,56 @@ const base: GameDef<PartyState, PartyAction> = {
   addPlayer: (s, p) => {
     if (s.players.some((x) => x.id === p.id)) return s;
     if (s.players.length >= MAX_PARTY) throw new Error("The lobby is full.");
-    return { ...s, players: [...s.players, { ...p, online: true }] };
+    return roster(s, [...s.players, { ...p, online: true }]);
   },
-  removePlayer: (s, id) => ({ ...s, players: s.players.filter((p) => p.id !== id) }),
-  apply: (s, _pid, a) => {
-    if (a.type !== "pick") throw new Error("Unknown move.");
-    if (!PARTY_GAMES.some((g) => g.id === a.game)) throw new Error("Unknown game.");
-    return { ...s, game: a.game, go: s.go + 1 };
+  removePlayer: (s, id) => roster(s, s.players.filter((p) => p.id !== id)),
+  apply: (s, pid, a) => {
+    const games = eligibleGames(s.players.length);
+    switch (a.type) {
+      case "pick": {
+        const game = PARTY_GAMES.find((g) => g.id === a.game);
+        if (!game) throw new Error("Unknown game.");
+        if (game.max < s.players.length) throw new Error("Too many players for this game.");
+        return { ...s, game: a.game, go: s.go + 1, poll: null };
+      }
+      case "openVote":
+        if (games.length < 2) throw new Error("You need at least two games to choose from.");
+        if (s.poll?.phase === "open") throw new Error("Voting is already open.");
+        return { ...s, pollId: s.pollId + 1, poll: voting({}) };
+      case "vote": {
+        if (s.poll?.phase !== "open" || a.pollId !== s.pollId) throw new Error("That vote has ended.");
+        if (!s.players.some((p) => p.id === pid)) throw new Error("Join the lobby to vote.");
+        const ballots = { ...s.poll.ballots };
+        if (a.game === null) delete ballots[pid];
+        else {
+          if (!games.some((g) => g.id === a.game)) throw new Error("Choose a game that fits this group.");
+          ballots[pid] = a.game;
+        }
+        return { ...s, poll: voting(ballots) };
+      }
+      case "reveal": {
+        if (s.poll?.phase !== "open") throw new Error("Voting is closed.");
+        const counts: Record<string, number> = {};
+        for (const game of Object.values(s.poll.ballots)) counts[game] = (counts[game] ?? 0) + 1;
+        return { ...s, poll: { phase: "closed", counts } };
+      }
+      case "drawTie": {
+        if (s.poll?.phase !== "closed" || s.poll.drawn) throw new Error("No tie to break.");
+        const tied = leaders(s.poll.counts).filter((g) => games.includes(g));
+        if (tied.length < 2) throw new Error("No tie to break.");
+        const drawn = tied[Math.floor(Math.random() * tied.length)].id;
+        return { ...s, poll: { ...s.poll, drawn } };
+      }
+      default:
+        throw new Error("Unknown move.");
+    }
   },
-  viewFor: (s) => s,
-  hostOnly: ["pick"],
+  viewFor: (s, pid) => {
+    if (s.poll?.phase !== "open") return s;
+    const mine = s.poll.ballots[pid];
+    return { ...s, poll: { ...s.poll, ballots: mine ? { [pid]: mine } : {} } };
+  },
+  hostOnly: ["pick", "openVote", "reveal", "drawTie"],
   toMove: () => null,
   botMove: () => ({ type: "pick", game: "pepo" }),
   safeMove: () => ({ type: "pick", game: "pepo" }),
