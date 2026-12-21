@@ -128,7 +128,7 @@ const RaiseControls = ({ v, act }: { v: GameState; act: Ctl["act"] }) => {
         </button>
       </div>
 
-      <div className="mt-4 flex justify-center gap-1.5">
+      <div className="mt-4 flex flex-wrap justify-center gap-0.5 min-[380px]:gap-1.5">
         {[1, 2, 3, 4, 5, 6].map((f) => {
           const m = minQty(v.bid, f);
           const ok = m !== null && m <= total;
@@ -139,7 +139,7 @@ const RaiseControls = ({ v, act }: { v: GameState; act: Ctl["act"] }) => {
               aria-pressed={face === f}
               disabled={!ok}
               onClick={() => pickFace(f)}
-              className={`rounded-xl p-1 transition disabled:opacity-25 ${face === f ? "bg-[#ffd54a]/30 ring-2 ring-[#ffd54a]" : ""}`}
+              className={`rounded-xl p-0.5 transition disabled:opacity-25 min-[380px]:p-1 ${face === f ? "bg-[#ffd54a]/30 ring-2 ring-[#ffd54a]" : ""}`}
             >
               <Die face={f} size={38} />
             </button>
