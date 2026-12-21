@@ -23,6 +23,7 @@ import {
   turnSeconds,
 } from "@/pepebo/engine";
 import { pepebo } from "@/pepebo/def";
+import { Countdown, formatTurnTime, syncCountdown } from "@/pepebo/clock";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
@@ -125,26 +126,20 @@ const LobbyOptions = ({ c, v }: { c: Ctl; v: View }) => (
 const sameSource = (a: Source | null, b: Source) =>
   !!a && a.from === b.from && (a.from === "stock" || a.i === (b as { i: number }).i);
 
-const fmt = (s: number) => `0:${String(Math.max(0, Math.ceil(s))).padStart(2, "0")}`;
-
 // ------------------------------------------------------------------ turn clock
 
-/** Seconds left in the current turn, ticking. Works off the host's start stamp, guarded against clock skew. */
-function useTurnLeft(turnAt: number | null, key: string, total: number): number {
-  const seen = useRef({ key: "", at: 0, offset: 0 });
-  if (seen.current.key !== key) {
-    const now = Date.now();
-    const lag = turnAt ? now - turnAt : 0;
-    seen.current = { key, at: now, offset: lag >= 0 && lag < 2500 ? lag : 0 };
-  }
-  const [now, setNow] = useState(Date.now());
+function useTurnLeft(v: View): number {
+  const clock = useRef<Countdown | null>(null);
+  const [, tick] = useState(0);
+  const now = Date.now();
+  clock.current = syncCountdown(v, clock.current, now);
+  const ticking = clock.current !== null;
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 250);
+    if (!ticking) return;
+    const t = setInterval(() => tick((n) => n + 1), 250);
     return () => clearInterval(t);
-  }, []);
-  if (!turnAt || !total) return total;
-  const elapsed = (now - seen.current.at + seen.current.offset) / 1000;
-  return Math.max(0, total - elapsed);
+  }, [ticking]);
+  return clock.current ? Math.max(0, clock.current.deadline - now) / 1000 : 0;
 }
 
 const TurnClock = ({ v, me, left }: { v: View; me: string; left: number }) => {
@@ -164,7 +159,7 @@ const TurnClock = ({ v, me, left }: { v: View; me: string; left: number }) => {
           style={{ color, fontFamily: "var(--gx-font-mono)" }}
           aria-label={`${Math.ceil(left)} seconds left`}
         >
-          {fmt(left)}
+          {formatTurnTime(left)}
         </span>
       </div>
       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
@@ -263,7 +258,7 @@ const Opponent = ({
           <span className="truncate text-sm font-bold text-[#eef3e6]">{p.name}</span>
         </span>
         {turn ? (
-          <span className="shrink-0 font-mono text-xs font-bold text-[#f5d37a]">{turnSeconds(v) ? fmt(left) : "playing…"}</span>
+          <span className="shrink-0 font-mono text-xs font-bold text-[#f5d37a]">{turnSeconds(v) ? formatTurnTime(left) : "playing…"}</span>
         ) : (
           <HandBacks n={p.hand.length} />
         )}
@@ -295,7 +290,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const me = v.players.find((p) => p.id === c.me);
   const myTurn = v.phase === "playing" && v.turn === c.me;
   const [sel, setSel] = useState<Source | null>(null);
-  const left = useTurnLeft(v.turnAt, `${v.turn}|${v.turnAt}`, turnSeconds(v));
+  const left = useTurnLeft(v);
   const fresh = useFreshMark(v.mark);
   const cheers = useCheers(v.social);
 
