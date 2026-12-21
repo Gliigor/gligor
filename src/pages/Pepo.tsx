@@ -7,11 +7,12 @@ import { ArrowLeftRight, Check, Megaphone } from "lucide-react";
 import { PepoBack, PepoCard, TONE } from "@/pepo/Card";
 import { Roulette } from "@/pepo/Roulette";
 import { COLORS, COLOR_NAME, Color, GOALS, Action, MERCY, Mode, active, canPlay, cardName, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
-import { CATCH_PAUSE_MS, pepo, type TableState } from "@/pepo/def";
+import { pepo, type TableState } from "@/pepo/def";
+import { PepoGuide } from "@/pepo/PepoGuide";
 import { MatchAwards, MatchWinner } from "@/pepo/MatchAwards";
 import { Controller } from "@/games/net";
 import { StackBurst, StackWarning } from "@/pepo/Stack";
-import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
+import { GameMeta, GamePage, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
 import { HandTransfers } from "@/pepo/HandTransfers";
 import { ChatPanel, CheerRain, Confetti, SoundControl, useCheers } from "@/games/TableTalk";
@@ -24,51 +25,6 @@ import { useIsMobile } from "@/hooks/use-mobile";
 type View = WithSocial<TableState>;
 type Ctl = Controller<View, Action | SocialAction>;
 
-const rules = (
-  <Rules>
-    <li>Everyone starts with 7 cards. Be the first to play all of yours.</li>
-    <li>
-      Play a card that matches the <b>colour</b> (Lily, Lotus, Sun or Dusk) or the <b>number or symbol</b> of the top card.
-    </li>
-    <li>
-      <b>Hop ⇥</b> skips the next player. <b>Swirl ⇄</b> turns the direction around. In Classic, <b>+2</b> makes the next
-      player draw 2 and miss a turn.
-    </li>
-    <li>
-      The <b>Pepe ★</b> goes on anything and you pick the colour. In Classic, <b>Pepe +4</b> also makes the next player
-      draw 4 and miss a turn.
-    </li>
-    <li>Can't (or don't want to) play? Draw a card. If it fits you may play it, otherwise your turn ends.</li>
-    <li>
-      Down to two cards? Tap <b>PEPO!</b> before playing your second-last card. If you forget, play pauses for
-      {" "}{CATCH_PAUSE_MS / 1000} seconds. Call it before someone catches you or draw two. You can still be caught until the next move.
-    </li>
-    <li>
-      In <b>Extreme</b>, fire the <b>Lily Cannon</b> to draw. Each shot deals 0–6 cards at random.
-      A coloured <b>+? ×1</b> fires once at the next player. A wild <b>Pepe +? ×2</b> lets you pick the colour and fires
-      twice, rolling each shot separately. Both skip the next player, even on a miss. <b>Splash ≈</b> fires once at everyone else.
-    </li>
-    <li>
-      <b>No Mercy mode:</b> a 168-card deck, and no passing — can't play? Tap the pile to draw <b>one card at a time</b> until
-      one fits, then play it.
-    </li>
-    <li>
-      No Mercy draw cards (<b>+2, +4, Pepe Swirl +4, Pepe +6, Pepe +10</b>) <b>stack</b>: answer with a draw card of the same
-      size or bigger and the next player gets the lot. Can't? Take them all and your turn is over.
-    </li>
-    <li>
-      No Mercy specials: <b>Hop All</b> skips everyone so you go again. <b>Dump All</b> throws away every card of its colour
-      from your hand. <b>Pepe Roulette</b>: the next player picks a colour and spins once per card until it shows,
-      keeping them all. <b>0</b> passes every hand on to the next player, <b>7</b> swaps your hand with someone you pick.
-    </li>
-    <li>
-      No Mercy <b>Mercy rule</b>: hold <b>{MERCY}</b> cards or more and you're knocked out. Last frog standing (or first to
-      empty their hand) wins the round.
-    </li>
-    <li>The winner of a round scores the cards left in everyone's hands: numbers at face value, actions 20, Pepes 50.</li>
-  </Rules>
-);
-
 const logo = <img src={LOGO_FACE} alt="" aria-hidden width={36} height={36} className="h-9 w-9 object-contain" />;
 
 const meta: GameMeta = {
@@ -76,7 +32,7 @@ const meta: GameMeta = {
   path: "/pepo",
   tagline: "Match the colour or the number, shout Pepo, fire the Lily Cannon.",
   background: "#061210",
-  rules,
+  rules: <PepoGuide />,
   forest: true,
   wide: true,
   logo,
@@ -567,7 +523,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             </p>
           ))}
       </div>
-      {rules}
+      <PepoGuide initialMode={v.mode} />
 
       {swap !== null && (
         <SwapPicker
