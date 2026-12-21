@@ -61,6 +61,25 @@ describe("a game", () => {
     expect(s.rolls).toBe(0);
   });
 
+  it("gives rematch scores and rolls fresh IDs even if the reset snapshot is missed", () => {
+    let s = table(2);
+    for (const cat of CATS) {
+      for (let i = 0; i < 2; i++) {
+        s = apply(s, s.turn!, { type: "roll" });
+        s = apply({ ...s, dice: [1, 2, 3, 4, 5] }, s.turn!, { type: "score", cat });
+      }
+    }
+    expect(s.phase).toBe("over");
+    const last = s.scored!.seq;
+    const roll = s.roll.seq;
+    s = apply(s, "p0", { type: "rematch" });
+    expect(s.scored).toBeNull();
+    s = apply(s, s.turn!, { type: "roll" });
+    expect(s.roll.seq).toBeGreaterThan(roll);
+    s = apply(s, s.turn!, { type: "score", cat: "chance" });
+    expect(s.scored!.seq).toBeGreaterThan(last);
+  });
+
   it("bots finish whole games with full scorecards", () => {
     for (let g = 0; g < 15; g++) {
       let s = table(2 + (g % 5));
