@@ -13,7 +13,9 @@ export function wheelFor(game: GameState, me: string) {
   const target = roulette?.color ?? spin?.target;
   const player = game.players.find((p) => p.id === me);
   const own = victim === me && player && !player.out;
-  const slices: Sector[] = sectors.map((s) => (target && !own && s !== target ? "miss" : s));
+  // Everyone sees all four colours. Public misses land on a neutral wedge
+  // instead of revealing the colour (or wild) of a private card.
+  const slices: Sector[] = sectors.map((s) => (!own && s === "wild" ? "miss" : s));
   const flipped = spin?.flipped ?? roulette?.flipped ?? 0;
   let result: Sector | undefined;
   if (spin?.hit) result = spin.target;
