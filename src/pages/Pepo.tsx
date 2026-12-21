@@ -6,8 +6,8 @@ import { toast } from "sonner";
 import { ArrowLeftRight } from "lucide-react";
 import { PepoBack, PepoCard, TONE } from "@/pepo/Card";
 import { Roulette } from "@/pepo/Roulette";
-import { COLORS, COLOR_NAME, Color, GOALS, GameState, Action, MERCY, Mode, active, canPlay, cardName, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
-import { pepo } from "@/pepo/def";
+import { COLORS, COLOR_NAME, Color, GOALS, Action, MERCY, Mode, active, canPlay, cardName, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
+import { CATCH_PAUSE_MS, pepo, type TableState } from "@/pepo/def";
 import { MatchAwards, MatchWinner } from "@/pepo/MatchAwards";
 import { Controller } from "@/games/net";
 import { StackBurst, StackWarning } from "@/pepo/Stack";
@@ -21,7 +21,7 @@ import { LOGO_FACE } from "@/games/faces";
 import { Frog } from "@/pepo/Frog";
 import { useIsMobile } from "@/hooks/use-mobile";
 
-type View = WithSocial<GameState>;
+type View = WithSocial<TableState>;
 type Ctl = Controller<View, Action | SocialAction>;
 
 const rules = (
@@ -40,8 +40,8 @@ const rules = (
     </li>
     <li>Can't (or don't want to) play? Draw a card. If it fits you may play it, otherwise your turn ends.</li>
     <li>
-      Down to two cards? Tap <b>PEPO!</b> before you play the second-last one. Forget, and anyone can catch you before the
-      next move: you take 2.
+      Down to two cards? Tap <b>PEPO!</b> before playing your second-last card. If you forget, play pauses for
+      {" "}{CATCH_PAUSE_MS / 1000} seconds. Call it before someone catches you or draw two. You can still be caught until the next move.
     </li>
     <li>
       In <b>Extreme</b>, fire the <b>Lily Cannon</b> to draw. Each shot deals 0–6 cards at random.
@@ -203,6 +203,43 @@ const CardCount = ({ n, mercy, out, big }: { n: number; mercy: boolean; out?: bo
   );
 };
 
+/** The host unlocks play. This local countdown is just a cue. */
+const CatchPrompt = ({ remaining, name, mine, respond }: {
+  remaining: number;
+  name: string;
+  mine: boolean;
+  respond: () => void;
+}) => {
+  const [seconds, setSeconds] = useState(Math.ceil(remaining / 1000));
+  useEffect(() => {
+    const end = performance.now() + remaining;
+    const tick = () => setSeconds(Math.max(0, Math.ceil((end - performance.now()) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 100);
+    return () => clearInterval(timer);
+  }, [remaining]);
+
+  return (
+    <div className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-40 mx-auto max-w-sm" role="alert">
+      <button
+        type="button"
+        onClick={respond}
+        className={`${btn} flex w-full items-center justify-between gap-3 border-2 text-left shadow-xl ${
+          mine ? "border-[#fff1c4] bg-[#f5d37a] text-[#231d0c]" : "border-red-300 bg-red-700 text-white"
+        }`}
+      >
+        <span className="min-w-0">
+          <span className="block truncate text-lg font-black">{mine ? "Call PEPO now!" : `Catch ${name}!`}</span>
+          <span className="block text-xs">{mine ? "One card left. Beat the catch!" : "Missed PEPO · They draw two"}</span>
+        </span>
+        <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-black/20 text-lg tabular-nums">
+          {seconds}s
+        </span>
+      </button>
+    </div>
+  );
+};
+
 const Game = ({ c, v }: { c: Ctl; v: View }) => {
   useMusic();
   const visible = useStageVisible();
@@ -221,7 +258,8 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const cheers = useCheers(v.social);
   const took = useTook(v);
   const me = v.players.find((p) => p.id === c.me);
-  const myTurn = v.phase === "playing" && v.turn === c.me;
+  const paused = v.catchRemainingMs != null;
+  const myTurn = !paused && v.phase === "playing" && v.turn === c.me;
   const [wild, setWild] = useState<number | null>(null);
   const [swap, setSwap] = useState<number | null>(null);
   const noMercy = v.mode === "nomercy";
@@ -248,6 +286,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
 
   const playCard = (id: number) => {
     if (!me) return;
+    if (paused) return;
     if (!myTurn) return toast("Not your turn yet", { id: "pepo-hint" });
     const card = me.hand.find((x) => x.id === id)!;
     if (!canPlay(v, card)) {
@@ -283,6 +322,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
     if (!me) return "";
     if (v.phase !== "playing") return `You: ${me.score} pts`;
     if (me.out) return "💀 Knocked out by the Mercy rule — back next round";
+    if (paused) return v.exposed === c.me ? "Call PEPO before you're caught!" : "Play paused for PEPO";
     if (!myTurn) return `${playerName(v, v.turn)} is playing…`;
     if (noMercy) {
       if (victim) return v.roulette!.color ? `Spin until you draw ${COLOR_NAME[v.roulette!.color]}` : "Pick a colour for the roulette";
@@ -339,7 +379,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
               {p.count === 1 && p.called && <span className="mt-1 inline-block rounded bg-[#f5d37a] px-1 text-[10px] font-black text-[#1b1604]">PEPO!</span>}
               {v.exposed === p.id && (
                 <button
-                  className={`${btn} frog-urgent mt-1.5 w-full bg-red-500 py-1 text-xs text-white`}
+                  className={`${btn} mt-1.5 min-h-11 w-full bg-red-700 px-1 py-1 text-xs text-white`}
                   onClick={() => c.act({ type: "catch", who: p.id })}
                 >
                   🚨 Catch! No Pepo
@@ -390,7 +430,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         {v.stack && v.phase === "playing" && (
           <StackWarning key={v.stack.total} v={v} me={c.me} />
         )}
-        <Roulette key={v.round} game={v} me={c.me} act={c.act} />
+        <Roulette key={v.round} game={v} me={c.me} act={c.act} paused={paused} />
         {took && (
           <StackBurst
             key={took.seq}
@@ -516,6 +556,14 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         />
       )}
       <ChatPanel social={v.social} me={c.me} send={(text) => c.act({ type: "chat", text })} />
+      {v.exposed && v.catchRemainingMs != null && (
+        <CatchPrompt
+          remaining={v.catchRemainingMs}
+          name={playerName(v, v.exposed)}
+          mine={v.exposed === c.me}
+          respond={() => c.act(v.exposed === c.me ? { type: "pepo" } : { type: "catch", who: v.exposed! })}
+        />
+      )}
       <CheerRain cheers={cheers} />
       <Confetti shot={over && v.winner ? `${v.winner}|${v.round}` : null} />
     </div>
