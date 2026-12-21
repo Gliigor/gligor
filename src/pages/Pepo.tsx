@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight } from "lucide-react";
 import { PepoBack, PepoCard, TONE } from "@/pepo/Card";
+import { Roulette } from "@/pepo/Roulette";
 import { COLORS, COLOR_NAME, Color, GOALS, GameState, Action, MERCY, Mode, active, canPlay, cardName, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
 import { pepo } from "@/pepo/def";
 import { Controller } from "@/games/net";
@@ -49,7 +50,7 @@ const rules = (
     </li>
     <li>
       No Mercy specials: <b>Hop All</b> skips everyone so you go again. <b>Dump All</b> throws away every card of its colour
-      from your hand. <b>Pepe Roulette</b>: the next player picks a colour and turns cards over one by one until it shows,
+      from your hand. <b>Pepe Roulette</b>: the next player picks a colour and spins once per card until it shows,
       keeping them all. <b>0</b> passes every hand on to the next player, <b>7</b> swaps your hand with someone you pick.
     </li>
     <li>
@@ -237,7 +238,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
     const card = me.hand.find((x) => x.id === id)!;
     if (!canPlay(v, card)) {
       playSfx("error");
-      if (v.roulette) return toast.error("Turn cards over until the colour shows", { id: "pepo-hint" });
+      if (v.roulette) return toast.error("Spin until the colour shows", { id: "pepo-hint" });
       if (v.stack) return toast.error(`Only a draw card of +${v.stack.min} or more can go on the stack`, { id: "pepo-hint" });
       return toast.error(`Needs ${COLOR_NAME[v.color]} or a ${t ? cardName(t).replace(/^\w+ /, "") : "match"}`, { id: "pepo-hint" });
     }
@@ -255,22 +256,22 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const canPepo = !!me && v.phase === "playing" && me.hand.length <= 2 && me.hand.length > 0 && !me.called;
   const playable = me && myTurn ? me.hand.filter((x) => canPlay(v, x)).length : 0;
   const victim = v.roulette?.victim === c.me;
-  const canDraw = myTurn && !v.drew && !(v.roulette && !v.roulette.color);
+  const canDraw = myTurn && !v.drew && !v.roulette;
   const drawLabel = cannon
     ? "Fire the Lily Cannon"
     : noMercy && v.stack
       ? `Take ${v.stack.total} cards`
       : v.roulette
-        ? "Turn over a card"
+        ? "Use the roulette wheel below"
         : "Draw a card";
-  const drawNote = cannon ? "fire it" : noMercy && v.stack && myTurn ? `take ${v.stack.total}` : victim ? "turn over" : "draw";
+  const drawNote = cannon ? "fire it" : noMercy && v.stack && myTurn ? `take ${v.stack.total}` : victim ? "use wheel" : "draw";
   const handHint = (() => {
     if (!me) return "";
     if (v.phase !== "playing") return `You: ${me.score} pts`;
     if (me.out) return "💀 Knocked out by the Mercy rule — back next round";
     if (!myTurn) return `${playerName(v, v.turn)} is playing…`;
     if (noMercy) {
-      if (victim) return v.roulette!.color ? `Tap the pile until a ${COLOR_NAME[v.roulette!.color]} card shows` : "Pick a colour for the roulette";
+      if (victim) return v.roulette!.color ? `Spin until you draw ${COLOR_NAME[v.roulette!.color]}` : "Pick a colour for the roulette";
       if (v.stack) return playable ? `Stack a +${v.stack.min} or bigger — or take ${v.stack.total}` : `Nothing to stack — take ${v.stack.total}`;
       if (v.drew) return "It fits! Play the card you found";
       return playable ? "YOUR TURN — tap a glowing card" : "Nothing fits — tap the pile, one card at a time";
@@ -382,36 +383,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             <span className="block text-xs text-[#f3d1c8]">Stack a +{v.stack.min} or bigger to pass them on — or take them all.</span>
           </div>
         )}
-        {v.roulette && v.phase === "playing" && (
-          <div className="mt-3 rounded-2xl border border-[#f5d37a]/50 bg-black/40 px-3 py-2 text-center text-sm">
-            {v.roulette.victim === c.me && !v.roulette.color ? (
-              <>
-                <p className="font-bold text-[#fff1c4]">🎰 Pepe Roulette! Pick a colour — then turn cards over until it shows.</p>
-                <div className="mt-2 grid grid-cols-4 gap-1.5">
-                  {COLORS.map((col) => (
-                    <button
-                      key={col}
-                      className={`${btn} border-2 px-1 py-2 text-xs text-white`}
-                      style={{ background: TONE[col].bg, borderColor: TONE[col].edge }}
-                      onClick={() => c.act({ type: "roulette", color: col })}
-                    >
-                      {COLOR_NAME[col]}
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : v.roulette.color ? (
-              <p>
-                🎰 {v.roulette.victim === c.me ? "You are" : `${playerName(v, v.roulette.victim)} is`} turning cards over until a{" "}
-                <span className="inline-block h-3 w-3 rounded-full border border-white/40 align-middle" style={{ background: TONE[v.roulette.color].bg }} />{" "}
-                <b>{COLOR_NAME[v.roulette.color]}</b> card shows · <b>{v.roulette.flipped}</b> so far
-                {v.roulette.victim === c.me && <span className="block text-xs text-[#f5d37a]">Tap the pile — one card per tap.</span>}
-              </p>
-            ) : (
-              <p>🎰 {playerName(v, v.roulette.victim)} is picking a colour for the Pepe Roulette…</p>
-            )}
-          </div>
-        )}
+        <Roulette key={v.round} game={v} me={c.me} act={c.act} />
         {took && (
           <div className="frog-pop pointer-events-none absolute inset-x-0 top-2 z-20 mx-auto w-fit rounded-full bg-black/80 px-4 py-1.5 text-center text-lg font-black text-red-200 shadow-xl">
             😵 {took.by === c.me ? "You take" : `${playerName(v, took.by)} takes`} {took.n}!
