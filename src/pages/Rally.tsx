@@ -48,6 +48,7 @@ import {
   verifyCode,
   verifyLogin,
 } from "@/rally/api";
+import { crossingTimes, recordedTimes, sectors, type Sector } from "@/rally/timing";
 import { themeFor } from "@/rally/themes";
 import { loadName, saveName } from "@/games/shell";
 
@@ -125,28 +126,39 @@ const Swatches = ({ value, onPick }: { value: string; onPick: (c: string) => voi
   </div>
 );
 
-/** A saved run being watched back. */
-interface Watch {
-  player: string;
-  rank: number;
+type RunMode = "watch" | "race";
+type WhoRef = { player: string; rank: number };
+type OnRun = (who: WhoRef, mode: RunMode) => void;
+type SavedRun = WhoRef & {
   name: string;
   color: string;
   ticks: number;
   inputs: Uint8Array;
-}
+  splits: number[];
+  speeds: number[];
+  mode: RunMode;
+};
 
-type WhoRef = { player: string; rank: number };
-
-const WatchBtn = ({ who, onWatch }: { who: WhoRef; onWatch?: (w: WhoRef) => void }) =>
-  onWatch ? (
+const RunActions = ({ who, own, onRun }: { who: WhoRef; own: boolean; onRun: OnRun }) => (
+  <div className="flex shrink-0 gap-1">
     <button
-      className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] font-bold text-[#cfe0f4] hover:bg-white/25"
+      className="rounded-lg bg-white/10 px-2 py-2 text-xs font-bold text-[#cfe0f4] hover:bg-white/25"
       title="Watch this run"
-      onClick={() => onWatch(who)}
+      onClick={() => onRun(who, "watch")}
     >
-      <Play size={11} className="inline" /> Watch
+      <Play size={12} className="inline" /> Watch
     </button>
-  ) : null;
+    {!own && (
+      <button
+        className="rounded-lg bg-[#f5d37a]/15 px-2 py-2 text-xs font-bold text-[#f5d37a] hover:bg-[#f5d37a]/30"
+        title="Race this ghost alongside your best"
+        onClick={() => onRun(who, "race")}
+      >
+        <Ghost size={13} className="inline" /> Race
+      </button>
+    )}
+  </div>
+);
 
 const MedalIcon = ({ medal, size = "text-base" }: { medal: Medal | null; size?: string }) =>
   medal ? (
@@ -198,7 +210,7 @@ const Leaderboard = ({
   error,
   compact = false,
   par,
-  onWatch,
+  onRun,
   onProfile,
 }: {
   board: Board | null;
@@ -206,7 +218,7 @@ const Leaderboard = ({
   error: string | null;
   compact?: boolean;
   par: number;
-  onWatch?: (w: WhoRef) => void;
+  onRun: OnRun;
   onProfile?: (player: string) => void;
 }) => {
   if (error) return <p className="text-sm text-[#ffb4a8]">{error}</p>;
@@ -215,11 +227,11 @@ const Leaderboard = ({
   const rows = board.entries.slice(0, compact ? 8 : 50);
   const mine = board.me && !rows.some((r) => r.player === me) ? board.me : null;
   const row = (e: BoardEntry) => (
-    <li key={e.player} className={`flex items-center gap-2 rounded-lg px-2 py-1 text-sm ${e.player === me ? "bg-[#f5d37a]/20 text-[#fff1c4]" : "bg-white/5"}`}>
+    <li key={e.player} className={`flex flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-lg px-2 py-1.5 text-sm ${e.player === me ? "bg-[#f5d37a]/20 text-[#fff1c4]" : "bg-white/5"}`}>
       <RankBadge rank={e.rank} />
       <span className="h-3 w-3 shrink-0 rounded-full border border-white/30" style={{ background: e.color }} />
       <button
-        className="min-w-0 flex-1 truncate text-left hover:underline disabled:no-underline"
+        className="min-w-[5rem] flex-1 truncate text-left hover:underline disabled:no-underline"
         title="See this driver's profile"
         disabled={!onProfile}
         onClick={() => onProfile?.(e.player)}
@@ -228,7 +240,7 @@ const Leaderboard = ({
       </button>
       <MedalIcon medal={medalFor(e.ticks, par)} />
       <span className="font-mono tabular-nums">{formatTime(e.ticks)}</span>
-      <WatchBtn who={e} onWatch={onWatch} />
+      <RunActions who={e} own={e.player === me} onRun={onRun} />
     </li>
   );
   return (
@@ -383,13 +395,13 @@ const ProfilePanel = ({
   track,
   par,
   onClose,
-  onWatch,
+  onRun,
 }: {
   player: string;
   track: Track;
   par: number;
   onClose: () => void;
-  onWatch: (w: WhoRef) => void;
+  onRun: OnRun;
 }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [splits, setSplits] = useState<number[] | null>(null);
@@ -488,7 +500,7 @@ const ProfilePanel = ({
             <div className="mt-4 rounded-xl bg-black/25 p-3">
               <div className="flex items-center gap-2">
                 <p className="flex-1 text-xs font-bold uppercase tracking-widest text-[#a9c4e0]">Today's run</p>
-                {today && <WatchBtn who={{ player, rank: today.rank }} onWatch={onWatch} />}
+                {today && <RunActions who={{ player, rank: today.rank }} own={isMe} onRun={onRun} />}
               </div>
               {today ? (
                 <>
@@ -1057,14 +1069,14 @@ const BoardsModal = ({
   board,
   boardError,
   par,
-  onWatch,
+  onRun,
   onProfile,
   onClose,
 }: {
   board: Board | null;
   boardError: string | null;
   par: number;
-  onWatch: (w: WhoRef) => void;
+  onRun: OnRun;
   onProfile: (player: string) => void;
   onClose: () => void;
 }) => {
@@ -1095,7 +1107,7 @@ const BoardsModal = ({
         </div>
         <div className="min-h-0 overflow-y-auto">
           {tab === "today" ? (
-            <Leaderboard board={board} me={playerId()} error={boardError} par={par} onWatch={onWatch} onProfile={onProfile} />
+            <Leaderboard board={board} me={playerId()} error={boardError} par={par} onRun={onRun} onProfile={onProfile} />
           ) : (
             <HallBoard me={playerId()} onProfile={onProfile} />
           )}
@@ -1119,7 +1131,7 @@ const HomeScreen = ({
   onGuest,
   onPlay,
   onGarage,
-  onWatch,
+  onRun,
   onProfile,
   onRename,
   onLogout,
@@ -1136,7 +1148,7 @@ const HomeScreen = ({
   onGuest: (name: string) => void;
   onPlay: () => void;
   onGarage: () => void;
-  onWatch: (w: WhoRef) => void;
+  onRun: OnRun;
   onProfile: (player: string) => void;
   onRename: (n: string) => Promise<string | null>;
   onLogout: () => void;
@@ -1200,7 +1212,7 @@ const HomeScreen = ({
           board={board}
           boardError={boardError}
           par={par}
-          onWatch={onWatch}
+          onRun={onRun}
           onProfile={(p) => {
             setBoards(false);
             onProfile(p);
@@ -1484,10 +1496,10 @@ const SplitTable = ({
   const good = "text-[#7dff9a]";
   const bad = "text-[#ffb4a8]";
   return (
-    <table className="mt-3 w-full text-sm tabular-nums">
+    <table className="mt-3 w-full text-[11px] tabular-nums sm:text-sm">
       <thead>
         <tr className="text-left text-[11px] uppercase tracking-wider text-[#a9c4e0]">
-          <th className="font-semibold">Checkpoint</th>
+          <th className="font-semibold"><span className="sm:hidden">CP</span><span className="hidden sm:inline">Checkpoint</span></th>
           <th className="text-right font-semibold">Time</th>
           {cmpSplits && <th className="text-right font-semibold">{cmpLabel}</th>}
           {speeds && <th className="text-right font-semibold">km/h</th>}
@@ -1520,8 +1532,39 @@ const SplitTable = ({
   );
 };
 
+const sectorGap = (d: number) => (
+  <span className={d > 0 ? "text-[#ffb4a8]" : d < 0 ? "text-[#7dff9a]" : "text-[#a9c4e0]"}>
+    {d === 0 ? "Even" : `${d < 0 ? "−" : "+"}${formatGap(d)}s`}
+  </span>
+);
+
+const PracticeMenu = ({ rows, onPick }: { rows: Sector[]; onPick: (sector: Sector) => void }) => {
+  const worst = rows.reduce((loss, row) => Math.max(loss, row.duration - row.best), 0);
+  return (
+    <section className="mt-4 rounded-xl border border-white/10 bg-black/20 p-2">
+      <h3 className="text-sm font-bold text-[#fff1c4]">Practise a sector</h3>
+      <p className="mb-2 text-xs text-[#a9c4e0]">Time vs your best run. Take over at the first gate. Practice stays off the board.</p>
+      {rows.map((row) => {
+        const gap = row.duration - row.best;
+        return (
+          <button
+            key={row.index}
+            className={`mt-1 grid w-full grid-cols-[1fr_auto_auto] items-center gap-2 rounded-lg p-2 text-left text-xs font-bold tabular-nums hover:bg-white/15 ${gap > 0 && gap === worst ? "bg-[#f5d37a]/15" : "bg-white/5"}`}
+            onClick={() => onPick(row)}
+          >
+            <span>{row.label}<span className="ml-1 font-normal text-[#cfe0f4]">{formatGap(row.duration)}s</span></span>
+            {sectorGap(gap)}
+            <span className="text-[#f5d37a]">Try ›</span>
+          </button>
+        );
+      })}
+    </section>
+  );
+};
+
 type Result = {
   ticks: number;
+  inputs: Uint8Array;
   newPb: boolean;
   prevPb: number | null;
   status: "sending" | "sent" | "failed";
@@ -1543,8 +1586,9 @@ const RaceScreen = ({
   reloadBoard,
   onGarage,
   watch,
+  rival,
   par,
-  onWatch,
+  onRun,
   onProfile,
   onRaceSelf,
 }: {
@@ -1556,9 +1600,10 @@ const RaceScreen = ({
   reloadBoard: () => void;
   onGarage: () => void;
   /** Set when watching someone's saved run instead of racing. */
-  watch: Watch | null;
+  watch: SavedRun | null;
+  rival: SavedRun | null;
   par: number;
-  onWatch: (w: WhoRef) => void;
+  onRun: OnRun;
   onProfile: (player: string) => void;
   onRaceSelf: () => void;
 }) => {
@@ -1573,6 +1618,8 @@ const RaceScreen = ({
     at: number;
   } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const [practice, setPractice] = useState<Sector | null>(null);
+  const [sectorTime, setSectorTime] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
   const [musicOff, setMusicOff] = useState(false);
   const [musicVol, setMusicVol] = useState(0.5);
@@ -1582,8 +1629,7 @@ const RaceScreen = ({
   const [ghostsOn, setGhostsOn] = useState(true);
   const ghostsOnRef = useRef(true);
   const leader = useRef<GhostRun | null>(null);
-  const watchRef = useRef(watch);
-  watchRef.current = watch;
+
   const raceRef = useRef<RallyRace | null>(null);
   const opts = useRef({ ghostPb, ghostTop });
   opts.current = { ghostPb, ghostTop };
@@ -1597,9 +1643,11 @@ const RaceScreen = ({
     try {
       const g = JSON.parse(localStorage.getItem(LS_GHOSTS) || "null");
       if (g) {
-        setGhostPb(!!g.pb);
-        setGhostTop(!!g.top);
-        if (g.on === false) {
+        // A deliberate challenge shows the chosen car even if ghosts were hidden.
+        opts.current = { ghostPb: !!g.pb, ghostTop: !!rival || !!g.top };
+        setGhostPb(opts.current.ghostPb);
+        setGhostTop(opts.current.ghostTop);
+        if (!rival && g.on === false) {
           setGhostsOn(false);
           ghostsOnRef.current = false;
           if (raceRef.current) raceRef.current.ghostsOn = false;
@@ -1608,7 +1656,7 @@ const RaceScreen = ({
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [rival]);
 
   const ghosts = useCallback((): GhostRun[] => {
     const out: GhostRun[] = [];
@@ -1623,16 +1671,20 @@ const RaceScreen = ({
           inputs,
         });
     }
-    const lead = leader.current;
-    const mine = lead && pb && lead.inputs.length === decodeInputs(pb.inputs)?.length && encodeInputs(lead.inputs) === pb.inputs;
-    if (opts.current.ghostTop && lead && !mine && !watchRef.current) out.push(lead);
+    if (opts.current.ghostTop && !watch) {
+      if (rival) {
+        out.push({ id: rival.player, label: rival.name, color: rival.color, inputs: rival.inputs });
+      } else if (leader.current && encodeInputs(leader.current.inputs) !== pb?.inputs) {
+        out.push(leader.current);
+      }
+    }
     return out;
-  }, []);
+  }, [watch, rival]);
 
   // Keep the #1 ghost up to date: load it now, and again whenever the top time changes.
   const topTicks = board?.entries[0]?.ticks ?? null;
   useEffect(() => {
-    if (topTicks === null) return;
+    if (topTicks === null || rival || watch) return;
     let live = true;
     fetchGhost(track.day, 1)
       .then((g) => {
@@ -1649,7 +1701,7 @@ const RaceScreen = ({
     return () => {
       live = false;
     };
-  }, [topTicks, track.day]);
+  }, [topTicks, track.day, rival, watch]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -1672,16 +1724,20 @@ const RaceScreen = ({
       {
         hud: setHud,
         split: (k, ticks, speed) => {
-          const pb = pbRef.current;
-          const delta = pb && pb.splits[k] !== undefined ? ticks - pb.splits[k] : null;
-          const pbSpeed = pbSpeedsRef.current?.[k];
-          setSplit({ k, delta, speed, speedDelta: pbSpeed === undefined ? null : kmh(speed) - kmh(pbSpeed), at: Date.now() });
+          const other = rival ?? pbRef.current;
+          const delta = other?.splits[k] === undefined ? null : ticks - other.splits[k];
+          const otherSpeed = (rival?.speeds ?? pbSpeedsRef.current)?.[k];
+          setSplit({ k, delta, speed, speedDelta: otherSpeed === undefined ? null : kmh(speed) - kmh(otherSpeed), at: Date.now() });
           r.audio.checkpoint(delta === null ? null : delta <= 0);
+        },
+        practiceFinish: (elapsed) => {
+          setSectorTime(elapsed);
+          r.audio.checkpoint(null);
         },
         finish: (ticks, inputs, splits, speeds) => {
           const prev = pbRef.current;
           const prevSpeeds = pbSpeedsRef.current;
-          const cmp = { splits, speeds, cmpSplits: prev?.splits ?? null, cmpSpeeds: prevSpeeds };
+          const cmp = { inputs, splits, speeds, cmpSplits: prev?.splits ?? null, cmpSpeeds: prevSpeeds };
           if (watch) {
             r.audio.finish(false);
             setResult({
@@ -1747,7 +1803,7 @@ const RaceScreen = ({
       r.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [track, paint, watch]);
+  }, [track, paint, watch, rival]);
 
   // N skips to the next music track.
   const skipSong = useCallback(() => {
@@ -1765,10 +1821,23 @@ const RaceScreen = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [skipSong]);
 
-  // Clear the result panel when a new run starts.
+  // Keep the original inputs available across sector retries.
   useEffect(() => {
-    if (hud?.phase === "countdown" && result) setResult(null);
-  }, [hud?.phase, result]);
+    if (hud?.phase !== "finished") {
+      if (!practice && hud?.phase === "countdown") setResult(null);
+      setSectorTime(null);
+      setSplit(null);
+    }
+  }, [hud?.phase, practice]);
+
+  const startSector = (sector: Sector | null) => {
+    if (!race || !result || watch) return;
+    setSectorTime(null);
+    setSplit(null);
+    setPractice(sector);
+    if (!sector) setResult(null);
+    race.practise(sector ? { sector, inputs: result.inputs } : null);
+  };
 
   const saveGhostPrefs = (v: { pb: boolean; top: boolean; on: boolean }) => {
     try {
@@ -1782,7 +1851,7 @@ const RaceScreen = ({
       pb: which === "pb" ? !ghostPb : ghostPb,
       top: which === "top" ? !ghostTop : ghostTop,
     };
-    if (which === "top" && next.top && !leader.current) {
+    if (which === "top" && next.top && !leader.current && !rival) {
       const g = await fetchGhost(track.day, 1).catch(() => null);
       if (g)
         leader.current = {
@@ -1817,17 +1886,21 @@ const RaceScreen = ({
   const showSplit = split && Date.now() - split.at < 2600;
   const pb = pbRef.current;
   const cpCount = track.checkpoints.length;
+  const practiceRows = useMemo(() => {
+    if (!result || !pb || watch || pb.splits.length !== result.splits.length) return [];
+    return sectors(crossingTimes(result.splits, result.ticks), crossingTimes(pb.splits, pb.ticks));
+  }, [result, pb, watch]);
 
   return (
     <div className="fixed inset-0 touch-manipulation select-none bg-black text-white [-webkit-touch-callout:none]">
       <div ref={host} className="absolute inset-0 touch-none" />
 
       {/* Top bar */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-        <div className="pointer-events-auto flex flex-col gap-2">
-          <div className="flex gap-2">
+      <div className="pointer-events-none absolute inset-x-0 top-0 grid grid-cols-[1fr_auto] items-start gap-1 p-2 sm:grid-cols-[1fr_auto_1fr] lg:p-3">
+        <div className="pointer-events-auto flex min-w-0 flex-col gap-1.5">
+          <div className="flex gap-1 max-lg:[&>button]:px-2">
             <button className={`${btn} bg-black/45 px-3 text-sm`} onClick={onGarage} title="Back to the start screen (Esc)">
-              <Home size={16} className="mr-1 inline" /> Home
+              <Home size={16} className="inline" /> <span className="max-lg:sr-only">Home</span>
             </button>
             <button className={`${btn} bg-black/45 px-3 text-sm`} onClick={() => race?.restart()} title="Restart (R)">
               <RotateCcw size={16} />
@@ -1853,7 +1926,7 @@ const RaceScreen = ({
               <Music size={16} className={musicOff ? "opacity-50" : ""} />
             </button>
             <label
-              className={`flex items-center gap-2 rounded-xl bg-black/45 px-3 text-xs ${musicOff ? "opacity-50" : ""}`}
+              className={`hidden items-center gap-2 rounded-xl bg-black/45 px-3 text-xs lg:flex ${musicOff ? "opacity-50" : ""}`}
               title={`Music volume ${Math.round(musicVol * 100)}%`}
             >
               <input
@@ -1891,10 +1964,10 @@ const RaceScreen = ({
               title="Next track (N)"
             >
               <SkipForward size={13} className="mr-1 inline" />
-              <span className="inline-block max-w-[9rem] truncate align-bottom">{song ?? "Next track"}</span> <span className="opacity-60">(N)</span>
+              <span className="inline-block max-w-[6rem] truncate align-bottom md:max-w-[9rem]">{song ?? "Next track"}</span> <span className="opacity-60">(N)</span>
             </button>
           </div>
-          <div className="flex flex-wrap gap-2 text-xs">
+          <div className="flex flex-wrap gap-1 text-xs">
             <button
               className={`rounded-lg px-2.5 py-1 font-bold ${ghostsOn ? "bg-[#7c3aed]/80 text-white" : "bg-black/45 text-white/70"}`}
               onClick={toggleAll}
@@ -1903,7 +1976,7 @@ const RaceScreen = ({
               <Ghost size={13} className="mr-1 inline" />
               Ghosts {ghostsOn ? "on" : "off"} <span className="opacity-60">(G)</span>
             </button>
-            {ghostsOn && (
+            {ghostsOn && !practice && (
               <>
                 <button className={`rounded-lg px-2 py-1 ${ghostPb ? "bg-white/25" : "bg-black/40 text-white/60"}`} onClick={() => toggleGhost("pb")}>
                   My best
@@ -1912,21 +1985,32 @@ const RaceScreen = ({
                   className={`rounded-lg px-2 py-1 ${ghostTop ? "bg-white/25" : "bg-black/40 text-white/60"} ${watch ? "hidden" : ""}`}
                   onClick={() => toggleGhost("top")}
                 >
-                  #1 today
+                  {rival ? "Rival" : "#1 today"}
                 </button>
               </>
             )}
           </div>
         </div>
 
-        <div className="text-center">
-          <div className="rounded-2xl bg-black/40 px-4 py-1.5 text-3xl font-black tabular-nums tracking-wider sm:text-4xl" style={DISPLAY}>
+        <div className="w-36 text-center sm:w-52 lg:w-64">
+          <div className="rounded-2xl bg-black/40 py-1.5 text-xl font-black tabular-nums sm:text-3xl lg:text-4xl" style={DISPLAY}>
             {formatTime(hud?.ticks ?? 0)}
           </div>
           <div className="mt-1 text-xs text-white/80">
-            Checkpoint {Math.min(hud?.cp ?? 0, cpCount - 1)}/{cpCount - 1}
-            {pb && <span className="ml-2">· best {formatTime(pb.ticks)}</span>}
+            {practice ? (
+              <span className="rounded-lg bg-black/60 px-1 py-1 font-bold text-[#f5d37a]">Practice · {practice.label}</span>
+            ) : (
+              <>
+                Checkpoint {Math.min(hud?.cp ?? 0, cpCount - 1)}/{cpCount - 1}
+                {pb && <span className="ml-2">· best {formatTime(pb.ticks)}</span>}
+              </>
+            )}
           </div>
+          {rival && !practice && (
+            <div className="mx-auto mt-1 flex max-w-full items-center justify-center gap-1 rounded-lg bg-[#492d83]/95 px-2 py-1 text-xs font-bold">
+              <Ghost size={13} className="shrink-0" /> <span className="truncate">{rival.name}</span> {formatTime(rival.ticks)}
+            </div>
+          )}
           {watch && (
             <div className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[#7c3aed]/80 px-3 py-1 text-sm font-bold">
               <Play size={13} /> Replay · #{watch.rank} {watch.name} · {formatTime(watch.ticks)}
@@ -1939,11 +2023,12 @@ const RaceScreen = ({
               }`}
               style={DISPLAY}
             >
-              {split.delta === null ? `CP ${split.k + 1}` : `${split.delta <= 0 ? "−" : "+"}${formatGap(split.delta)}`}
+              {rival && <span className="mr-1 text-xs">CP {split.k + 1}</span>}
+              {split.delta === null ? `CP ${split.k + 1}` : `${split.delta === 0 ? "±" : split.delta < 0 ? "−" : "+"}${formatGap(split.delta)}`}
             </div>
           )}
           {showSplit && split && (
-            <div className="mt-1 flex items-center justify-center gap-1.5 text-sm font-bold tabular-nums">
+            <div className="mt-1 flex items-center justify-center gap-1.5 text-xs font-bold tabular-nums sm:text-sm">
               <span className="rounded-md bg-black/45 px-2 py-0.5">{kmh(split.speed)} km/h</span>
               {split.speedDelta !== null && (
                 <span
@@ -1956,13 +2041,13 @@ const RaceScreen = ({
           )}
         </div>
 
-        <div className="pointer-events-none h-28 w-28 rounded-2xl bg-black/35 p-1.5 sm:h-40 sm:w-40">
+        <div className="pointer-events-none absolute right-2 top-48 h-24 w-24 justify-self-end rounded-2xl bg-black/35 p-1.5 max-sm:[@media(max-height:520px)]:hidden sm:static sm:h-28 sm:w-28 lg:h-40 lg:w-40">
           <Minimap track={track} hud={hud} />
         </div>
       </div>
 
       {/* Progress bar */}
-      <div className="pointer-events-none absolute inset-x-6 top-[7.2rem] sm:inset-x-[20%] sm:top-[6.8rem]">
+      <div className={`pointer-events-none absolute inset-x-6 top-[9.75rem] sm:inset-x-[20%] sm:top-[7.4rem] ${showSplit ? "hidden" : ""}`}>
         <div className="relative h-1.5 rounded-full bg-white/20">
           <div className="h-full rounded-full bg-[#f5d37a]" style={{ width: `${(hud?.progress ?? 0) * 100}%` }} />
           {track.checkpoints.map((s, k) => (
@@ -1984,7 +2069,14 @@ const RaceScreen = ({
           <p className="mt-3 rounded-xl bg-black/45 px-4 py-2 text-sm">W gas · S brake · A/D steer · R restart · G ghosts · N next song · Esc home</p>
         </div>
       )}
-      {hud?.phase === "racing" && hud.ticks < HZ * 0.8 && (
+      {practice && hud?.phase === "racing" && hud.approach > 0 && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <p className="rounded-xl bg-[#0d1b2c]/90 px-4 py-2 text-center font-bold text-[#fff1c4]">
+            Replay · Take over in {Math.ceil(hud.approach)}
+          </p>
+        </div>
+      )}
+      {hud?.phase === "racing" && hud.approach === 0 && hud.ticks < HZ * 0.8 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="text-8xl font-black text-[#7dff9a] drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]" style={DISPLAY}>
             GO!
@@ -2014,67 +2106,97 @@ const RaceScreen = ({
       {touch && !watch && hud?.phase !== "finished" && <TouchPad race={race} />}
 
       {/* Finish */}
-      {result && hud?.phase === "finished" && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/35 p-4">
-          <div className={`${panel} w-full max-w-md p-5`}>
-            <p className="text-center text-sm uppercase tracking-widest text-[#a9c4e0]">
-              {watch ? `#${watch.rank} ${watch.name}'s run` : result.newPb ? "New personal best!" : "Finished"}
-            </p>
-            <p className="text-center text-5xl font-black tabular-nums text-[#fff1c4]" style={DISPLAY}>
-              {formatTime(result.ticks)}
-            </p>
-            {(() => {
-              const m = medalFor(result.ticks, par);
-              const info = medalInfo(m);
-              const t = medalTimes(par);
-              const next = m === "bronze" ? ["silver", t.silver] : m === "silver" ? ["gold", t.gold] : m === "gold" ? ["elite", t.elite] : null;
-              return (
-                <div className="mt-1 text-center">
-                  <span
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-lg font-black"
-                    style={{ background: info.color + "33", color: info.color }}
-                  >
-                    {info.icon} {info.label}
-                  </span>
-                  {next && (
-                    <p className="mt-0.5 text-xs text-[#cfe0f4]">
-                      {formatGap(result.ticks - (next[1] as number) + 1)}s faster for {medalInfo(next[0] as Medal).icon} {medalInfo(next[0] as Medal).label}
-                    </p>
-                  )}
-                </div>
-              );
-            })()}
-            {result.prevPb !== null && (
-              <p className={`text-center text-sm font-bold ${result.ticks <= result.prevPb ? "text-[#7dff9a]" : "text-[#ffb4a8]"}`}>
-                {result.ticks <= result.prevPb ? "−" : "+"}
-                {formatGap(result.ticks - result.prevPb)} vs your best
-              </p>
-            )}
-            <p className={`mt-1 text-center text-sm text-[#cfe0f4] ${watch ? "hidden" : ""}`}>
-              {result.status === "sending"
-                ? "Checking your run…"
-                : result.status === "sent"
-                  ? `You're #${result.rank} today`
-                  : `Not on the leaderboard: ${result.error}`}
-            </p>
-            <SplitTable
-              splits={result.splits}
-              speeds={result.speeds}
-              cmpSplits={result.cmpSplits}
-              cmpSpeeds={result.cmpSpeeds}
-              cmpLabel={watch ? "vs you" : "vs best"}
-            />
-            <div className="mt-3 max-h-[30vh] overflow-y-auto">
-              <Leaderboard board={board} me={playerId()} error={boardError} par={par} onWatch={onWatch} onProfile={onProfile} />
+      {practice && sectorTime !== null && hud?.phase === "finished" && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/35 p-2">
+          <div className={`${panel} max-h-full w-full max-w-sm overflow-y-auto p-4 text-center`}>
+            <h2 className="text-sm font-bold text-[#a9c4e0]">Practice · {practice.label}</h2>
+            <p className="my-1 text-3xl font-black text-[#fff1c4]" style={DISPLAY}>{formatGap(sectorTime)}s</p>
+            <div className="mb-3 flex flex-wrap justify-center gap-3 text-sm font-bold tabular-nums">
+              <span>{sectorGap(sectorTime - practice.duration)} vs last run</span>
+              <span>{sectorGap(sectorTime - practice.best)} vs best</span>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-2">
+            <button className={`${btn} w-full bg-[#f5d37a] text-[#1b1604]`} onClick={() => startSector(practice)}>
+              <RotateCcw size={16} className="mr-1 inline" /> Try again (R)
+            </button>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
+              <button className={`${btn} bg-white/10`} onClick={() => startSector(null)}>Full race</button>
+              <button className={`${btn} bg-white/10`} onClick={onGarage}>Home</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {!practice && result && hud?.phase === "finished" && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/35 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <div className={`${panel} flex max-h-full w-full max-w-md flex-col overflow-hidden`}>
+            <div className="min-h-0 touch-pan-y overflow-y-auto overscroll-contain p-3 sm:p-5" tabIndex={0} role="region" aria-label="Race results">
+              <p className="text-center text-sm uppercase tracking-widest text-[#a9c4e0]">
+                {watch ? `#${watch.rank} ${watch.name}'s run` : result.newPb ? "New personal best!" : "Finished"}
+              </p>
+              <p className="text-center text-4xl sm:text-5xl font-black tabular-nums text-[#fff1c4]" style={DISPLAY}>
+                {formatTime(result.ticks)}
+              </p>
+              {(() => {
+                const m = medalFor(result.ticks, par);
+                const info = medalInfo(m);
+                const t = medalTimes(par);
+                const next = m === "bronze" ? ["silver", t.silver] : m === "silver" ? ["gold", t.gold] : m === "gold" ? ["elite", t.elite] : null;
+                return (
+                  <div className="mt-1 text-center">
+                    <span
+                      className="inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-lg font-black"
+                      style={{ background: info.color + "33", color: info.color }}
+                    >
+                      {info.icon} {info.label}
+                    </span>
+                    {next && (
+                      <p className="mt-0.5 text-xs text-[#cfe0f4]">
+                        {formatGap(result.ticks - (next[1] as number) + 1)}s faster for {medalInfo(next[0] as Medal).icon} {medalInfo(next[0] as Medal).label}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+              {rival && (
+                <div className="my-2 rounded-xl border border-[#b49af8]/40 bg-[#6b46be]/20 p-2 text-center text-sm">
+                  <span className="font-bold">{rival.name}</span> · {formatTime(rival.ticks)}
+                  <p className={`font-bold tabular-nums ${result.ticks <= rival.ticks ? "text-[#7dff9a]" : "text-[#ffb4a8]"}`}>
+                    {result.ticks === rival.ticks ? "Dead heat" : `${formatGap(result.ticks - rival.ticks)}s ${result.ticks < rival.ticks ? "ahead" : "behind"}`}
+                  </p>
+                </div>
+              )}
+              {result.prevPb !== null && (
+                <p className={`text-center text-sm font-bold ${result.ticks <= result.prevPb ? "text-[#7dff9a]" : "text-[#ffb4a8]"}`}>
+                  {result.ticks <= result.prevPb ? "−" : "+"}
+                  {formatGap(result.ticks - result.prevPb)} vs your best
+                </p>
+              )}
+              <p className={`mt-1 text-center text-sm text-[#cfe0f4] ${watch ? "hidden" : ""}`}>
+                {result.status === "sending"
+                  ? "Checking your run…"
+                  : result.status === "sent"
+                    ? `You're #${result.rank} today`
+                    : `Not on the leaderboard: ${result.error}`}
+              </p>
+              <SplitTable
+                splits={crossingTimes(result.splits, result.ticks)}
+                speeds={result.speeds}
+                cmpSplits={rival?.splits ?? (result.cmpSplits && result.prevPb !== null ? crossingTimes(result.cmpSplits, result.prevPb) : null)}
+                cmpSpeeds={rival?.speeds ?? result.cmpSpeeds}
+                cmpLabel={rival ? "vs rival" : watch ? "vs you" : "vs best"}
+              />
+              {practiceRows.length > 0 && <PracticeMenu rows={practiceRows} onPick={startSector} />}
+              <div className="mt-3">
+                <Leaderboard board={board} me={playerId()} error={boardError} par={par} onRun={onRun} onProfile={onProfile} />
+              </div>
+            </div>
+            <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-white/15 bg-[#0d1b2c] p-3">
               {watch ? (
                 <button className={`${btn} bg-[#f5d37a] text-[#1b1604]`} onClick={onRaceSelf}>
                   <Flag size={16} className="mr-1 inline" /> Race it yourself
                 </button>
               ) : (
                 <button className={`${btn} bg-[#f5d37a] text-[#1b1604]`} onClick={() => race?.restart()}>
-                  <RotateCcw size={16} className="mr-1 inline" /> Again (R)
+                  <RotateCcw size={16} className="mr-1 inline" /> {rival ? "Rematch" : "Again (R)"}
                 </button>
               )}
               <button className={`${btn} border border-white/25 bg-white/5`} onClick={onGarage}>
@@ -2101,8 +2223,9 @@ const Rally = () => {
   const [name, setNameState] = useState(loadName);
   const [board, setBoard] = useState<Board | null>(null);
   const [boardError, setBoardError] = useState<string | null>(null);
-  const [watch, setWatch] = useState<Watch | null>(null);
-  const [watchError, setWatchError] = useState<string | null>(null);
+  const [run, setRun] = useState<SavedRun | null>(null);
+  const [pending, setPending] = useState<{ who: WhoRef; mode: RunMode } | null>(null);
+  const [runError, setRunError] = useState(false);
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Has this browser picked "log in" or "play as guest" yet? (Until then: the welcome screen.)
@@ -2113,28 +2236,39 @@ const Rally = () => {
     setStarted(true);
   };
 
-  const startWatch = useCallback(
-    async (who: WhoRef) => {
-      setWatchError(null);
-      const g = await fetchGhost(day, { player: who.player }).catch(() => null);
-      if (!g) {
-        setWatchError("Couldn't load that run — try again in a moment.");
+  const startRun: OnRun = (who, mode) => {
+    setRunError(false);
+    setPending({ who, mode });
+  };
+  useEffect(() => {
+    if (!pending) return;
+    const { who, mode } = pending;
+    let live = true;
+    fetchGhost(track.day, { player: who.player }).then((g) => {
+      if (!live) return;
+      const timing = g && recordedTimes(track, g);
+      if (!g || !timing) {
+        setRunError(true);
         return;
       }
+      setPending(null);
       setProfileOf(null);
-      setWatch({
-        player: who.player,
-        rank: who.rank,
-        name: g.name,
-        color: g.color,
-        ticks: g.ticks,
-        inputs: g.inputs,
-      });
+      setRun({ ...g, ...timing, player: who.player, rank: who.rank, mode });
       setScreen("race");
-    },
-    [day],
+    }).catch(() => {
+      if (live) setRunError(true);
+    });
+    return () => { live = false; };
+  }, [pending, track]);
+  const loadingRun = pending && (
+    <div className="fixed inset-0 z-[70] grid place-items-center bg-black/60 p-4 text-white">
+      <div className={`${panel} p-5 text-center`} role="status">
+        <p>{runError ? "Couldn’t load this run. Try again in a moment." : "Loading the recorded run…"}</p>
+        <button className={`${btn} mt-3 bg-white/10`} onClick={() => setPending(null)}>{runError ? "Close" : "Cancel"}</button>
+      </div>
+    </div>
   );
-  const profile = profileOf && <ProfilePanel player={profileOf} track={track} par={par} onClose={() => setProfileOf(null)} onWatch={startWatch} />;
+  const profile = profileOf && <ProfilePanel player={profileOf} track={track} par={par} onClose={() => setProfileOf(null)} onRun={startRun} />;
 
   useEffect(() => {
     paint.restore().then(() => setReady(true));
@@ -2261,6 +2395,7 @@ const Rally = () => {
     return (
       <>
         <RaceScreen
+          key={run ? `${run.mode}-${run.player}-${run.ticks}` : "solo"}
           paint={paint}
           track={track}
           name={name}
@@ -2268,14 +2403,15 @@ const Rally = () => {
           boardError={boardError}
           reloadBoard={reloadBoard}
           onGarage={() => {
-            setWatch(null);
+            setRun(null);
             setScreen("home");
           }}
-          watch={watch}
+          watch={run?.mode === "watch" ? run : null}
+          rival={run?.mode === "race" ? run : null}
           par={par}
-          onWatch={startWatch}
+          onRun={startRun}
           onProfile={setProfileOf}
-          onRaceSelf={() => setWatch(null)}
+          onRaceSelf={() => setRun(null)}
         />
         {newTrackOut && (
           <div className="fixed bottom-16 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-white/20 bg-[#0d1b2c]/90 px-4 py-2.5 text-sm text-white shadow-lg backdrop-blur-md">
@@ -2283,7 +2419,7 @@ const Rally = () => {
             <button
               className="rounded-lg bg-[#f5d37a] px-3 py-1.5 font-bold text-[#1b1604]"
               onClick={() => {
-                setWatch(null);
+                setRun(null);
                 setScreen("home");
               }}
             >
@@ -2292,6 +2428,7 @@ const Rally = () => {
           </div>
         )}
         {profile}
+        {loadingRun}
       </>
     );
 
@@ -2313,7 +2450,6 @@ const Rally = () => {
           </h1>
           <span className="w-14" />
         </div>
-        {watchError && <p className="mx-auto max-w-md rounded-lg bg-[#d62828]/30 px-3 py-2 text-center text-sm">{watchError}</p>}
         {notice && (
           <p className="mx-auto mb-2 flex max-w-md items-center justify-between gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm">
             {notice}
@@ -2329,7 +2465,7 @@ const Rally = () => {
             paint={paint}
             onDone={() => setScreen("home")}
             onRace={() => {
-              setWatch(null);
+              setRun(null);
               setScreen("race");
             }}
           />
@@ -2349,11 +2485,11 @@ const Rally = () => {
               begin();
             }}
             onPlay={() => {
-              setWatch(null);
+              setRun(null);
               setScreen("race");
             }}
             onGarage={() => setScreen("garage")}
-            onWatch={startWatch}
+            onRun={startRun}
             onProfile={setProfileOf}
             onRename={rename}
             onLogout={signOut}
@@ -2361,6 +2497,7 @@ const Rally = () => {
         )}
         {account && !account.name && <NamePrompt onSave={rename} />}
         {profile}
+        {loadingRun}
       </div>
     </LoginDone.Provider>
   );

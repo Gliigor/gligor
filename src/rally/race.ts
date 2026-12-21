@@ -7,6 +7,7 @@ import { Track } from "./sim/track";
 import { Car, DT, HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, forwardSpeed, locate, newCar, speedOf, step } from "./sim/car";
 import { buildCar, CarModel } from "./carModel";
 import { buildWorld, World } from "./world";
+import type { Practice } from "./timing";
 import { TouchKeys } from "./touch";
 import { RallyAudio } from "./audio";
 import { botKeys } from "./sim/bot";
@@ -24,6 +25,8 @@ export interface GhostRun {
 export interface Hud {
   phase: "countdown" | "racing" | "finished";
   countdown: number;
+  /** Seconds of recorded approach left before the player takes over. */
+  approach: number;
   ticks: number;
   speed: number;
   cp: number;
@@ -39,6 +42,7 @@ export interface RaceEvents {
   hud: (h: Hud) => void;
   split: (k: number, ticks: number, speed: number) => void;
   finish: (ticks: number, inputs: Uint8Array, splits: number[], speeds: number[]) => void;
+  practiceFinish?: (elapsed: number) => void;
   exit: () => void;
   /** Asked on every restart, so a new personal best becomes the ghost straight away. */
   ghosts?: () => GhostRun[];
@@ -161,6 +165,7 @@ export class RallyRace {
   /** Show the ghost cars (the G key / ghost button). */
   ghostsOn = true;
   private inputs: number[] = [];
+  private practice: Practice | null = null;
   private phase: Hud["phase"] = "countdown";
   private countdownT = 0;
   private lastBeep = -1;
@@ -260,6 +265,7 @@ export class RallyRace {
    * fast-forward them to where the race is, so they appear in the right place.
    */
   refreshGhosts() {
+    if (this.practice) return;
     const fresh = this.events.ghosts?.();
     if (!fresh) return;
     this.setGhosts(fresh);
@@ -279,9 +285,17 @@ export class RallyRace {
     this.audio.start();
   }
 
+  practise(attempt: Practice | null) {
+    if (this.replay) return;
+    this.practice = attempt;
+    this.restart();
+  }
+
   restart() {
     this.touch.clear();
-    const fresh = this.events.ghosts?.();
+    const fresh = this.practice
+      ? [{ id: "previous", label: "Last run", color: "#22d3ee", inputs: this.practice.inputs }]
+      : this.events.ghosts?.();
     if (fresh) this.setGhosts(fresh);
     this.me.reset();
     for (const g of this.ghosts) {
@@ -294,8 +308,18 @@ export class RallyRace {
     this.lastBeep = -1;
     this.acc = 0;
     this.wrongT = 0;
-    this.world.setStartLights(0);
-    for (let k = 0; k < this.track.checkpoints.length; k++) this.world.markCheckpoint(k, false);
+    // Recreate the exact speed, line and steering of the attempt. Play the
+    // final three seconds in real time so the driver can anticipate the gate.
+    if (this.practice && this.practice.sector.start > 0) {
+      const seek = this.practice.sector.start - HZ * 3;
+      for (let i = 0; i < seek; i++) {
+        this.me.tick(this.practice.inputs[i]);
+        for (const g of this.ghosts) g.r.tick(this.practice.inputs[i]);
+      }
+      this.phase = "racing";
+    }
+    this.world.setStartLights(this.phase === "racing" ? 4 : 0);
+    for (let k = 0; k < this.track.checkpoints.length; k++) this.world.markCheckpoint(k, k < this.me.car.nextCp);
     this.placeCameraBehind();
   }
 
@@ -312,6 +336,8 @@ export class RallyRace {
   private onKey = (e: KeyboardEvent) => {
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+    // Leave scroll keys and activation of the results buttons to the browser.
+    if (this.phase === "finished" && e.type === "keydown" && (KEYMAP[e.code] || (target?.tagName === "BUTTON" && e.code === "Enter"))) return;
     const bit = KEYMAP[e.code];
     if (bit) {
       e.preventDefault();
@@ -394,7 +420,7 @@ export class RallyRace {
     this.world.sun.target.position.set(p.x, p.y, p.z);
 
     const c = this.me.car;
-    const keys = this.replay ? (this.replay[c.tick] ?? 0) : this.keys | this.touch.bits;
+    const keys = this.controls();
     if (this.phase === "racing") this.audio.engine(speedOf(c), keys & KEY_UP ? 1 : 0, !c.ground);
     else if (this.phase === "countdown") this.audio.engine(0, keys & KEY_UP ? 1 : 0, false);
     else this.audio.engine(speedOf(c) * 0.5, 0, false);
@@ -407,7 +433,8 @@ export class RallyRace {
       this.events.hud({
         phase: this.phase,
         countdown: Math.max(0, COUNTDOWN - this.countdownT),
-        ticks: this.phase === "finished" ? (c.exact ?? c.finished ?? c.tick) : c.tick,
+        approach: Math.max(0, (this.practice?.sector.start ?? 0) - c.tick) / HZ,
+        ticks: Math.max(0, (c.exact ?? c.tick) - (this.practice?.sector.start ?? 0)),
         speed: speedOf(c),
         cp: c.nextCp,
         wrongWay: this.wrongT > 0.8,
@@ -420,18 +447,20 @@ export class RallyRace {
     }
   };
 
+  private controls() {
+    const c = this.me.car;
+    if (this.replay) return this.replay[c.tick] ?? 0;
+    if (this.practice && c.tick < this.practice.sector.start) return this.practice.inputs[c.tick];
+    if (AUTOPILOT && this.phase === "racing") return botKeys(this.track, c);
+    return this.keys | this.touch.bits;
+  }
+
   private simStep() {
-    const c0 = this.me.car;
-    const keys = this.replay
-      ? c0.tick < this.replay.length
-        ? this.replay[c0.tick]
-        : 0
-      : AUTOPILOT && this.phase === "racing"
-        ? botKeys(this.track, c0)
-        : this.keys | this.touch.bits;
     const c = this.me.car;
     const racing = this.phase === "racing";
-    if (racing) this.inputs.push(keys);
+    if (this.practice && !racing) return;
+    const keys = this.controls();
+    if (racing && !this.practice) this.inputs.push(keys);
     const before = c.nextCp;
     this.me.tick(racing ? keys : 0);
     for (const g of this.ghosts) {
@@ -456,7 +485,18 @@ export class RallyRace {
     if (racing && c.nextCp > before) {
       for (let k = before; k < c.nextCp; k++) {
         this.world.markCheckpoint(k, true);
-        if (k < this.track.checkpoints.length - 1) this.events.split(k, c.splits[k], c.splitSpeeds[k]);
+        if (!this.practice && k < this.track.checkpoints.length - 1) this.events.split(k, c.splits[k], c.splitSpeeds[k]);
+      }
+      // Even at the finish line, practice can never reach full-run submission.
+      if (this.practice) {
+        const { index, start } = this.practice.sector;
+        if (c.nextCp === index) this.audio.beep(true);
+        if (c.nextCp > index) {
+          this.phase = "finished";
+          this.touch.clear();
+          this.events.practiceFinish?.((c.exact ?? c.splits[index]) - start);
+        }
+        return;
       }
       if (c.finished !== null) {
         this.phase = "finished";
