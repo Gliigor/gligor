@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Minus, Plus, X } from "lucide-react";
 import { Die } from "@/pepudo/Die";
-import { Action, GameState, bidText, countFace, minQty, playerName, totalDice } from "@/pepudo/engine";
+import { Action, GameState, bidText, countFace, isValidBid, minQty, playerName, suggestedBid, totalDice } from "@/pepudo/engine";
 import { pepudo } from "@/pepudo/def";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
@@ -88,51 +88,29 @@ const Players = ({ v, me, isHost, kick }: { v: GameState; me: string; isHost: bo
   );
 };
 
-const BidControls = ({ v, act }: { v: GameState; act: Ctl["act"] }) => {
+const RaiseControls = ({ v, act }: { v: GameState; act: Ctl["act"] }) => {
   const total = totalDice(v);
   const me = v.players.find((p) => p.id === v.turn)!;
-  const defaultFace = useMemo(() => {
-    if (v.bid) return v.bid.face;
-    let best = 2;
-    for (let f = 2; f <= 6; f++) if (countFace(me.dice, f) > countFace(me.dice, best)) best = f;
-    return best;
-  }, [v.bid, me.dice]);
+  const [bid, setBid] = useState(() => suggestedBid(v.bid, me.dice, total));
+  if (!bid) return <p className="text-center text-sm text-[#cfe0c4]">No higher bid is possible. Call Dudo or Calza.</p>;
 
-  const [face, setFace] = useState(defaultFace);
+  const { face, qty } = bid;
   const min = minQty(v.bid, face);
-  const [qty, setQty] = useState(min ?? 1);
-
-  useEffect(() => {
-    let f = defaultFace;
-    let m = minQty(v.bid, f);
-    if (m === null || m > total) {
-      for (let x = 2; x <= 6 && (m === null || m > total); x++) {
-        f = x;
-        m = minQty(v.bid, x);
-      }
-    }
-    setFace(f);
-    setQty(m ?? 1);
-  }, [v.bid, defaultFace, total]);
-
   const pickFace = (f: number) => {
     const m = minQty(v.bid, f);
     if (m === null || m > total) return;
-    setFace(f);
-    setQty(m);
+    setBid({ face: f, qty: m });
   };
 
-  const canBid = min !== null && qty >= min && qty <= total;
+  const canBid = isValidBid(v.bid, qty, face, total);
 
   return (
-    <div className="rounded-2xl border border-[#ffd54a]/50 bg-black/30 p-4">
-      <p className="mb-3 text-center text-sm font-bold uppercase tracking-widest text-[#ffd54a]">Your turn</p>
-
+    <>
       <div className="flex items-center justify-center gap-3">
         <button
           className="rounded-full bg-white/10 p-3 disabled:opacity-30"
           disabled={min === null || qty <= min}
-          onClick={() => setQty((q) => q - 1)}
+          onClick={() => setBid({ face, qty: qty - 1 })}
           aria-label="Less"
         >
           <Minus size={20} />
@@ -143,7 +121,7 @@ const BidControls = ({ v, act }: { v: GameState; act: Ctl["act"] }) => {
         <button
           className="rounded-full bg-white/10 p-3 disabled:opacity-30"
           disabled={qty >= total}
-          onClick={() => setQty((q) => q + 1)}
+          onClick={() => setBid({ face, qty: qty + 1 })}
           aria-label="More"
         >
           <Plus size={20} />
@@ -157,6 +135,8 @@ const BidControls = ({ v, act }: { v: GameState; act: Ctl["act"] }) => {
           return (
             <button
               key={f}
+              aria-label={f === 1 ? "Pepes" : `Face ${f}`}
+              aria-pressed={face === f}
               disabled={!ok}
               onClick={() => pickFace(f)}
               className={`rounded-xl p-1 transition disabled:opacity-25 ${face === f ? "bg-[#ffd54a]/30 ring-2 ring-[#ffd54a]" : ""}`}
@@ -174,22 +154,29 @@ const BidControls = ({ v, act }: { v: GameState; act: Ctl["act"] }) => {
       >
         Bid {bidText({ qty, face })}
       </button>
-
-      {v.bid && (
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          <button className={`${btn} bg-[#e2483d] text-white`} onClick={() => act({ type: "dudo" })}>
-            DUDO!
-            <span className="block text-[11px] font-normal opacity-80">that's a lie</span>
-          </button>
-          <button className={`${btn} bg-[#e6a23c] text-[#2a1a05]`} onClick={() => act({ type: "calza" })}>
-            CALZA!
-            <span className="block text-[11px] font-normal opacity-80">exactly right</span>
-          </button>
-        </div>
-      )}
-    </div>
+    </>
   );
 };
+
+const BidControls = ({ v, act }: { v: GameState; act: Ctl["act"] }) => (
+  <div className="rounded-2xl border border-[#ffd54a]/50 bg-black/30 p-4">
+    <p className="mb-3 text-center text-sm font-bold uppercase tracking-widest text-[#ffd54a]">Your turn</p>
+    <RaiseControls v={v} act={act} />
+
+    {v.bid && (
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <button className={`${btn} bg-[#e2483d] text-white`} onClick={() => act({ type: "dudo" })}>
+          DUDO!
+          <span className="block text-[11px] font-normal opacity-80">that's a lie</span>
+        </button>
+        <button className={`${btn} bg-[#e6a23c] text-[#2a1a05]`} onClick={() => act({ type: "calza" })}>
+          CALZA!
+          <span className="block text-[11px] font-normal opacity-80">exactly right</span>
+        </button>
+      </div>
+    )}
+  </div>
+);
 
 const RevealPanel = ({ v, act }: { v: GameState; act: Ctl["act"] }) => {
   const r = v.reveal!;
@@ -274,7 +261,7 @@ const Game = ({ c, v }: { c: Ctl; v: GameState }) => {
         <p className="text-center text-[#a9c7a0]">You're out — enjoy the show 🐸</p>
       )}
 
-      {myTurn && <BidControls key={v.round} v={v} act={c.act} />}
+      {myTurn && <BidControls key={`${v.round}:${v.bid?.by}:${v.bid?.qty}:${v.bid?.face}`} v={v} act={c.act} />}
 
       <Players v={v} me={c.me} isHost={c.isHost} />
 

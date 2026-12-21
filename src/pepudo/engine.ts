@@ -106,6 +106,19 @@ export function minQty(prev: Bid | null, face: number): number | null {
   return face === 1 ? prev.qty + 1 : prev.qty * 2 + 1;
 }
 
+/** Prefer the current face (or the strongest opening face), then a regular raise before switching to Pepes. */
+export function suggestedBid(prev: Bid | null, dice: number[], total: number): Pick<Bid, "face" | "qty"> | null {
+  let preferred = prev?.face ?? 2;
+  if (!prev) {
+    for (let f = 3; f <= 6; f++) if (countFace(dice, f) > countFace(dice, preferred)) preferred = f;
+  }
+  for (const face of [preferred, 2, 3, 4, 5, 6, 1]) {
+    const qty = minQty(prev, face);
+    if (qty !== null && qty <= total) return { face, qty };
+  }
+  return null;
+}
+
 export function isValidBid(prev: Bid | null, qty: number, face: number, total: number) {
   if (!Number.isInteger(qty) || !Number.isInteger(face)) return false;
   if (face < 1 || face > 6 || qty < 1 || qty > total) return false;
