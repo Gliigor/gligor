@@ -11,6 +11,7 @@ export const pepudo: GameDef<GameState, Action> = {
   apply,
   viewFor,
   hostOnly: ["start"],
+  preservesTurn: (a: Action) => a.type === "predict",
   toMove: (s) => (s.phase === "bidding" ? s.turn : null),
   botMove,
   safeMove: (s) => (s.bid ? { type: "dudo" } : { type: "bid", qty: 1, face: 2 }),

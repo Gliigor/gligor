@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Minus, Plus, X } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
+import { Challenge, Predictions } from "@/pepudo/Challenge";
 import { Die } from "@/pepudo/Die";
-import { Action, GameState, bidText, countFace, isValidBid, minQty, playerName, suggestedBid, totalDice } from "@/pepudo/engine";
+import { Action, GameState, bidText, isValidBid, minQty, playerName, suggestedBid, totalDice } from "@/pepudo/engine";
 import { pepudo } from "@/pepudo/def";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
@@ -22,29 +23,23 @@ const rules = (
     <li>
       <b>Calza!</b> = "exactly right". If spot on, you win a die back (max 5); otherwise you lose one.
     </li>
+    <li>Out of dice? Predict whether the current bid is too high, exact or too low. A correct pick grows your streak. A miss resets it. Skipping has no effect.</li>
     <li>Whoever lost (or won) a die starts the next round. Last frog standing wins.</li>
   </Rules>
 );
 
-const DiceRow = ({ dice, count, size, face }: { dice: number[]; count: number; size: number; face?: number }) => (
+const DiceRow = ({ dice, count, size }: { dice: number[]; count: number; size: number }) => (
   <div className="flex flex-wrap gap-1">
-    {Array.from({ length: Math.max(count, dice.length) }, (_, i) => {
-      const d = dice[i];
-      const match = face !== undefined && d !== undefined && countFace([d], face) === 1;
-      return <Die key={i} face={d} size={size} highlight={match} dim={face !== undefined && d !== undefined && !match} />;
-    })}
+    {Array.from({ length: count }, (_, i) => <Die key={i} face={dice[i]} size={size} />)}
   </div>
 );
 
-const Players = ({ v, me, isHost, kick }: { v: GameState; me: string; isHost: boolean; kick?: (id: string) => void }) => {
-  const reveal = v.phase === "reveal" || v.phase === "over" ? v.reveal : null;
+const Players = ({ v, me }: { v: GameState; me: string }) => {
   return (
     <div className="space-y-2">
       {v.players.map((p) => {
         const turn = v.turn === p.id;
-        const out = v.phase !== "lobby" && p.count === 0 && !(reveal && reveal.loser === p.id);
-        const shown = reveal ? reveal.dice[p.id] ?? [] : p.dice;
-        const shownCount = reveal ? shown.length : p.count;
+        const out = p.count === 0;
         return (
           <div
             key={p.id}
@@ -65,20 +60,12 @@ const Players = ({ v, me, isHost, kick }: { v: GameState; me: string; isHost: bo
                 {v.bid?.by === p.id && v.phase === "bidding" && (
                   <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[#eef3e6]">{bidText(v.bid)}</span>
                 )}
-                {v.phase === "lobby" ? (
-                  isHost && p.id !== me && kick && (
-                    <button onClick={() => kick(p.id)} className="rounded-md p-1 hover:bg-white/10" aria-label="Remove">
-                      <X size={16} />
-                    </button>
-                  )
-                ) : (
-                  <span>{out ? "out" : `${p.count} 🎲`}</span>
-                )}
+                <span>{out ? "out" : `${p.count} 🎲`}</span>
               </div>
             </div>
-            {v.phase !== "lobby" && shownCount > 0 && p.id !== me && (
+            {!out && p.id !== me && (
               <div className="mt-1.5">
-                <DiceRow dice={shown} count={shownCount} size={22} face={reveal?.bid.face} />
+                <DiceRow dice={p.dice} count={p.count} size={22} />
               </div>
             )}
           </div>
@@ -178,41 +165,6 @@ const BidControls = ({ v, act }: { v: GameState; act: Ctl["act"] }) => (
   </div>
 );
 
-const RevealPanel = ({ v, act }: { v: GameState; act: Ctl["act"] }) => {
-  const r = v.reveal!;
-  const over = v.phase === "over";
-  const won = r.actual >= r.bid.qty;
-  return (
-    <div className="rounded-2xl border border-white/20 bg-black/30 p-4 text-center">
-      <p className="text-sm text-[#a9c7a0]">
-        {playerName(v, r.caller)} called <b className="text-white">{r.kind === "dudo" ? "DUDO" : "CALZA"}</b> on{" "}
-        {playerName(v, r.bid.by)}'s {bidText(r.bid)}
-      </p>
-      <p className="mt-2 flex items-center justify-center gap-2 text-3xl font-black">
-        There {r.actual === 1 ? "was" : "were"} {r.actual} <Die face={r.bid.face} size={36} />
-      </p>
-      <p className="mt-1 text-xs text-[#a9c7a0]">{r.bid.face !== 1 && "(Pepes count as wild)"}</p>
-      <p className={`mt-3 text-lg font-bold ${r.gainer ? "text-[#b7f27a]" : "text-[#ff8a80]"}`}>
-        {r.loser
-          ? `${playerName(v, r.loser)} loses a die${r.kind === "dudo" ? (won ? " — the bid was good!" : " — caught bluffing!") : ""}`
-          : `Spot on! ${playerName(v, r.gainer)} wins a die`}
-      </p>
-      {over ? (
-        <div className="mt-4">
-          <p className="text-2xl font-black text-[#ffd54a]">👑 {playerName(v, v.winner)} wins!</p>
-          <button className={`${btn} mt-3 w-full bg-[#b7f27a] text-[#0d2b1b]`} onClick={() => act({ type: "rematch" })}>
-            Rematch
-          </button>
-        </div>
-      ) : (
-        <button className={`${btn} mt-4 w-full bg-[#b7f27a] text-[#0d2b1b]`} onClick={() => act({ type: "next" })}>
-          Next round →
-        </button>
-      )}
-    </div>
-  );
-};
-
 const meta: GameMeta = {
   name: "Pepudo",
   path: "/pepudo",
@@ -224,8 +176,27 @@ const meta: GameMeta = {
 const Game = ({ c, v }: { c: Ctl; v: GameState }) => {
   const myTurn = v.phase === "bidding" && v.turn === c.me;
   const meP = v.players.find((p) => p.id === c.me);
-  const reveal = v.phase === "reveal" || v.phase === "over";
-  const myDice = reveal && v.reveal ? v.reveal.dice[c.me] ?? [] : meP?.dice ?? [];
+  const history = (
+    <div className="rounded-xl bg-black/20 p-3 text-xs text-[#a9c7a0]">
+      {[...v.log]
+        .reverse()
+        .slice(0, 6)
+        .map((l) => (
+          <p key={l.id} className="py-0.5">
+            {l.text}
+          </p>
+        ))}
+    </div>
+  );
+
+  if (v.reveal) {
+    return (
+      <div className="space-y-4">
+        <Challenge key={v.logSeq} v={v} me={c.me} act={c.act}>{history}</Challenge>
+        {rules}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -249,32 +220,19 @@ const Game = ({ c, v }: { c: Ctl; v: GameState }) => {
         </div>
       )}
 
-      {reveal && v.reveal && <RevealPanel v={v} act={c.act} />}
-
-      {meP && (myDice.length > 0 || meP.count > 0) && (
+      {meP && meP.count > 0 && (
         <div className="rounded-2xl border border-white/10 bg-black/20 p-3">
           <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">Your dice</p>
-          <DiceRow dice={myDice} count={myDice.length} size={46} face={reveal ? v.reveal?.bid.face : undefined} />
+          <DiceRow dice={meP.dice} count={meP.count} size={46} />
         </div>
       )}
-      {meP && meP.count === 0 && !reveal && (
-        <p className="text-center text-[#a9c7a0]">You're out — enjoy the show 🐸</p>
-      )}
+      {meP?.count === 0 && <Predictions v={v} me={meP} act={c.act} />}
 
       {myTurn && <BidControls key={`${v.round}:${v.bid?.by}:${v.bid?.qty}:${v.bid?.face}`} v={v} act={c.act} />}
 
-      <Players v={v} me={c.me} isHost={c.isHost} />
+      <Players v={v} me={c.me} />
 
-      <div className="rounded-xl bg-black/20 p-3 text-xs text-[#a9c7a0]">
-        {[...v.log]
-          .reverse()
-          .slice(0, 6)
-          .map((l) => (
-            <p key={l.id} className="py-0.5">
-              {l.text}
-            </p>
-          ))}
-      </div>
+      {history}
       {rules}
     </div>
   );
