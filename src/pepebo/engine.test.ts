@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GameState, WILD, addPlayer, apply, judgeDiscard, judgePlay, newGame, pickDiscard } from "./engine";
+import { GameState, HIDDEN, WILD, addPlayer, apply, judgeDiscard, judgePlay, newGame, pickDiscard, viewFor } from "./engine";
 import { botMove } from "./bot";
 import { applySocial, cleanChat, emptySocial, withSocial } from "@/games/social";
 import { pepebo } from "./def";
@@ -72,6 +72,50 @@ describe("pepebo move marks", () => {
   it("calls throwing away a wild dubious", () => {
     const s = table({ stock: [9, 9], hand: [WILD, 5, 6, 7, 8] });
     expect(judgeDiscard(s, "a", 0, 0)?.kind).toBe("dubious");
+  });
+});
+
+describe("pepebo combo replay", () => {
+  it("shows guests the public setup and stock card, including what the wild represented", () => {
+    let s = table({ stock: [8], hand: [5, WILD, 12], discards: [[6], [], [], []], builds: [[1,2,3,4], [], [], []] });
+    for (const from of ["hand", "discard", "hand"] as const) {
+      s = apply(s, "a", { type: "play", from, i: 0, to: 0 });
+    }
+    expect(s.bestCombo).toBeNull();
+    s = apply(s, "a", { type: "play", from: "stock", to: 0 });
+    const guest = viewFor(s, "b");
+    expect(guest.phase).toBe("over");
+    expect(guest.players[0].hand).toEqual([HIDDEN]);
+    expect(guest.turnPlays).toEqual([
+      { card: 5, value: 5, from: "hand", to: 0 },
+      { card: 6, value: 6, from: "discard", to: 0 },
+      { card: WILD, value: 7, from: "hand", to: 0 },
+      { card: 8, value: 8, from: "stock", to: 0 },
+    ]);
+    expect(guest.bestCombo).toEqual({ by: "a", plays: guest.turnPlays });
+    expect(apply(s, "b", { type: "rematch" })).toMatchObject({ bestCombo: null, turnPlays: [] });
+  });
+
+  it("keeps completed piles and separates combos within a turn, even across a refill", () => {
+    let s = table({ stock: [5, 3, WILD], hand: [11, 1, 2, 4], builds: [[1,2,3,4,5,6,7,8,9,10], [], [], []] });
+    for (const from of ["hand", "stock", "hand", "hand", "stock", "hand", "stock"] as const) {
+      s = apply(s, "a", { type: "play", from, i: 0, to: 0 });
+    }
+    expect(s.turnPlays.map((p) => p.value)).toEqual([11, 12, 1, 2, 3, 4, 5]);
+    expect(s.bestCombo?.plays.map((p) => p.card)).toEqual([1, 2, 3]);
+  });
+
+  it("starts each turn fresh without losing the previous player's record", () => {
+    let s = table({ stock: [8, 2], hand: [1, 3, 10], rivalStock: [4] });
+    s = apply(s, "a", { type: "play", from: "hand", i: 0, to: 2 });
+    s = apply(s, "a", { type: "play", from: "stock", to: 2 });
+    s = apply(s, "a", { type: "play", from: "hand", i: 0, to: 2 });
+    const next = apply(s, "a", { type: "timeout" });
+    expect(next.turnPlays).toEqual([]);
+    expect(apply(s, "a", { type: "discard", i: 0, to: 1 }).turnPlays).toEqual([]);
+    const end = apply(next, "b", { type: "play", from: "stock", to: 2 });
+    expect(end.bestCombo).toEqual({ by: "a", plays: s.turnPlays.slice(0, 2) });
+    expect(end.winner).toBe("b");
   });
 });
 

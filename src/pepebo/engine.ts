@@ -72,6 +72,14 @@ export interface Mark {
   at: { build: number } | { seat: string };
 }
 
+/** Already played on a public build pile. Never store the player's hand or the source index. */
+export interface Play {
+  card: number;
+  value: number; // What the card represented, even if a wild completed a pile.
+  from: Source["from"];
+  to: number;
+}
+
 export interface GameState {
   phase: Phase;
   players: Player[];
@@ -97,6 +105,8 @@ export interface GameState {
   turnRemainingMs?: number;
   /** Cards played this turn from hand or discards since the last stock card. */
   combo: number;
+  turnPlays: Play[];
+  bestCombo: { by: string; plays: Play[] } | null;
   mark: Mark | null;
   markSeq: number;
 }
@@ -128,6 +138,8 @@ export const newGame = (): GameState => ({
   logSeq: 0,
   turnAt: null,
   combo: 0,
+  turnPlays: [],
+  bestCombo: null,
   mark: null,
   markSeq: 0,
 });
@@ -215,6 +227,8 @@ function deal(s: GameState): GameState {
     log: [],
     turnAt: Date.now(),
     combo: 0,
+    turnPlays: [],
+    bestCombo: null,
     mark: null,
   };
   return refill(log(next, `${playerName(next, starter)} starts.`), starter);
@@ -235,7 +249,7 @@ export function removePlayer(s: GameState, id: string): GameState {
 function endTurn(s: GameState, pid: string): GameState {
   const i = s.players.findIndex((p) => p.id === pid);
   const next = s.players[(i + 1) % s.players.length].id;
-  return refill({ ...s, turn: next, turnAt: Date.now(), combo: 0 }, next);
+  return refill({ ...s, turn: next, turnAt: Date.now(), combo: 0, turnPlays: [] }, next);
 }
 
 /** The next player in turn order after `pid`. */
@@ -318,14 +332,22 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       });
       const pile = [...build, card];
       const finished = pile.length === TOP;
+      const turnPlays = [...(s.turnPlays ?? []), { card, value: need, from: a.from, to: a.to }];
+      // Use the same setup as the move marks. A stock play closes a chain and
+      // starts the next one. Prefer the most recent finish when lengths tie.
+      const length = s.combo + 1;
+      const record = a.from === "stock" && length > 1 && length <= turnPlays.length &&
+        length >= (s.bestCombo?.plays.length ?? 0);
       next = {
         ...next,
         builds: next.builds.map((b, i) => (i === a.to ? (finished ? [] : pile) : b)),
         done: finished ? [...next.done, ...pile] : next.done,
         idle: 0,
         last: { by: pid, to: a.to },
+        combo: a.from === "stock" ? 0 : length,
+        turnPlays,
+        bestCombo: record ? { by: pid, plays: turnPlays.slice(-length) } : s.bestCombo,
       };
-      next = { ...next, combo: a.from === "stock" ? 0 : s.combo + 1 };
       if (verdict) next = mark(next, pid, verdict.kind, verdict.text, { build: a.to });
       if (a.from === "stock") next = log(next, `${me.name} played ${cardName(need)} from their stock pile.`);
       if (finished) next = log(next, `${me.name} finished a pile.`);
