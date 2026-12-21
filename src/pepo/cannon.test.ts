@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PepoCard } from "./Card";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addPlayer, apply, cannonShot, newGame, viewFor, type Card, type GameState } from "./engine";
+import { addPlayer, apply, cannonShot, cardName, newGame, viewFor, type Card, type GameState } from "./engine";
 
 function table(first: Card["kind"] = "splash"): GameState {
   const game = ["alice", "bob", "cleo", "dino"].reduce(
@@ -37,10 +40,59 @@ describe("Extreme cannon", () => {
     expect(apply(next, "bob", { type: "draw" }).shot?.targets).toEqual([{ by: "bob", n: 3 }]);
   });
 
-  it("keeps both Pepe +4 shots separate and awards their sum", () => {
-    vi.spyOn(Math, "random").mockReturnValueOnce(.7).mockReturnValueOnce(.9);
+  it.each([[.1, 0], [.999, 6]])("rolls once for a coloured +? at %s, even on a miss", (roll, n) => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(roll);
+    const next = apply(table("plus2"), "alice", { type: "play", id: 2 });
+    expect(random).toHaveBeenCalledTimes(1);
+    expect(next.shot?.targets).toEqual([{ by: "bob", n }]);
+    expect(next.players[1].count).toBe(2 + n);
+    expect(next.turn).toBe("cleo");
+    expect(next.log[0].text).toBe("alice plays Lily +? (1 cannon shot).");
+  });
+
+  it("rolls both wild +? shots independently and awards their sum", () => {
+    const random = vi.spyOn(Math, "random").mockReturnValueOnce(.7).mockReturnValueOnce(.9);
     const next = apply(table("wild4"), "alice", { type: "play", id: 2, color: "lily" });
     expect(next.shot).toEqual({ by: "bob", n: 6, seq: 1, targets: [{ by: "bob", n: 2 }, { by: "bob", n: 4 }] });
+    expect(random).toHaveBeenCalledTimes(2);
     expect(next.players[1].count).toBe(8);
+    expect(next.log[0].text).toBe("alice plays Pepe +? (2 cannon shots) and picks Lily.");
+  });
+
+  it("names the cannon card in a mismatch error", () => {
+    const game = table();
+    game.color = "sun";
+    game.discard = [{ id: 1, color: "sun", kind: "plus2" }];
+    expect(() => apply(game, "alice", { type: "play", id: 2 })).toThrow("+? (1 cannon shot)");
+  });
+
+  it.each(["plus2", "wild4"] as const)("shows %s as a random effect on hand and discard only in Extreme", (kind) => {
+    const card = table(kind).players[0].hand[0];
+    const shots = kind === "plus2" ? 1 : 2;
+    const name = shots === 1 ? "Lily +? (1 cannon shot)" : "Pepe +? (2 cannon shots)";
+    const hand = { card, onClick: () => {}, size: "sm" as const };
+    const discard = { card, as: "lily" as const, size: "lg" as const };
+    for (const props of [hand, discard]) {
+      const html = renderToStaticMarkup(createElement(PepoCard, { ...props, mode: "extreme" }));
+      expect(html).toContain(`aria-label="${props === hand ? "Play" : "Discard"} ${name}, 0 to 6 random cards per shot"`);
+      expect(html.match(/>\+\?</g)).toHaveLength(2);
+      expect(html).toContain(`×${shots}`);
+      expect(html).not.toMatch(/\+[24]/);
+    }
+    const classic = renderToStaticMarkup(createElement(PepoCard, { ...hand, mode: "classic" }));
+    expect(classic).toContain(shots === 1 ? "+2" : "+4");
+    expect(classic).not.toContain("+?");
+    expect(cardName(card, "classic")).toBe(shots === 1 ? "Lily +2" : "Pepe +4");
+  });
+
+  it("preserves fixed +2 draws in Classic and stacks in No Mercy", () => {
+    const game = table("plus2");
+    const classic = apply({ ...game, mode: "classic" }, "alice", { type: "play", id: 2 });
+    expect(classic.players[1].count).toBe(4);
+    expect(classic.shot).toBeNull();
+    const mercy = apply({ ...game, mode: "nomercy" }, "alice", { type: "play", id: 2 });
+    expect(mercy.stack).toEqual({ total: 2, min: 2 });
+    expect(mercy.log[0].text).toContain("Lily +2");
+    expect(mercy.shot).toBeNull();
   });
 });

@@ -31,12 +31,12 @@ const rules = (
       Play a card that matches the <b>colour</b> (Lily, Lotus, Sun or Dusk) or the <b>number or symbol</b> of the top card.
     </li>
     <li>
-      <b>Hop ⇥</b> skips the next player. <b>Swirl ⇄</b> turns the direction around. <b>+2</b> makes the next player take 2
-      and skips them.
+      <b>Hop ⇥</b> skips the next player. <b>Swirl ⇄</b> turns the direction around. In Classic, <b>+2</b> makes the next
+      player draw 2 and miss a turn.
     </li>
     <li>
-      The <b>Pepe ★</b> goes on anything and you pick the colour. <b>Pepe +4</b> does the same and the next player takes 4
-      and is skipped.
+      The <b>Pepe ★</b> goes on anything and you pick the colour. In Classic, <b>Pepe +4</b> also makes the next player
+      draw 4 and miss a turn.
     </li>
     <li>Can't (or don't want to) play? Draw a card. If it fits you may play it, otherwise your turn ends.</li>
     <li>
@@ -44,9 +44,9 @@ const rules = (
       next move: you take 2.
     </li>
     <li>
-      <b>Extreme mode:</b> no drawing one card — you fire the <b>Lily Cannon</b>, which shoots out anything from nothing to
-      six cards. +2 means one shot at the next player, Pepe +4 means two. <b>Splash ≈</b> fires the cannon once at everyone
-      else.
+      In <b>Extreme</b>, fire the <b>Lily Cannon</b> to draw. Each shot deals 0–6 cards at random.
+      A coloured <b>+? ×1</b> fires once at the next player. A wild <b>Pepe +? ×2</b> lets you pick the colour and fires
+      twice, rolling each shot separately. Both skip the next player, even on a miss. <b>Splash ≈</b> fires once at everyone else.
     </li>
     <li>
       <b>No Mercy mode:</b> a 168-card deck, and no passing — can't play? Tap the pile to draw <b>one card at a time</b> until
@@ -254,7 +254,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
       playSfx("error");
       if (v.roulette) return toast.error("Spin until the colour shows", { id: "pepo-hint" });
       if (v.stack) return toast.error(`Only a draw card of +${v.stack.min} or more can go on the stack`, { id: "pepo-hint" });
-      return toast.error(`Needs ${COLOR_NAME[v.color]} or a ${t ? cardName(t).replace(/^\w+ /, "") : "match"}`, { id: "pepo-hint" });
+      return toast.error(`Needs ${COLOR_NAME[v.color]} or a ${t ? cardName(t, v.mode).replace(/^\w+ /, "") : "match"}`, { id: "pepo-hint" });
     }
     if (noMercy && v.drew && me.hand[me.hand.length - 1]?.id !== id) {
       playSfx("error");
@@ -377,7 +377,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           </div>
 
           <div data-pepo-discard className="flex flex-col items-center gap-1">
-            {t && <PepoCard card={t} as={t.color === null ? v.color : undefined} size={mobile ? "md" : "lg"} key={t.id} />}
+            {t && <PepoCard card={t} mode={v.mode} as={t.color === null ? v.color : undefined} size={mobile ? "md" : "lg"} key={t.id} />}
             <span className="flex items-center gap-1.5 text-[11px] text-[#cfe0c4]">
               <span className="h-3 w-3 rounded-full border border-white/40" style={{ background: TONE[v.color].bg }} />
               {COLOR_NAME[v.color]}
@@ -471,11 +471,11 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
                 <PepoCard
                   key={card.id}
                   card={card}
+                  mode={v.mode}
                   size={mobile ? "sm" : "md"}
                   playable={ok}
                   dim={myTurn && !ok}
                   onClick={() => playCard(card.id)}
-                  label={`Play ${card.color ?? "wild"} ${card.kind}`}
                 />
               );
             })}
