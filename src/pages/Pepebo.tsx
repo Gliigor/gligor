@@ -192,7 +192,12 @@ const MarkText = ({ m }: { m: Mark }) => (
 );
 
 const MarkBadge = ({ m }: { m: Mark }) => (
-  <span key={m.id} className="frog-mark pointer-events-none absolute left-1/2 top-1/2 z-30 flex w-4/5 flex-col items-center gap-1">
+  <span
+    key={m.id}
+    className={`frog-mark pointer-events-none absolute left-1/2 z-30 flex w-4/5 flex-col items-center gap-1 ${
+      "build" in m.at ? "top-1/3" : "top-1/2"
+    }`}
+  >
     <span className={`frog-badge text-xl frog-badge-${m.kind === "timeout" ? "mistake" : m.kind}`}>{MARK_SYMBOL[m.kind]}</span>
     {"seat" in m.at && <MarkText m={m} />}
   </span>
