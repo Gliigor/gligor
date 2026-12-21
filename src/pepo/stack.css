@@ -1,0 +1,133 @@
+.pepo-stack {
+  --heat: #f7bb64;
+  --paper: #f5a845;
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  position: relative;
+  isolation: isolate;
+  margin-top: 12px;
+  padding: 6px 14px 6px 0;
+  min-height: 98px;
+  border: 1px solid color-mix(in srgb, var(--heat) 75%, transparent);
+  border-radius: 16px;
+  background: radial-gradient(ellipse 105px 85px at 44px 50%, #ff8d3359, transparent),
+    linear-gradient(104deg, #482218, #281915 70%, #341b14);
+  box-shadow: inset 0 0 20px #0003;
+}
+.pepo-stack[data-heat="2"] { --heat: #ff8745; --paper: #ff7039; }
+.pepo-stack[data-heat="3"] {
+  --heat: #ff6750;
+  --paper: #ff503e;
+  background: radial-gradient(ellipse 110px 100px at 44px 50%, #ff883370, transparent),
+    linear-gradient(104deg, #641c14, #441817 60%, #581b14);
+  box-shadow: inset 0 0 15px #e84e314f, 0 0 16px #ff602833;
+}
+.pepo-pile {
+  position: relative;
+  width: 52px;
+  height: 83px;
+  margin: auto;
+  transform: rotate(-8deg);
+  filter: drop-shadow(0 5px 4px #16080085);
+}
+.pepo-pile > i, .pepo-pile > b {
+  position: absolute;
+  inset: auto 0 0;
+  height: 50px;
+  border-radius: 8px;
+  background: #f8d7a1;
+  border: 1px solid #6a2418;
+}
+.pepo-pile > b {
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+  font-weight: 1000;
+  color: #fff9df;
+  text-shadow: 0 2px #732218;
+  background: radial-gradient(circle, #90201190 56%, transparent 58%),
+    linear-gradient(155deg, var(--paper), #a82113);
+  border: 2px solid #ffd486;
+  box-shadow: inset 0 0 0 2px #ae2c14;
+}
+.pepo-fuse {
+  transform-origin: 39px 11px;
+  filter: drop-shadow(0 0 5px #ff9c0d);
+}
+.pepo-chain { display: flex; gap: 4px; color: var(--heat); }
+.pepo-chain > b {
+  display: grid;
+  place-items: center;
+  min-width: 27px;
+  height: 34px;
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: #120d0a66;
+  font-size: 13px;
+}
+.pepo-chain > b:last-child { background: #ffebc9; color: #582015; transform: rotate(7deg); }
+@media (max-width: 560px) {
+  .pepo-stack { grid-template-columns: 78px minmax(0, 1fr); column-gap: 3px; padding-right: 6px; }
+  .pepo-pile { grid-row: span 2; }
+  .pepo-chain { gap: 3px; margin-top: 5px; font-size: 11px; }
+  .pepo-chain > b { height: 19px; min-width: 23px; font-size: 11px; }
+}
+.pepo-hit {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+}
+.pepo-hit > b {
+  position: relative;
+  padding: 6px 16px;
+  border: 2px solid #ffd174;
+  border-radius: 16px;
+  background: linear-gradient(#ae3723, #6e1916);
+  color: #fff0cd;
+  text-shadow: 0 2px #62151a;
+  font-size: 18px;
+  box-shadow: 0 0 20px #ff6838ab;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pepo-fuse { animation: pepo-spark 540ms ease-in-out infinite alternate; }
+  .pepo-stack[data-heat="2"] .pepo-fuse { animation-duration: 350ms; }
+  .pepo-stack[data-heat="3"] .pepo-fuse { animation-duration: 200ms; }
+  .pepo-stack { animation: pepo-jolt 260ms ease-out; }
+  .pepo-stack[data-heat="3"] { animation-iteration-count: 2; }
+  .pepo-hit > b { animation: pepo-boom 450ms ease-out both; }
+  .pepo-hit::before {
+    content: "";
+    position: absolute;
+    width: 175px;
+    height: 140px;
+    background: radial-gradient(#ffdb63, #ff662a 60%, #ec3810);
+    clip-path: polygon(0 40%, 23% 36%, 8% 0, 39% 24%, 46% 3%, 58% 27%, 90% 0, 76% 35%, 100% 40%, 79% 56%, 99% 89%, 66% 72%, 63% 100%, 45% 78%, 20% 97%, 22% 67%, 0 72%, 15% 50%);
+    animation: pepo-blast 550ms ease-out both;
+  }
+}
+@keyframes pepo-spark {
+  from { transform: scale(.82) rotate(-20deg); }
+  to { transform: scale(1.18) rotate(38deg); }
+}
+@keyframes pepo-jolt {
+  0%, 100% { transform: none; }
+  20%, 60% { transform: translateX(-3px); }
+  40%, 80% { transform: translateX(3px); }
+}
+@keyframes pepo-blast {
+  from { transform: scale(.25); }
+  28% { opacity: 1; }
+  to { transform: scale(1.4); opacity: 0; }
+}
+@keyframes pepo-boom {
+  from { transform: scale(.4); }
+  45% { transform: scale(1.15) rotate(-5deg); }
+  to { transform: rotate(-3deg); }
+}

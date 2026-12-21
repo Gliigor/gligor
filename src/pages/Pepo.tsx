@@ -5,6 +5,7 @@ import { PepoBack, PepoCard, TONE } from "@/pepo/Card";
 import { COLORS, COLOR_NAME, Color, GOALS, GameState, Action, MERCY, Mode, active, canPlay, cardName, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
 import { pepo } from "@/pepo/def";
 import { Controller } from "@/games/net";
+import { StackBurst, StackWarning } from "@/pepo/Stack";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
 import { ChatPanel, CheerRain, Confetti, SoundControl, useCheers } from "@/games/TableTalk";
@@ -147,19 +148,22 @@ const ColorPicker = ({ onPick, onCancel }: { onPick: (c: Color) => void; onCance
   </div>
 );
 
-/** "😵 Kek takes 8" whenever someone takes a pile in No Mercy. One-card draws just click. */
+/** Keep the burst alive across network snapshots and subsequent one-card draws. */
 function useTook(v: View) {
-  const last = useRef(v.took?.seq ?? 0);
+  const last = useRef(v.took?.seq);
   const [took, setTook] = useState<View["took"]>(null);
   useEffect(() => {
-    if (!v.took || v.took.seq <= last.current) return;
-    last.current = v.took.seq;
+    if (last.current === v.took?.seq) return;
+    last.current = v.took?.seq;
+    if (!v.took) return setTook(null);
     playSfx(v.took.n >= 6 ? "blunder" : "card");
-    if (v.took.n < 2) return;
-    setTook(v.took);
-    const t = setTimeout(() => setTook(null), 1800);
-    return () => clearTimeout(t);
+    if (v.took.n >= 2) setTook(v.took);
   }, [v.took]);
+  useEffect(() => {
+    if (!took) return;
+    const t = setTimeout(() => setTook(null), 1500);
+    return () => clearTimeout(t);
+  }, [took]);
   return took;
 }
 
@@ -288,6 +292,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           const turn = v.turn === p.id && v.phase === "playing";
           return (
             <div
+              data-pepo-seat={p.id}
               key={p.id}
               className={`relative min-w-[132px] rounded-2xl border px-3 py-2 transition ${
                 turn ? "frog-turn-glow border-[#f5d37a]/70 bg-[#f5d37a]/[0.07]" : "border-white/10 bg-[#071815]/70"
@@ -376,11 +381,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         </div>
 
         {v.stack && v.phase === "playing" && (
-          <div className="mt-3 rounded-2xl border border-red-400/50 bg-red-900/30 px-3 py-2 text-center text-sm">
-            <b className="text-lg text-red-200">⚠️ {v.stack.total} cards</b> waiting for{" "}
-            <b>{v.turn === c.me ? "you" : playerName(v, v.turn)}</b>
-            <span className="block text-xs text-[#f3d1c8]">Stack a +{v.stack.min} or bigger to pass them on — or take them all.</span>
-          </div>
+          <StackWarning key={v.stack.total} v={v} me={c.me} />
         )}
         {v.roulette && v.phase === "playing" && (
           <div className="mt-3 rounded-2xl border border-[#f5d37a]/50 bg-black/40 px-3 py-2 text-center text-sm">
@@ -413,9 +414,12 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           </div>
         )}
         {took && (
-          <div className="frog-pop pointer-events-none absolute inset-x-0 top-2 z-20 mx-auto w-fit rounded-full bg-black/80 px-4 py-1.5 text-center text-lg font-black text-red-200 shadow-xl">
-            😵 {took.by === c.me ? "You take" : `${playerName(v, took.by)} takes`} {took.n}!
-          </div>
+          <StackBurst
+            key={took.seq}
+            by={took.by}
+            n={took.n}
+            label={took.by === c.me ? "You take" : `${playerName(v, took.by)} takes`}
+          />
         )}
         {shot && (
           <div className="frog-pop pointer-events-none absolute inset-x-0 top-2 z-20 mx-auto w-fit rounded-full bg-black/80 px-4 py-1.5 text-center text-lg font-black text-[#f5d37a] shadow-xl">
@@ -453,6 +457,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
       {me && (
         <section
           className={`rounded-3xl border p-3 transition ${myTurn ? "frog-turn-glow border-[#f5d37a]/70 bg-[#0b2420]/80" : "border-white/10 bg-[#071815]/70"}`}
+          data-pepo-seat={c.me}
           aria-label="Your hand"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
