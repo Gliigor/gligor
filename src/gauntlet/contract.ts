@@ -27,8 +27,8 @@ export interface GameProps {
    * from src/gauntlet/rng.ts; never Math.random() for anything the player sees.
    */
   seed: string;
-  /** Call exactly once when the round is over. The shell measures time; games never time themselves. */
-  onComplete: (result: GameResult) => void;
+  /** Call when the round ends. The shell stops scoring before the optional reveal. */
+  onComplete: (result: GameResult, revealMs?: number) => void;
   /** Optional: report progress from 0 to 1 (shown to a live opponent). */
   onProgress?: (fraction: number) => void;
   /** true when the player asked for reduced motion: skip flips, shakes and long transitions. */

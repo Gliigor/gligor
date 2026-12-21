@@ -3,7 +3,8 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-
 import { Copy, Flag, Share2, Users, Wifi, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
-import { SKIP_AFTER_MS, SKIP_PENALTY_MS } from "../contract";
+import { SKIP_AFTER_MS, SKIP_PENALTY_MS, adjustOf } from "../contract";
+import { useRoundFinish } from "../kit";
 import { buildPlan } from "../plan";
 import { registeredIds } from "../registry";
 import { useGames } from "../useGames";
@@ -122,6 +123,9 @@ function RaceReady({
   }, [vsParam, code, planStr]);
 
   const displayName = name.trim().slice(0, 16) || "Player";
+  const { finishedAt, complete } = useRoundFinish(run?.roundStartedAt ?? 0, (r, at) =>
+    onRoundEnd(r.success ? "solved" : "failed", r.detail, adjustOf(r), at),
+  );
 
   const getPresence = useCallback(
     (): Presence => ({
@@ -130,12 +134,12 @@ function RaceReady({
       phase,
       round: run?.splits.length ?? (result ? plan.length : 0),
       total: plan.length,
-      clockMs: run ? clockOf(run) : result ? totalOf(result.splits) : 0,
+      clockMs: run ? clockOf(run, finishedAt ?? undefined) : result ? totalOf(result.splits) : 0,
       penaltyMs: run ? penaltyOf(run.splits) : 0,
       plan: planStr,
       result: result ? encodeResult(result) : undefined,
     }),
-    [pid, displayName, phase, run, result, plan.length, planStr],
+    [pid, displayName, phase, run, result, plan.length, planStr, finishedAt],
   );
 
   const start = useCallback(() => {
@@ -164,9 +168,8 @@ function RaceReady({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [samePlanPeers.map((p) => p.result ?? "").join("|")]);
 
-  const onRoundEnd = (outcome: Outcome, detail: string | undefined, adj: number) => {
+  function onRoundEnd(outcome: Outcome, detail: string | undefined, adj: number, now = Date.now()) {
     if (!run) return;
-    const now = Date.now();
     const id = plan[run.splits.length];
     const next: ActiveRun = {
       ...run,
@@ -188,7 +191,7 @@ function RaceReady({
       storage.setRun(next, code, plan);
       setRun(next);
     }
-  };
+  }
 
   const onNextRound = () => {
     if (!run) return;
@@ -267,6 +270,8 @@ function RaceReady({
             plan={plan}
             modules={modules}
             run={run}
+            finishedAt={finishedAt}
+            onComplete={complete}
             peers={samePlanPeers}
             reducedMotion={reducedMotion}
             onRoundEnd={onRoundEnd}

@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import type { GameResult } from "./contract";
+import { useEffect, useRef, useState } from "react";
+import type { GameProps, GameResult } from "./contract";
 
 export { createRng } from "./rng";
 export type { Rng } from "./rng";
@@ -32,16 +32,30 @@ export function useGameKeys(handler: (e: KeyboardEvent) => boolean | void, activ
 }
 
 /** Wraps onComplete so a game can't report twice (e.g. a double tap on the last move). */
-export function useCompleteOnce(onComplete: (r: GameResult) => void) {
+export function useCompleteOnce(onComplete: GameProps["onComplete"]) {
   const done = useRef(false);
   const cb = useRef(onComplete);
   cb.current = onComplete;
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(timer.current), []);
-  return (result: GameResult, delayMs = 0) => {
+  return (result: GameResult, revealMs = 0) => {
     if (done.current) return;
     done.current = true;
-    if (delayMs > 0) timer.current = setTimeout(() => cb.current(result), delayMs);
-    else cb.current(result);
+    cb.current(result, revealMs);
   };
+}
+
+/** Stop both the displayed clock and scoring at the last move. Only the screen change waits. */
+export function useRoundFinish(round: string | number, settle: (result: GameResult, finishedAt: number) => void) {
+  const [finishedAt, setFinishedAt] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    setFinishedAt(null);
+    return () => clearTimeout(timer.current);
+  }, [round]);
+  const complete: GameProps["onComplete"] = (result, revealMs = 0) => {
+    const at = Date.now();
+    setFinishedAt(at);
+    if (revealMs > 0) timer.current = setTimeout(() => settle(result, at), revealMs);
+    else settle(result, at);
+  };
+  return { finishedAt, complete };
 }

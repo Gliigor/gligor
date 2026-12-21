@@ -4,6 +4,7 @@ import { RefreshCw, RotateCcw } from "lucide-react";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import type { GameResult } from "../contract";
 import { TARGET_SECONDS_MAX, TARGET_SECONDS_MIN } from "../contract";
+import { useRoundFinish } from "../kit";
 import { formatTime } from "../race";
 import { registry } from "../registry";
 import { BASE_PATH, GAME_NAME } from "../brand";
@@ -38,6 +39,11 @@ function PracticeGame({ id }: { id: string }) {
   const mod = games.modules?.[id];
   const stage = useRef<HTMLDivElement>(null);
   const completed = useRef(false);
+  const { finishedAt, complete } = useRoundFinish(`${seed}-${attempt}`, (r, at) => {
+    const ms = Math.max(0, at - startedAt);
+    setLog((l) => [...l, `onComplete(${JSON.stringify(r)}) after ${formatTime(ms)}`]);
+    setResult({ ...r, ms });
+  });
 
   useEffect(() => {
     if (!seed) setParams({ seed: randomSeed() }, { replace: true });
@@ -57,7 +63,7 @@ function PracticeGame({ id }: { id: string }) {
   const motion = reduced ?? systemReduced;
 
   return (
-    <Frame title={`Practice · ${mod.meta.title}`} right={<Clock key={`${seed}-${attempt}`} startedAt={startedAt} penaltyMs={0} className={result ? "invisible" : "text-gx-muted"} />}>
+    <Frame title={`Practice · ${mod.meta.title}`} right={<Clock key={`${seed}-${attempt}`} startedAt={startedAt} stoppedAt={finishedAt} penaltyMs={0} className={result ? "invisible" : "text-gx-muted"} />}>
       <div className="flex flex-col gap-3 pt-4">
         <section ref={stage} tabIndex={-1} className="gx-card relative px-3 pt-4 pb-5 outline-none sm:px-5" aria-label={mod.meta.title}>
           <header className="mb-4 text-center">
@@ -86,11 +92,9 @@ function PracticeGame({ id }: { id: string }) {
                 seed={seed}
                 reducedMotion={motion}
                 onProgress={(f) => setLog((l) => [...l.slice(-20), `onProgress(${f.toFixed(2)})`])}
-                onComplete={(r) => {
-                  const ms = Date.now() - startedAt;
-                  setLog((l) => [...l, `onComplete(${JSON.stringify(r)}) after ${formatTime(ms)}`]);
+                onComplete={(r, revealMs) => {
                   if (completed.current) setLog((l) => [...l, "⚠ onComplete called more than once"]);
-                  else setResult({ ...r, ms });
+                  else complete(r, revealMs);
                   completed.current = true;
                 }}
               />
