@@ -27,7 +27,7 @@ import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
 import { ChatPanel, CheerRain, Confetti, SoundControl } from "@/games/TableTalk";
 import { useCheers } from "@/games/useCheers";
-import { playSfx, useMusic } from "@/games/audio";
+import { Sfx, playSfx, useMusic } from "@/games/audio";
 import { faceFor } from "@/games/faces";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -69,36 +69,23 @@ const meta: GameMeta = {
   toolbar: <SoundControl />,
 };
 
-/** The dice that tumble on screen after a roll, for everyone watching. */
-function useTumble(v: View) {
-  const seen = useRef(v.roll.seq);
-  const [rolled, setRolled] = useState<{ seq: number; dice: boolean[] } | null>(null);
+/** Guest snapshots recreate objects. Only a new event can replace its timer or play its sound. */
+function useFlash(seq: number | undefined, ms: number, sound: Sfx) {
+  const seen = useRef(seq); // don't replay the last event on joining
+  const [active, setActive] = useState<number | null>(null);
   useEffect(() => {
-    if (v.roll.seq <= seen.current) return;
-    seen.current = v.roll.seq;
-    setRolled({ seq: v.roll.seq, dice: v.roll.rolled });
-    playSfx("dice");
-    const t = setTimeout(() => setRolled(null), 750);
+    if (seq === seen.current) return;
+    seen.current = seq;
+    if (seq == null) {
+      setActive(null);
+      return;
+    }
+    setActive(seq);
+    playSfx(sound);
+    const t = setTimeout(() => setActive(null), ms);
     return () => clearTimeout(t);
-  }, [v.roll]);
-  return rolled;
-}
-
-/** "Kek: 25 in Full house" over the table whenever someone fills a box. */
-function useScored(v: View) {
-  const seen = useRef(v.scored?.seq ?? 0);
-  const [pop, setPop] = useState<View["scored"]>(null);
-  useEffect(() => {
-    const s = v.scored;
-    if (!s || s.seq <= seen.current) return;
-    seen.current = s.seq;
-    setPop(s);
-    const big = s.bonus || (s.cat === "pepe" && s.points > 0);
-    playSfx(big ? "brilliant" : s.points === 0 ? "mistake" : s.points >= 25 ? "great" : "card");
-    const t = setTimeout(() => setPop(null), big ? 3200 : 2000);
-    return () => clearTimeout(t);
-  }, [v.scored]);
-  return pop;
+  }, [seq, ms, sound]);
+  return seq != null && active === seq;
 }
 
 const short = (name: string) => (name.length > 8 ? `${name.slice(0, 7)}…` : name);
@@ -202,8 +189,11 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   useMusic();
   const mobile = useIsMobile();
   const cheers = useCheers(v.social);
-  const tumble = useTumble(v);
-  const pop = useScored(v);
+  const tumble = useFlash(v.rolls ? v.roll.seq : undefined, 750, "dice");
+  const s = v.scored;
+  const big = s && (s.bonus || (s.cat === "pepe" && s.points > 0));
+  const sound = big ? "brilliant" : s?.points === 0 ? "mistake" : s?.points >= 25 ? "great" : "card";
+  const pop = useFlash(s?.seq, big ? 3200 : 2000, sound) ? s : null;
   const myTurn = v.phase === "playing" && v.turn === c.me;
   const over = v.phase === "over";
   const turnName = nameOf(v, v.turn);
@@ -211,9 +201,10 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   useEffect(() => {
     if (myTurn) playSfx("turn");
   }, [myTurn, v.round]);
+  const won = v.winners.includes(c.me);
   useEffect(() => {
-    if (over) playSfx(v.winners.includes(c.me) ? "win" : "applause");
-  }, [over, v.winners, c.me]);
+    if (over) playSfx(won ? "win" : "applause");
+  }, [over, won]);
 
   const canHold = myTurn && v.rolls > 0 && v.rolls < MAX_ROLLS;
   const canRoll = myTurn && v.rolls < MAX_ROLLS && !(v.rolls > 0 && v.held.every(Boolean));
@@ -233,7 +224,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
     if (!canRoll) return toast(v.rolls >= MAX_ROLLS ? "No rolls left — pick a box" : "Let go of a die to roll", { id: "roll-hint" });
     c.act({ type: "roll" });
   };
-  const bigPop = pop && (pop.bonus || (pop.cat === "pepe" && pop.points > 0));
+  const bigPop = pop && big;
   const ranking = [...v.players].sort((a, b) => total(b) - total(a));
 
   return (
@@ -262,11 +253,11 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         <div className="flex items-center justify-center gap-2 sm:gap-3">
           {v.dice.map((d, i) => (
             <PepeDie
-              key={`${i}-${tumble && tumble.dice[i] ? tumble.seq : "still"}`}
+              key={`${i}-${tumble && v.roll.rolled[i] ? v.roll.seq : "still"}`}
               face={d}
               size={mobile ? 50 : 64}
               held={v.phase === "playing" && v.rolls > 0 && v.held[i]}
-              rolling={!!tumble && tumble.dice[i]}
+              rolling={tumble && v.roll.rolled[i]}
               onClick={canHold ? () => c.act({ type: "hold", i }) : undefined}
               label={`Die showing ${d || "nothing"}${v.held[i] ? ", kept" : ""}`}
             />

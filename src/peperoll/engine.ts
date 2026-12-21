@@ -292,7 +292,8 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       let next: GameState = {
         ...s,
         players,
-        scored: { seq: (s.scored?.seq ?? 0) + 1, who: pid, cat: a.cat, points, bonus },
+        // Each score follows a new roll, whose sequence also survives rematches.
+        scored: { seq: s.roll.seq, who: pid, cat: a.cat, points, bonus },
       };
       next = log(
         next,
