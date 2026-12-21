@@ -22,8 +22,8 @@ import { FrogHead } from "@/pepudo/Die";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
-import { ChatPanel, CheerRain, SoundControl, useCheers } from "@/games/TableTalk";
-import { Cheer } from "@/games/social";
+import { ChatPanel, CheerRain, SoundControl } from "@/games/TableTalk";
+import { useCheers, useClapRain } from "@/games/useCheers";
 import { playApplause, playSfx, useSoundUnlock } from "@/games/audio";
 
 type View = WithSocial<GameState>;
@@ -170,7 +170,7 @@ export const ClapBanner = ({ c, v }: { c: Ctl; v: View }) => {
   const hero = o ? v.players.find((p) => p.id === o.hero) : undefined;
   const key = hero ? `${v.round}:${hero.id}` : "";
   const heard = useRef<{ key: string; n: number }>({ key: "", n: 0 });
-  const [rain, setRain] = useState<Cheer[]>([]);
+  const [rain, show] = useClapRain();
   const [closed, setClosed] = useState("");
 
   // A fanfare when it happens, then applause (and a hand floating up) for every clap that lands.
@@ -186,10 +186,8 @@ export const ClapBanner = ({ c, v }: { c: Ctl; v: View }) => {
     fresh.forEach((pid) => playApplause(pid));
     const now = Date.now();
     const add = fresh.map((pid, i) => ({ id: now + i, by: pid, name: playerName(v, pid), kind: "clap" as const, at: now }));
-    setRain((r) => [...r, ...add].slice(-12));
-    const t = setTimeout(() => setRain((r) => r.filter((x) => !add.includes(x))), 2200);
-    return () => clearTimeout(t);
-  }, [o, key, v]);
+    show(add);
+  }, [o, key, v, show]);
 
   if (!o || !hero) return <CheerRain cheers={rain} />;
   const mine = hero.id === c.me;

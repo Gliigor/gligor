@@ -2,7 +2,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Music, Send, Volume2, VolumeX, X } from "lucide-react";
 import { CHAT_MAX, ChatMsg, Cheer, Social } from "./social";
-import { playApplause, playSfx, setVolume, useVolumes } from "./audio";
+import { playSfx, setVolume, useVolumes } from "./audio";
 
 // ------------------------------------------------------------------ sound
 
@@ -203,28 +203,6 @@ export function ChatPanel({
 }
 
 // ------------------------------------------------------------------ cheers
-
-/**
- * Plays a round of applause for every new clap at the table and returns the
- * newest ones for the rain. Each person has one round at a time: clapping again
- * starts theirs over, and four people clapping make four rounds at once.
- */
-export function useCheers(social: Social | undefined): Cheer[] {
-  const cheers = useMemo(() => social?.cheers ?? [], [social?.cheers]);
-  const last = cheers[cheers.length - 1]?.id ?? 0;
-  const seen = useRef(last);
-  const [fresh, setFresh] = useState<Cheer[]>([]);
-  useEffect(() => {
-    if (last <= seen.current) return;
-    const added = cheers.filter((c) => c.id > seen.current);
-    seen.current = last;
-    added.forEach((c) => playApplause(c.by));
-    setFresh((f) => [...f, ...added].slice(-24));
-    const t = setTimeout(() => setFresh((f) => f.filter((c) => !added.includes(c))), 2200);
-    return () => clearTimeout(t);
-  }, [last, cheers]);
-  return fresh;
-}
 
 /** Clapping hands floating up from the bottom of the screen, one per clap. */
 export function CheerRain({ cheers }: { cheers: Cheer[] }) {
