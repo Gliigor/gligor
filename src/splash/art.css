@@ -1,0 +1,35 @@
+.splash-shore {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 47% 36%, #12d3b42b, transparent 65%),
+    repeating-linear-gradient(116deg, transparent 0 14%, #d1fff907 16% 20%, transparent 21% 31%);
+}
+
+.splash-shore .splash-bank {
+  position: absolute;
+  width: min(29%, 185px);
+  height: auto;
+  top: -8px;
+  left: -9px;
+  filter: drop-shadow(0 6px 0 #011e2930);
+}
+
+.splash-shore .splash-bank:nth-child(3) { left: auto; right: -9px; transform: scaleX(-1); }
+.splash-shore .splash-bank:nth-child(4) { top: auto; bottom: -8px; transform: scaleY(-1); }
+.splash-shore .splash-bank:nth-child(5) { inset: auto -9px -8px auto; transform: scale(-1); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .splash-eyes {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: splash-blink 5.4s infinite;
+  }
+}
+
+@keyframes splash-blink {
+  0%, 90%, 94%, 100% { transform: scaleY(1); }
+  92% { transform: scaleY(.05); }
+}

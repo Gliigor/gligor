@@ -389,6 +389,8 @@ export function useSoundUnlock() {
 // ------------------------------------------------------------------ effects
 
 export type Sfx =
+  | "leap"
+  | "splash"
   | "card"
   | "pick"
   | "turn"
@@ -415,6 +417,24 @@ export function playSfx(kind: Sfx) {
   const out = sfxBus!;
   const t = c.currentTime + 0.01;
   switch (kind) {
+    case "leap":
+    case "splash": {
+      // Upward pitch bend on takeoff, then a short wash and three water drops.
+      const landing = kind === "splash";
+      if (landing) hiss(out, t, 0.19, 0.48, 1700, 0.75);
+      for (let i = 0; i < (landing ? 3 : 1); i++) {
+        const start = t + i * 0.044;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.frequency.setValueAtTime(landing ? 690 - 110 * i : 236, start);
+        osc.frequency.exponentialRampToValueAtTime(landing ? 235 + i * 56 : 840, start + 0.16);
+        env(gain, start, 0.14, 0.008, 0.02, 0.15);
+        osc.connect(gain).connect(out);
+        osc.start(start);
+        osc.stop(start + 0.21);
+      }
+      break;
+    }
     case "card":
       hiss(out, t, 0.07, 0.35, 2400, 1.2);
       epiano(out, 67, t, 0.05, 0.05);
