@@ -147,7 +147,7 @@ export interface GameState {
 export type Action =
   | { type: "config"; mode?: Mode; goal?: number }
   | { type: "start" }
-  | { type: "play"; id: number; color?: Color; target?: string }
+  | { type: "play"; id: number; color?: Color; target?: string; dumpCall?: boolean }
   | { type: "draw" }
   | { type: "pass" }
   | { type: "roulette"; color: Color }
@@ -270,6 +270,13 @@ export function canPlay(s: GameState, c: Card): boolean {
   if (c.color === null) return true;
   const t = top(s);
   return c.color === s.color || (!!t && t.kind === c.kind);
+}
+
+/** When the regular two-card call is unavailable, offer a specific legal dump. */
+export function dumpToOne(s: GameState, hand: Card[]) {
+  if (s.mode !== "nomercy" || hand.length <= 2) return;
+  return hand.find((card, i) => card.kind === "dump" && (!s.drew || i === hand.length - 1)
+    && canPlay(s, card) && hand.filter(c => c.color !== card.color).length === 1);
 }
 
 // ---------------------------------------------------------------- helpers
@@ -464,7 +471,8 @@ function passHands(s: GameState): GameState {
   return log(s, "🔄 Every hand moves on to the next frog!");
 }
 
-function play(s: GameState, pid: string, id: number, chosen?: Color, target?: string): GameState {
+function play(s: GameState, pid: string, action: Extract<Action, { type: "play" }>): GameState {
+  const { id, color: chosen, target, dumpCall } = action;
   const me = find(s, pid);
   const card = me.hand.find((c) => c.id === id);
   if (!card) throw new Error("You don't have that card.");
@@ -485,6 +493,9 @@ function play(s: GameState, pid: string, id: number, chosen?: Color, target?: st
   // Dump All: the rest of your cards in that colour go too (under the Dump card).
   const dumped = mercyMode && card.kind === "dump" ? hand.filter((c) => c.color === card.color) : [];
   if (dumped.length) hand = hand.filter((c) => c.color !== card.color);
+  if (dumpCall && (!mercyMode || card.kind !== "dump" || hand.length !== 1)) {
+    throw new Error("Dump All must leave exactly one card to call PEPO.");
+  }
   // A final 0 or 7 ends the round before any hands move. Dump All still resolves.
   const event = { by: pid, seq: s.logSeq + 1 };
   let transfer: GameState["transfer"];
@@ -506,7 +517,9 @@ function play(s: GameState, pid: string, id: number, chosen?: Color, target?: st
   // Even a final draw card can be countered in No Mercy.
   const dv = mercyMode ? drawValue(card) : 0;
   if (hand.length === 0 && !dv) return endRound(next, pid);
-  if (hand.length === 1 && !me.called) next = { ...next, exposed: pid };
+  // Resolve both on the host before a catch window or guest snapshot is created.
+  if (dumpCall) next = applyMove(next, pid, { type: "pepo" });
+  else if (hand.length === 1 && !me.called) next = { ...next, exposed: pid };
 
   const two = active(next).length === 2;
 
@@ -687,11 +700,11 @@ function applyMove(s: GameState, pid: string, a: Action): GameState {
           const hand = find(s, pid).hand;
           if (hand[hand.length - 1]?.id !== a.id) throw new Error("Play the card you just found.");
         }
-        const next = play(cleared, pid, a.id, a.color, a.target);
+        const next = play(cleared, pid, a);
         // A 0 or 7 can replace the one-card hand before the move finishes.
         return next.exposed && find(next, next.exposed).count !== 1 ? { ...next, exposed: null } : next;
       }
-      if (a.type === "play") return play(cleared, pid, a.id, a.color, a.target);
+      if (a.type === "play") return play(cleared, pid, a);
       if (a.type === "pass") {
         if (!s.drew) throw new Error(s.mode === "extreme" ? "Fire the cannon first." : "Draw a card first.");
         return nextTurn(log(cleared, `${playerName(s, pid)} passes.`));
