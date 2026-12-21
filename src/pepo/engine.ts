@@ -113,7 +113,12 @@ export interface GameState {
   /** Classic/Extreme: drew (or fired) this turn and may now play or pass. No Mercy: dug up a card that fits and must play it. */
   drew: boolean;
   /** No Mercy: cards waiting for the player to move, from stacked draw cards, and the smallest draw card that may go on top. */
-  stack: { total: number; min: number } | null;
+  stack: {
+    total: number;
+    min: number;
+    /** Players who emptied their hands on this stack, in play order. */
+    finishers?: string[];
+  } | null;
   /** No Mercy: a Pepe Roulette hit `victim`; they pick a colour, then turn cards over one at a time until it shows. */
   roulette: { victim: string; color: Color | null; flipped: number } | null;
   /** Someone went down to one card without shouting Pepo; anyone can catch them until the next move. */
@@ -482,19 +487,22 @@ function play(s: GameState, pid: string, id: number, chosen?: Color, target?: st
   next = log(next, `${me.name} plays ${cardName(card)}${needsColor ? ` and picks ${COLOR_NAME[chosen!]}` : ""}.`);
   if (dumped.length) next = log(next, `🗑️ …and dumps ${dumped.length} more ${COLOR_NAME[card.color!]} card${dumped.length === 1 ? "" : "s"}!`);
 
-  if (hand.length === 0) return endRound(next, pid);
+  // Even a final draw card can be countered in No Mercy.
+  const dv = mercyMode ? drawValue(card) : 0;
+  if (hand.length === 0 && !dv) return endRound(next, pid);
   if (hand.length === 1 && !me.called) next = { ...next, exposed: pid };
 
   const two = active(next).length === 2;
 
   if (mercyMode) {
-    const dv = drawValue(card);
     if (card.kind === "wildswirl4") {
       next = log({ ...next, dir: (next.dir * -1) as 1 | -1 }, "The pond swirls the other way.");
     }
     if (dv) {
       const total = (s.stack?.total ?? 0) + dv;
-      next = { ...next, stack: { total, min: dv } };
+      const stack = { ...s.stack, total, min: dv };
+      if (hand.length === 0) stack.finishers = [...(stack.finishers ?? []), pid];
+      next = { ...next, stack };
       next = log(next, `${playerName(next, seatAfter(next, pid))} faces ${total} cards — stack or take them!`);
       return nextTurn(next);
     }
@@ -588,7 +596,14 @@ function mercyDraw(s: GameState, pid: string): GameState {
   if (s.stack) {
     const [next, got] = take(s, pid, s.stack.total);
     const after = log(tookFlash({ ...next, stack: null }, pid, got.length), `😵 ${name} takes ${got.length} card${got.length === 1 ? "" : "s"}.`);
-    return mercy(nextTurn(after));
+    const settled = mercy(nextTurn(after));
+    if (settled.phase !== "playing") return settled;
+    // A counter can send the stack back to someone who had no cards left.
+    const winner = s.stack.finishers?.find((id) => {
+      const p = find(settled, id);
+      return !p.out && p.hand.length === 0;
+    });
+    return winner ? endRound(settled, winner) : settled;
   }
   if (s.drew) throw new Error("You found a card that fits — play it!");
   if (find(s, pid).hand.some((c) => canPlay(s, c))) throw new Error("You have a card that fits — play it.");
