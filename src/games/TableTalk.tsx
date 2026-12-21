@@ -96,15 +96,19 @@ export function ChatPanel({
     prevLast.current = lastId;
     if (!fresh.length) return;
     playSfx("chat");
-    if (!open) {
-      setPeek(fresh[fresh.length - 1]);
-      const t = setTimeout(() => setPeek(null), 3500);
-      return () => clearTimeout(t);
-    }
+    if (!open) setPeek(fresh[fresh.length - 1]);
   }, [lastId, chat, me, open]);
+
+  // Guest snapshots recreate the chat array. Only a new preview resets its timer.
+  useEffect(() => {
+    if (!peek) return;
+    const t = setTimeout(() => setPeek(null), 3500);
+    return () => clearTimeout(t);
+  }, [peek]);
 
   useEffect(() => {
     if (open) {
+      setPeek(null);
       setSeen(lastId);
       list.current?.scrollTo({ top: list.current.scrollHeight });
     }
