@@ -46,6 +46,8 @@ export interface GameDef<S extends BaseState, A extends { type: string }> {
   botName: (taken: string[]) => string;
   /** How long a bot "thinks", in ms. Gets the state so it can wait for an animation to finish. */
   botDelay: (s: S) => number;
+  /** Side actions such as chat that don't change the play or restart a pending automatic move. */
+  preservesTurn?: (action: A) => boolean;
   /**
    * Optional turn clock. The host plays `timeout` for whoever is to move once
    * `ms` have passed since `since(s)` (a host Date.now() stamp; null = no clock).

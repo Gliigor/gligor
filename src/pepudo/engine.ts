@@ -22,6 +22,13 @@ export interface Bid {
   by: string;
 }
 
+export const PREDICTIONS = ["high", "exact", "low"] as const;
+export type Prediction = (typeof PREDICTIONS)[number];
+
+/** Judge the bid, from a spectator's point of view. */
+export const judgeBid = (qty: number, actual: number): Prediction =>
+  qty > actual ? "high" : qty < actual ? "low" : "exact";
+
 export interface Player {
   id: string;
   name: string;
@@ -29,6 +36,8 @@ export interface Player {
   count: number;
   bot: boolean;
   online: boolean;
+  prediction?: Prediction;
+  streak?: number;
 }
 
 export type Phase = "lobby" | "bidding" | "reveal" | "over";
@@ -63,6 +72,7 @@ export interface GameState {
 
 export type Action =
   | { type: "bid"; qty: number; face: number }
+  | { type: "predict"; bidId: number; prediction: Prediction }
   | { type: "dudo" }
   | { type: "calza" }
   | { type: "next" }
@@ -147,6 +157,7 @@ function log(s: GameState, text: string): GameState {
 function startRound(s: GameState, starter: string): GameState {
   const players = s.players.map((p) => ({
     ...p,
+    prediction: undefined,
     dice: Array.from({ length: p.count }, roll).sort((a, b) => a - b),
   }));
   const round = s.round + 1;
@@ -157,7 +168,7 @@ function startRound(s: GameState, starter: string): GameState {
 }
 
 function freshStart(s: GameState): GameState {
-  const players = s.players.map((p) => ({ ...p, count: MAX_DICE, dice: [] }));
+  const players = s.players.map((p) => ({ ...p, count: MAX_DICE, dice: [], streak: 0 }));
   const starter = players[Math.floor(Math.random() * players.length)].id;
   return startRound({ ...s, players, round: 0, winner: null, log: [] }, starter);
 }
@@ -194,7 +205,15 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       if (!isValidBid(s.bid, a.qty, a.face, totalDice(s))) throw new Error("That bid isn't high enough.");
       const bid = { qty: a.qty, face: a.face, by: pid };
       const next = nextAliveAfter(s, pid);
-      return log({ ...s, bid, turn: next }, `${playerName(s, pid)} bids ${bidText(bid)}.`);
+      const players = s.players.map((p) => p.prediction ? { ...p, prediction: undefined } : p);
+      return log({ ...s, players, bid, turn: next }, `${playerName(s, pid)} bids ${bidText(bid)}.`);
+    }
+    case "predict": {
+      // The bid creates the latest log entry. Predictions never advance the log or the turn.
+      if (s.phase !== "bidding" || !s.bid || a.bidId !== s.logSeq) throw new Error("That bid has already closed.");
+      if (!PREDICTIONS.includes(a.prediction)) throw new Error("Choose too high, exact or too low.");
+      if (s.players.find((p) => p.id === pid)?.count !== 0) throw new Error("Only eliminated players can predict.");
+      return { ...s, players: s.players.map((p) => p.id === pid ? { ...p, prediction: a.prediction } : p) };
     }
     case "dudo":
     case "calza": {
@@ -212,6 +231,10 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       else loser = pid;
 
       const players = s.players.map((p) => {
+        if (p.count === 0 && p.prediction) {
+          const right = p.prediction === judgeBid(bid.qty, actual);
+          return { ...p, streak: right ? (p.streak ?? 0) + 1 : 0 };
+        }
         if (p.id === loser) return { ...p, count: p.count - 1 };
         if (p.id === gainer) return { ...p, count: Math.min(MAX_DICE, p.count + 1) };
         return p;
@@ -228,7 +251,9 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
       const call = a.type === "dudo" ? "Dudo" : "Calza";
       const outcome = loser
         ? `${playerName(s, loser)} loses a die.`
-        : `${playerName(s, gainer)} wins a die${players.find((p) => p.id === gainer)!.count === s.players.find((p) => p.id === gainer)!.count ? " (already at 5)" : ""}.`;
+        : dice[pid].length >= MAX_DICE
+          ? `${callerName} is already at the maximum of ${MAX_DICE} dice.`
+          : `${callerName} wins a die.`;
       next = log(next, `${callerName} calls ${call} on ${bidText(bid)} — there were ${actual}. ${outcome}`);
 
       const focus = (loser ?? gainer)!;
@@ -245,10 +270,10 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
   }
 }
 
-/** What a given player is allowed to see: only their own dice until the reveal. */
+/** Only your own dice and prediction are visible before a call. */
 export function viewFor(s: GameState, pid: string): GameState {
   return {
     ...s,
-    players: s.players.map((p) => (p.id === pid ? p : { ...p, dice: [] })),
+    players: s.players.map((p) => (p.id === pid ? p : { ...p, dice: [], prediction: s.reveal ? p.prediction : undefined })),
   };
 }
