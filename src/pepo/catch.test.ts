@@ -15,7 +15,7 @@ function table(kind: Card["kind"] = 3, mode: Mode = "classic") {
   };
 }
 
-const playFirst = (s = table()) => pepo.apply(s, "A", { type: "play", id: 0 });
+const playFirst = (s: ReturnType<typeof pepo.create> = table()) => pepo.apply(s, "A", { type: "play", id: 0 });
 
 describe("PEPO catch pause at the table", () => {
   afterEach(() => { vi.useRealTimers(); });
