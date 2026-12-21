@@ -301,7 +301,9 @@ export const Board = ({ v, seat, canPlay, onSow, onBusy }: BoardProps) => {
             <b className="block text-sm text-[#ffda70]">{preview.label}</b>
             {confirm ? "Tap the same pit to sow" : "Gold marks the last egg"}
           </>
-        ) : confirm ? "Tap a pit to see the last egg" : "Turn on to check before sowing"}
+        ) : !canPlay || busy ? (
+            confirm ? "Preview on your next turn" : "One tap to sow on your turn"
+          ) : confirm ? "Tap a pit to see the last egg" : "Turn on to check before sowing"}
       </div>
     </div>
   );
