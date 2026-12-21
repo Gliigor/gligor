@@ -113,7 +113,12 @@ export interface GameState {
   /** Classic/Extreme: drew (or fired) this turn and may now play or pass. No Mercy: dug up a card that fits and must play it. */
   drew: boolean;
   /** No Mercy: cards waiting for the player to move, from stacked draw cards, and the smallest draw card that may go on top. */
-  stack: { total: number; min: number } | null;
+  stack: {
+    total: number;
+    min: number;
+    /** Players who emptied their hands on this stack, in play order. */
+    finishers?: string[];
+  } | null;
   /** No Mercy: a Pepe Roulette hit `victim`; they pick a colour, then turn cards over one at a time until it shows. */
   roulette: { victim: string; color: Color | null; flipped: number } | null;
   /** Someone went down to one card without shouting Pepo; anyone can catch them until the next move. */
@@ -130,6 +135,8 @@ export interface GameState {
   } | null;
   roundWinner: string | null;
   winner: string | null;
+  /** Host-only value of No Mercy hands recycled during this round. */
+  knockoutPoints?: number;
   log: LogEntry[];
   logSeq: number;
   /** Only the host keeps running totals. Guests receive the finished awards. */
@@ -210,6 +217,7 @@ export function cardName(c: Card, mode: Mode): string {
 
 /** Points a card is worth to the round's winner when it's left in someone's hand. */
 export const points = (c: Card) => (typeof c.kind === "number" ? c.kind : c.color === null ? 50 : 20);
+const handPoints = (hand: Card[]) => hand.reduce((sum, card) => sum + points(card), 0);
 
 export function fullDeck(mode: Mode): Card[] {
   const cards: Omit<Card, "id">[] = [];
@@ -364,8 +372,9 @@ function mercy(s: GameState): GameState {
     if (p.out || p.hand.length < MERCY) continue;
     const turnWasTheirs = s.turn === p.id;
     const after = turnWasTheirs ? seatAfter(s, p.id) : s.turn;
+    const knockoutPoints = (s.knockoutPoints ?? 0) + handPoints(p.hand);
     s = patch(s, p.id, (x) => ({ ...x, out: true, hand: [], count: 0, called: false }));
-    s = { ...s, draw: [...shuffle(p.hand), ...s.draw], deckLeft: s.draw.length + p.hand.length };
+    s = { ...s, knockoutPoints, draw: [...shuffle(p.hand), ...s.draw], deckLeft: s.draw.length + p.hand.length };
     s = log(s, `💀 ${p.name} hits ${p.hand.length} cards — knocked out by the Mercy rule!`);
     if (s.roulette?.victim === p.id) s = { ...s, roulette: null };
     if (turnWasTheirs) s = { ...s, turn: after, drew: false };
@@ -410,6 +419,7 @@ function deal(s: GameState, dealer: number): GameState {
     took: null,
     roundWinner: null,
     winner: null,
+    knockoutPoints: undefined,
     turn: players[(dealer + 1) % players.length].id,
   };
   return log(next, `Round ${next.round}. ${cardName(start, s.mode)} starts the pile.`);
@@ -435,7 +445,9 @@ export function removePlayer(s: GameState, id: string): GameState {
 // ---------------------------------------------------------------- playing
 
 function endRound(s: GameState, winner: string, lastStanding = false): GameState {
-  const gain = s.players.filter((p) => p.id !== winner).reduce((a, p) => a + p.hand.reduce((b, c) => b + points(c), 0), 0);
+  const gain = active(s)
+    .filter((p) => p.id !== winner)
+    .reduce((sum, p) => sum + handPoints(p.hand), s.knockoutPoints ?? 0);
   let next = patch(s, winner, (p) => ({ ...p, score: p.score + gain }));
   next = { ...next, turn: null, drew: false, exposed: null, stack: null, roulette: null, roundWinner: winner };
   const w = find(next, winner);
@@ -491,19 +503,22 @@ function play(s: GameState, pid: string, id: number, chosen?: Color, target?: st
   next = log(next, `${me.name} plays ${cardName(card, s.mode)}${needsColor ? ` and picks ${COLOR_NAME[chosen!]}` : ""}.`);
   if (dumped.length) next = log(next, `🗑️ …and dumps ${dumped.length} more ${COLOR_NAME[card.color!]} card${dumped.length === 1 ? "" : "s"}!`);
 
-  if (hand.length === 0) return endRound(next, pid);
+  // Even a final draw card can be countered in No Mercy.
+  const dv = mercyMode ? drawValue(card) : 0;
+  if (hand.length === 0 && !dv) return endRound(next, pid);
   if (hand.length === 1 && !me.called) next = { ...next, exposed: pid };
 
   const two = active(next).length === 2;
 
   if (mercyMode) {
-    const dv = drawValue(card);
     if (card.kind === "wildswirl4") {
       next = log({ ...next, dir: (next.dir * -1) as 1 | -1 }, "The pond swirls the other way.");
     }
     if (dv) {
       const total = (s.stack?.total ?? 0) + dv;
-      next = { ...next, stack: { total, min: dv } };
+      const stack = { ...s.stack, total, min: dv };
+      if (hand.length === 0) stack.finishers = [...(stack.finishers ?? []), pid];
+      next = { ...next, stack };
       next = log(next, `${playerName(next, seatAfter(next, pid))} faces ${total} cards — stack or take them!`);
       return nextTurn(next);
     }
@@ -593,7 +608,14 @@ function mercyDraw(s: GameState, pid: string): GameState {
   if (s.stack) {
     const [next, got] = take(s, pid, s.stack.total);
     const after = log(tookFlash({ ...next, stack: null }, pid, got.length), `😵 ${name} takes ${got.length} card${got.length === 1 ? "" : "s"}.`);
-    return mercy(nextTurn(after));
+    const settled = mercy(nextTurn(after));
+    if (settled.phase !== "playing") return settled;
+    // A counter can send the stack back to someone who had no cards left.
+    const winner = s.stack.finishers?.find((id) => {
+      const p = find(settled, id);
+      return !p.out && p.hand.length === 0;
+    });
+    return winner ? endRound(settled, winner) : settled;
   }
   if (s.drew) throw new Error("You found a card that fits — play it!");
   if (find(s, pid).hand.some((c) => canPlay(s, c))) throw new Error("You have a card that fits — play it.");
@@ -700,6 +722,7 @@ export function viewFor(s: GameState, pid: string): GameState {
   return {
     ...s,
     stats: undefined,
+    knockoutPoints: undefined,
     awards: s.phase === "over" ? matchAwards(s) : undefined,
     draw: [],
     deckLeft: s.draw.length,

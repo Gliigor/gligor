@@ -32,7 +32,8 @@ function FusePile({ total }: { total: number }) {
 export function StackWarning({ v, me }: { v: GameState; me: string }) {
   const visible = useStageVisible();
   const target = v.players.find((p) => p.id === v.turn)!;
-  const { total, min } = v.stack!;
+  const { total, min, finishers } = v.stack!;
+  const returned = finishers?.includes(target.id);
   const { chain, projected, out, heat } = stackPreview(total, target.count, v);
   useEffect(() => {
     if (!visible) return;
@@ -51,11 +52,16 @@ export function StackWarning({ v, me }: { v: GameState; me: string }) {
         <p className="truncate text-sm font-bold text-[#fff7dc] sm:text-base">
           {total} cards for {target.id === me ? "you" : target.name}
         </p>
-        <p className="text-xs text-[#ffdfba]">Stack +{min} or higher to pass</p>
+        <p className="text-xs text-[#ffdfba]">{returned ? "No cards left to counter" : `Stack +${min} or higher to pass`}</p>
         <p className="mt-1 text-xs font-bold text-[#fff5d4]">
           If taken · {target.count} → {projected}/{MERCY}
           {out && <strong className="ml-1.5 rounded bg-[#ffd897] px-1 text-[#671213]">OUT</strong>}
         </p>
+        {finishers?.length ? (
+          <p className="mt-1 text-xs text-[#ffd897]">
+            {returned ? "Final card · The stack came back." : "Final card · No win yet. The stack can come back."}
+          </p>
+        ) : null}
       </div>
       {chain.length > 1 && (
         <div className="pepo-chain" aria-label="Stacked draw cards">
