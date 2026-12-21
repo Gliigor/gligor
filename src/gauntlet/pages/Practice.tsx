@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { RefreshCw, RotateCcw } from "lucide-react";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import type { GameResult } from "../contract";
@@ -27,6 +27,7 @@ export default function Practice() {
 
 function PracticeGame({ id }: { id: string }) {
   const [params, setParams] = useSearchParams();
+  const results = useLocation().state?.results;
   const seed = params.get("seed") || "";
   const systemReduced = useReducedMotion();
   const [reduced, setReduced] = useState<boolean | null>(null);
@@ -99,6 +100,11 @@ function PracticeGame({ id }: { id: string }) {
         </section>
 
         <div className="flex flex-wrap justify-center gap-2">
+          {results && (
+            <Link to={results} replace className="gx-btn gx-btn-ghost">
+              Back to results
+            </Link>
+          )}
           <button className="gx-btn gx-btn-primary" onClick={() => setParams({ seed: randomSeed() })}>
             <RefreshCw size={16} aria-hidden /> New puzzle
           </button>
