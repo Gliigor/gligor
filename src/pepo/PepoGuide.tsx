@@ -136,6 +136,10 @@ export function PepoGuide({ initialMode = "extreme" }: { initialMode?: Mode }) {
                 For example, play +4 on +2 and the next player faces six cards. They need +4 or higher.
                 Taking the stack ends your turn.
               </p>
+              <p>
+                <b>Last card?</b> Even a final +4 can be countered with +4 or higher. If the stack comes back to you,
+                you must take it. Once someone draws, the first player who went out and still has no cards wins.
+              </p>
               <Examples cards={stackCards} mode={mode} />
               <p className="rounded-xl border border-gx-warn/40 bg-gx-warn/10 p-3">
                 <b className="text-gx-warn">Mercy rule</b> · Reach {MERCY} cards and you’re out for the round.
