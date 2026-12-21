@@ -53,16 +53,20 @@ const GameTiles = ({
         </>
       );
       const cls = `block rounded-2xl border px-3 py-2.5 text-left transition ${
-        current === g.id ? "border-[#f5d37a] bg-[#f5d37a]/15" : "border-white/15 bg-black/25 hover:border-[#f5d37a]/60"
-      } ${tooMany ? "opacity-60" : ""}`;
+        current === g.id ? "border-[#f5d37a] bg-[#f5d37a]/15" : "border-white/15 bg-black/25"
+      } ${tooMany ? "opacity-60" : pick || solo ? "hover:border-[#f5d37a]/60" : ""}`;
       return pick ? (
         <button key={g.id} type="button" className={cls} onClick={() => pick(g.id)} disabled={tooMany}>
           {body}
         </button>
-      ) : (
+      ) : solo ? (
         <Link key={g.id} to={`${g.path}?solo=1`} className={cls} onClick={solo}>
           {body}
         </Link>
+      ) : (
+        <div key={g.id} className={cls}>
+          {body}
+        </div>
       );
     })}
   </div>
