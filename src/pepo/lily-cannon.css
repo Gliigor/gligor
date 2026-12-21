@@ -38,8 +38,8 @@
 }
 .lily-cannon button:disabled .lily-hint { background: #092117; color: #abc7a2; }
 .lily-aim {
-  transform-box: view-box;
-  transform-origin: center;
+  /* The SVG viewBox is centred on (0, 0), the pivot of the barrel. */
+  transform-origin: 0 0;
   transform: rotate(var(--aim));
   transition: transform 130ms ease-out;
 }
