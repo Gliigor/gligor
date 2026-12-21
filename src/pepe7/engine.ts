@@ -514,7 +514,7 @@ export function viewFor(s: GameState): GameState {
   return { ...s, draw: [], deckLeft: s.draw.length };
 }
 
-/** Chance that the next card busts this player, counting every card that has been seen. */
+/** Duplicate probability before Second Chance protection. Bots also use this for multi-card estimates. */
 export function bustOdds(s: GameState, p: Player): number {
   if (!p.nums.length) return 0;
   // Unseen cards = the full deck minus everything face up (tables, cards being handed out, discard pile).
@@ -535,4 +535,12 @@ export function bustOdds(s: GameState, p: Player): number {
   if (total <= 0) return 0;
   const bad = p.nums.reduce((a, n) => a + (unseen.get(n) ?? 0), 0);
   return Math.min(1, bad / total);
+}
+
+/** On an empty deck the next draw comes from the reshuffled discard pile. */
+export function nextCardRisk(s: GameState, p: Player) {
+  const duplicate = s.deckLeft === 0 && s.discard.length
+    ? s.discard.filter((c) => isNumber(c) && p.nums.includes(c)).length / s.discard.length
+    : bustOdds(s, p);
+  return { bust: p.chance ? 0 : duplicate, spendChance: p.chance ? duplicate : 0 };
 }

@@ -8,7 +8,7 @@ import {
   GameState,
   Player,
   actionLabel,
-  bustOdds,
+  nextCardRisk,
   isModifier,
   isNumber,
   owesClap,
@@ -256,7 +256,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const myChoice = choosing?.by === c.me ? choosing : null;
   const myTurn = !choosing && waiting === c.me;
   const dealerId = v.players[v.dealer]?.id;
-  const odds = me && myTurn ? bustOdds(v, me) : 0;
+  const risk = me && myTurn ? nextCardRisk(v, me) : null;
 
   return (
     <div className="space-y-3">
@@ -402,14 +402,16 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             </div>
           )}
 
-          {myTurn && (
+          {risk && (
             <>
               <p className="mt-1 text-xs text-[#cfe0c4]">
-                Chance the next card busts you:{" "}
-                <b className={odds > 0.3 ? "text-red-300" : odds > 0.15 ? "text-[#ffd54a]" : "text-[#b7f27a]"}>
-                  {Math.round(odds * 100)}%
-                </b>
-                {me.chance && odds > 0 && " (your Second Chance would save you)"}
+                Bust on the next card{" "}
+                <b className={risk.bust > 0.3 ? "text-red-300" : risk.bust > 0.15 ? "text-[#ffd54a]" : "text-[#b7f27a]"}>
+                  {Math.round(risk.bust * 100)}%
+                </b>{" "}
+                {me.chance && (
+                  <span className="whitespace-nowrap">· Use Second Chance <b className="text-[#f48fb1]">{Math.round(risk.spendChance * 100)}%</b></span>
+                )}
               </p>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <button className={`${btn} bg-[#b7f27a] text-lg text-[#0d2b1b]`} onClick={() => c.act({ type: "hit" })}>
