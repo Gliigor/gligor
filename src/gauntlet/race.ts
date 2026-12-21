@@ -80,11 +80,31 @@ export interface Split {
 }
 
 export interface RunResult {
+  /** Per finish, shared in links. A live participant's persistent ID stays out of links. */
+  resultId?: string;
   name: string;
   code: string;
   plan: string[];
   splits: Split[];
   finishedAt: number;
+}
+
+export type Rival = RunResult & { participantId?: string };
+
+// Old links lack IDs. Their canonical result is enough to recognise a repeated link.
+const resultKey = (r: RunResult) => r.resultId ?? encodeResult(r);
+export const rivalKey = (r: Rival) => r.participantId ? `live:${r.participantId}` : `link:${resultKey(r)}`;
+
+export function updateRivals(list: Rival[], result: RunResult, participantId?: string): Rival[] {
+  const key = resultKey(result);
+  const live = participantId ? list.findIndex((r) => r.participantId === participantId) : -1;
+  const linked = list.findIndex((r) => (!participantId || !r.participantId) && resultKey(r) === key);
+  // Receiving a link after the matching live finish must preserve the live ID.
+  if (!participantId && linked >= 0) return list;
+  const index = live >= 0 ? live : linked;
+  const next = { ...result, participantId };
+  if (index < 0) return [...list, next].slice(-8);
+  return list.map((r, i) => i === index ? next : r).filter((_, i) => i === index || i !== linked);
 }
 
 /** A round's bonus (negative) or penalty (positive). Results from before bonuses existed used a flat minute. */
@@ -117,6 +137,7 @@ const CHAR_OUTCOME: Record<string, Outcome> = { s: "solved", f: "failed", k: "sk
 export function encodeResult(r: RunResult): string {
   const body = {
     v: 2,
+    id: r.resultId,
     n: r.name.slice(0, 16),
     c: r.code,
     g: r.plan.join("."),
@@ -152,7 +173,8 @@ export function decodeResult(raw: string | null | undefined): RunResult | null {
       });
     }
     if (!isCode(b.c) || splits.length !== plan.length) return null;
-    return { name: b.n.slice(0, 16) || "Friend", code: b.c, plan, splits, finishedAt: Number(b.f) * 1000 || 0 };
+    const resultId = typeof b.id === "string" && /^[a-z0-9-]{1,64}$/i.test(b.id) ? b.id : undefined;
+    return { resultId, name: b.n.slice(0, 16) || "Friend", code: b.c, plan, splits, finishedAt: Number(b.f) * 1000 || 0 };
   } catch {
     return null;
   }
@@ -249,11 +271,10 @@ export const storage = {
   /** The run the player is "on" in the numbered sequence. */
   currentIndex: () => read<number>("gauntlet:current") ?? 0,
   setCurrentIndex: (i: number) => write("gauntlet:current", i),
-  rivals: (code: string, plan: string[]) => read<RunResult[]>(`gauntlet:rivals:${code}:${plan.join(".")}`) ?? [],
-  addRival: (r: RunResult) => {
+  rivals: (code: string, plan: string[]) => read<Rival[]>(`gauntlet:rivals:${code}:${plan.join(".")}`) ?? [],
+  addRival: (r: RunResult, participantId?: string) => {
     const key = `gauntlet:rivals:${r.code}:${r.plan.join(".")}`;
-    const list = (read<RunResult[]>(key) ?? []).filter((x) => x.name !== r.name);
-    write(key, [...list, r].slice(-8));
+    write(key, updateRivals(read<Rival[]>(key) ?? [], r, participantId));
   },
 };
 
