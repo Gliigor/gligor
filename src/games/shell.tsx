@@ -274,6 +274,8 @@ interface TableProps<S extends BaseState, A extends AnyAction> {
   meta: GameMeta;
   /** Extra lobby controls (e.g. game length). */
   lobbyExtra?: (c: Controller<S, A>, v: S) => ReactNode;
+  /** Optional game-specific setup when playing against bots. */
+  soloLobby?: (c: Controller<S, A>, v: S) => ReactNode;
   /** The game itself, once started. */
   children: (c: Controller<S, A>, v: S) => ReactNode;
 }
@@ -283,6 +285,7 @@ function Table<S extends BaseState, A extends AnyAction>({
   def,
   meta,
   lobbyExtra,
+  soloLobby,
   children,
   onLeave,
   party,
@@ -360,10 +363,12 @@ function Table<S extends BaseState, A extends AnyAction>({
       </div>
       {statusBar && <div className="mb-3">{statusBar}</div>}
 
-      {v.phase === "lobby" ? (
-        <Lobby c={c} v={v} meta={meta} maxPlayers={def.maxPlayers} extra={lobbyExtra?.(c, v)} onLeave={onLeave} party={party} />
-      ) : (
+      {v.phase !== "lobby" ? (
         children(c, v)
+      ) : !party && c.isHost && soloLobby ? (
+        soloLobby(c, v)
+      ) : (
+        <Lobby c={c} v={v} meta={meta} maxPlayers={def.maxPlayers} extra={lobbyExtra?.(c, v)} onLeave={onLeave} party={party} />
       )}
     </Felt>
   );

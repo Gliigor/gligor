@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { party } from "./def";
+import { eligibleGames, party } from "./def";
 
 const join = (s: ReturnType<typeof party.create>, id: string) =>
   party.addPlayer(s, { id, name: id, bot: false });
@@ -67,6 +67,22 @@ describe("optional game votes", () => {
     const solo = join(party.create(), "host");
     expect(() => party.apply(solo, "host", { type: "openVote" })).toThrow();
     expect(party.apply(solo, "host", { type: "pick", game: "pepo" }).go).toBe(1);
-    expect(() => table("a", "b", "c", "d", "e", "f", "g")).toThrow();
+  });
+
+  it("offers Pepe Splash at every supported group size", () => {
+    for (let size = 2; size <= 8; size++) {
+      expect(eligibleGames(size).find((game) => game.id === "splash")).toMatchObject({
+        name: "Pepe Splash", path: "/splash", min: 2, max: 8,
+      });
+    }
+  });
+
+  it.each([7, 8])("lets a group of %i vote for Pepe Splash and launch it", (size) => {
+    const ids = Array.from({ length: size }, (_, i) => String(i));
+    const s = vote(table(...ids), "1", "splash");
+    const result = party.apply(s, "0", { type: "reveal" });
+    expect(result.poll).toEqual({ phase: "closed", counts: { splash: 1 } });
+    const picked = party.apply(result, "0", { type: "pick", game: "splash" });
+    expect(party.viewFor(picked, "1")).toMatchObject({ game: "splash", go: 1, poll: null });
   });
 });
