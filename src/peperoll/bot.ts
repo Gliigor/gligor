@@ -1,6 +1,6 @@
 // The Pepe Roll bot: for every way of keeping dice it rolls the rest a few
 // dozen times in its head, and keeps what gives the best box on average.
-import { Action, CATS, Cat, GameState, MAX_ROLLS, Player, UPPER, UPPER_BONUS_AT, options, upperTotal } from "./engine";
+import { Action, CATS, Cat, GameState, MAX_ROLLS, Player, UPPER, UPPER_BONUS_AT, options, upperTotal, viewFor } from "./engine";
 
 export { botName } from "@/pepe7/bot";
 
@@ -84,7 +84,21 @@ function greedyKeep(p: Player, d: number[]): boolean[] {
   return runLen >= 4 && c[face] < 3 && (p.card.small === undefined || p.card.large === undefined) ? runKeep : sameKeep;
 }
 
+// A three-round duel rewards high scores now. Plan from the same private
+// dice the player can see, without looking ahead at the host's shared rolls.
+function duelMove(s: GameState, id: string, bank = false): Action {
+  const me = s.players.find((p) => p.id === id)!;
+  const opts = options(me, s.dice);
+  const cat = CATS.filter((c) => opts[c] !== undefined).sort((a, b) => opts[b]! - opts[a]!)[0];
+  if (bank || s.rolls === MAX_ROLLS || opts[cat]! >= 25) return { type: "score", cat };
+  const keep = greedyKeep(me, s.dice);
+  if (keep.every(Boolean)) return { type: "score", cat };
+  const i = keep.findIndex((k, pos) => k !== s.held[pos]);
+  return i < 0 ? { type: "roll" } : { type: "hold", i };
+}
+
 export function botMove(s: GameState, id: string): Action {
+  if (s.duel) return duelMove(viewFor(s, id), id);
   const p = s.players.find((x) => x.id === id)!;
   if (s.rolls === 0) return { type: "roll" };
   const now = best(p, s.dice);
@@ -113,6 +127,7 @@ export function botMove(s: GameState, id: string): Action {
 }
 
 export function safeMove(s: GameState, id: string): Action {
+  if (s.duel) return duelMove(viewFor(s, id), id, true);
   const p = s.players.find((x) => x.id === id)!;
   if (s.rolls === 0) return { type: "roll" };
   return { type: "score", cat: best(p, s.dice).cat };

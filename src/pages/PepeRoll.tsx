@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Dices } from "lucide-react";
+import { DuelPanel, DuelProgress, ModePicker } from "@/peperoll/Duel";
 import { PepeDie } from "@/peperoll/Dice";
 import {
   Action,
@@ -14,8 +15,10 @@ import {
   UPPER,
   UPPER_BONUS,
   UPPER_BONUS_AT,
+  duelRevealed,
   lowerTotal,
   nameOf,
+  oneDieLeft,
   options,
   total,
   upperBonus,
@@ -36,7 +39,8 @@ type Ctl = Controller<View, Action | SocialAction>;
 
 const rules = (
   <Rules>
-    <li>13 rounds. On your turn, roll the five dice up to 3 times.</li>
+    <li><b>Classic</b> · Take turns over 13 rounds. Roll the five dice up to 3 times per turn.</li>
+    <li><b>Same dice</b> · Play 3 rounds together. You start with the same dice. Each rerolled position gets the same number for everyone on that attempt. Choose your holds in secret and lock one unused box. Compare all rolls when everyone locks in.</li>
     <li>Between rolls, tap dice to keep them. Only the others are rolled again.</li>
     <li>Then fill one empty box on your scorecard, even if it scores 0. Every box is used once.</li>
     <li>
@@ -51,7 +55,7 @@ const rules = (
       <b>PEPE!</b> is five of a kind: 50. Roll another one later and get <b>+{PEPE_BONUS}</b>, and use it as a joker: its
       number's box if that's empty, otherwise any lower box for full points.
     </li>
-    <li>Most points after 13 rounds wins. The 1 on the dice is a Pepe.</li>
+    <li>Most points at the end wins. The 1 on the dice is a Pepe.</li>
   </Rules>
 );
 
@@ -190,6 +194,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const mobile = useIsMobile();
   const cheers = useCheers(v.social);
   const tumble = useFlash(v.rolls ? v.roll.seq : undefined, 750, "dice");
+  const chase = oneDieLeft(v);
   const s = v.scored;
   const big = s && (s.bonus || (s.cat === "pepe" && s.points > 0));
   const sound = big ? "brilliant" : s?.points === 0 ? "mistake" : s?.points >= 25 ? "great" : "card";
@@ -209,7 +214,9 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
   const canHold = myTurn && v.rolls > 0 && v.rolls < MAX_ROLLS;
   const canRoll = myTurn && v.rolls < MAX_ROLLS && !(v.rolls > 0 && v.held.every(Boolean));
   const left = MAX_ROLLS - v.rolls;
-  const hint = !myTurn
+  const hint = v.duel && !myTurn
+    ? duelRevealed(v) ? "Your final roll" : "Locked in · waiting for the table…"
+    : !myTurn
     ? v.phase === "playing"
       ? v.rolls === 0
         ? `${turnName} is about to roll…`
@@ -229,6 +236,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-3">
+      {v.duel && <DuelProgress v={v} me={c.me} />}
       {/* the dice */}
       <section
         className={`relative rounded-3xl border p-4 text-center transition ${
@@ -250,12 +258,18 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           </div>
         )}
         <p className={`mb-3 text-sm font-bold ${myTurn ? "text-[#f5d37a]" : "text-[#a9c7a0]"}`}>{over ? "Game over" : hint}</p>
-        <div className="flex items-center justify-center gap-2 sm:gap-3">
+        {chase && (
+          <p role="status" className={`mb-4 text-sm font-black ${tumble ? "text-[#f5d37a]" : chase.hit ? "text-[#9be86c]" : "text-[#fff1c4]"}`}>
+            {tumble ? `One die to go · need a ${chase.face}` : chase.result}
+          </p>
+        )}
+        <div className="flex items-center justify-center gap-1.5 sm:gap-3">
           {v.dice.map((d, i) => (
             <PepeDie
               key={`${i}-${tumble && v.roll.rolled[i] ? v.roll.seq : "still"}`}
               face={d}
-              size={mobile ? 50 : 64}
+              size={mobile ? 44 : 64}
+              glow={tumble && chase?.loose === i}
               held={v.phase === "playing" && v.rolls > 0 && v.held[i]}
               rolling={tumble && v.roll.rolled[i]}
               onClick={canHold ? () => c.act({ type: "hold", i }) : undefined}
@@ -263,7 +277,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             />
           ))}
         </div>
-        {v.phase === "playing" && (
+        {v.phase === "playing" && (!v.duel || myTurn) && (
           <div className="mt-5 flex items-center justify-center gap-3">
             {myTurn && (
               <button
@@ -303,9 +317,9 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         )}
       </section>
 
-      <Scorecard c={c} v={v} />
+      {v.duel ? <DuelPanel v={v} me={c.me} isHost={c.isHost} act={c.act} /> : <Scorecard c={c} v={v} />}
 
-      <div className="rounded-xl border border-white/10 bg-black/30 p-3 text-xs text-[#a9c7a0]">
+      {!v.duel && <div className="rounded-xl border border-white/10 bg-black/30 p-3 text-xs text-[#a9c7a0]">
         {[...v.log]
           .reverse()
           .slice(0, 5)
@@ -314,7 +328,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
               {l.text}
             </p>
           ))}
-      </div>
+      </div>}
       {rules}
 
       <ChatPanel social={v.social} me={c.me} send={(text) => c.act({ type: "chat", text })} />
@@ -325,7 +339,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
 };
 
 const PepeRoll = () => (
-  <GamePage def={peperoll} meta={meta}>
+  <GamePage def={peperoll} meta={meta} lobbyExtra={(c, v) => <ModePicker v={v} isHost={c.isHost} act={c.act} />}>
     {(c, v) => <Game c={c} v={v} />}
   </GamePage>
 );
