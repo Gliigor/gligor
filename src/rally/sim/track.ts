@@ -24,6 +24,7 @@ const RULES_FROM: [string, number][] = [
   ["2026-12-18", 5],
   ["2026-12-19", 6],
   ["2026-12-21", 7],
+  ["2026-12-23", 8],
 ];
 export function rulesFor(day: string): number {
   let v = 4;
@@ -39,8 +40,14 @@ export function rulesFor(day: string): number {
  *      brake test, chicane, drag strip or esses), a "character" per day (flowing
  *      or technical), more varied hills, a third tricky-spot type (a bend that
  *      tightens) and a scenery theme per day.
+ *  3 — from 23 Dec 2026: four or five braking corners, a road that gets wider
+ *      and narrower, and wide corners with two extra lines to pick from: a
+ *      groomed "carve lane" round the outside and deep snow on the inside.
  */
-const LAYOUT_FROM: [string, number][] = [["2026-12-19", 2]];
+const LAYOUT_FROM: [string, number][] = [
+  ["2026-12-19", 2],
+  ["2026-12-23", 3],
+];
 export function layoutFor(day: string): number {
   let v = 1;
   for (const [from, ver] of LAYOUT_FROM) if (day >= from) v = ver;
@@ -60,7 +67,23 @@ export interface Turn {
   /** One of the day's few tricky spots: a hairpin or a quick S-bend. */
   hard: boolean;
   /** What the warning sign says (layout 2 and later). */
-  kind?: "hairpin" | "sbend" | "tightens";
+  kind?: HardKind;
+}
+
+/**
+ * A lane with its own surface (layout 3).
+ *  carve  — groomed snow round the outside of a wide corner: steering costs no
+ *           speed there and the car turns in harder, but it's the long way round.
+ *  powder — deep snow on the inside: the short way, but it drags.
+ */
+export interface Lane {
+  kind: "carve" | "powder";
+  s0: number;
+  s1: number;
+  /** Which side of the road, +1 = right. */
+  side: number;
+  /** Width in metres, measured from the road edge. */
+  width: number;
 }
 
 export interface Track {
@@ -84,15 +107,21 @@ export interface Track {
   turns: Turn[];
   /** Where each jump's lip is. */
   jumps: number[];
+  /** Lanes with their own surface (empty before layout 3). */
+  lanes: Lane[];
   /** Seed for scenery (trees, rocks) so it also changes every day. */
   sceneSeed: number;
 }
 
-type HardKind = "hairpin" | "sbend" | "tightens";
-type Piece = { kind: "straight"; len: number; jump: boolean } | { kind: "turn"; radius: number; angle: number; hard?: boolean; label?: HardKind };
+export type HardKind = "hairpin" | "sbend" | "tightens" | "square";
+/** `w` is the road width on this piece; `lanes` gives a corner its carve lane and deep-snow inside. */
+type Piece =
+  | { kind: "straight"; len: number; jump: boolean; w?: number }
+  | { kind: "turn"; radius: number; angle: number; hard?: boolean; label?: HardKind; w?: number; lanes?: boolean };
 
 export function makeTrack(day: string): Track {
   const layout = layoutFor(day);
+  if (layout >= 3) return makeTrack3(day, layout);
   if (layout >= 2) return makeTrack2(day, layout);
   const seed = hashSeed("pepe-rally/" + day);
   const r = rng(seed);
@@ -288,6 +317,124 @@ function makeTrack2(day: string, layout: number): Track {
   return finishTrack(day, layout, pieces, r, pick(0.35, 1.7));
 }
 
+/** Layout 3: more corners to brake for, and a road that opens up so there's more than one way through. */
+function makeTrack3(day: string, layout: number): Track {
+  const r = rng(hashSeed(`pepe-rally/layout${layout}/` + day));
+  const pick = (a: number, b: number) => a + (b - a) * r();
+  const side = () => (r() < 0.5 ? -1 : 1);
+  const target = 1400;
+
+  const pieces: Piece[] = [];
+  let heading = 0;
+  let len = 0;
+  let jumps = 0;
+  let lastWasTurn = false;
+  const roomFor = (dir: number) => (dir > 0 ? MAX_HEADING - heading : MAX_HEADING + heading);
+  const addTurn = (radius: number, angle: number, w: number, extra: { hard?: boolean; label?: HardKind; lanes?: boolean } = {}) => {
+    pieces.push({ kind: "turn", radius: Math.round(radius), angle, w, ...extra });
+    heading += angle;
+    len += radius * Math.abs(angle);
+    lastWasTurn = true;
+  };
+  const addStraight = (sl: number, w: number, jump = false) => {
+    pieces.push({ kind: "straight", len: Math.round(sl), jump, w });
+    len += Math.round(sl);
+    lastWasTurn = false;
+  };
+
+  const flow = r();
+  const tightP = 0.4 - 0.25 * flow;
+  const sweepP = 0.15 + 0.3 * flow;
+  const straightP = pick(0.14, 0.26);
+
+  // The start: one of five openings.
+  addStraight(pick(45, 80), WIDTH);
+  const open = Math.floor(r() * 5);
+  const d0 = side();
+  if (open === 0) addTurn(pick(110, 160), pick(0.6, 1.0) * d0, pick(14, 18));
+  else if (open === 1) addTurn(pick(28, 36), pick(1.1, 1.4) * d0, pick(15, 18));
+  else if (open === 2) {
+    const a = pick(0.55, 0.8);
+    addTurn(pick(38, 52), a * d0, 15);
+    addStraight(pick(6, 14), 15);
+    addTurn(pick(38, 52), -a * d0, 15);
+  } else if (open === 3) {
+    addStraight(pick(60, 90), WIDTH);
+    addTurn(pick(26, 34), pick(1.1, 1.4) * d0, pick(15, 18));
+  } else
+    for (let k = 0; k < 3; k++) {
+      const dir = k % 2 ? -d0 : d0;
+      addTurn(pick(55, 75), Math.min(pick(0.45, 0.65), roomFor(dir) - 0.02) * dir, pick(13, 17));
+    }
+  addStraight(pick(15, 35), WIDTH);
+
+  // Four or five braking corners, spread over the track. The first is always a wide one with
+  // both lanes, so every day has at least one real choice of line.
+  const hardCount = 4 + (r() < 0.4 ? 1 : 0);
+  const first = len + 40;
+  const span = (target - 170 - first) / hardCount;
+  const hardAt: number[] = [];
+  for (let k = 0; k < hardCount; k++) hardAt.push(Math.round(first + span * (k + pick(0, 0.35))));
+  let made = 0;
+
+  while (len < target - 90 || hardAt.length) {
+    if (hardAt.length && (len >= hardAt[0] || len >= target - 90)) {
+      hardAt.shift();
+      const dir = heading <= 0 ? 1 : -1;
+      const room = roomFor(dir) - 0.02;
+      const kind = r();
+      const wide = made === 0 || r() < 0.5;
+      made++;
+      if (wide || kind < 0.3) {
+        // Wide hairpin or square corner: swing out onto the carve lane, or dive through the deep snow.
+        const angle = Math.min(pick(1.45, 2.4), room);
+        const w = wide ? pick(21, 25) : pick(15, 18);
+        addStraight(pick(45, 75), WIDTH);
+        addTurn(wide ? pick(25, 31) : pick(19, 25), angle * dir, w, { hard: true, label: angle > 1.7 ? "hairpin" : "square", lanes: wide });
+      } else if (kind < 0.6) {
+        addStraight(pick(45, 75), WIDTH);
+        const total = Math.min(pick(1.3, 1.9), room);
+        const a1 = total * pick(0.35, 0.5);
+        const w = pick(14, 18);
+        addTurn(pick(46, 60), a1 * dir, w, { hard: true, label: "tightens" });
+        addTurn(pick(20, 26), (total - a1) * dir, w, { hard: true, label: "tightens" });
+      } else {
+        // S-bend. On a wide one you can straighten the line right out.
+        addStraight(pick(45, 75), WIDTH);
+        const a = Math.min(pick(0.75, 1.1), room);
+        const w = pick(14, 20);
+        addTurn(pick(20, 28), a * dir, w, { hard: true, label: "sbend" });
+        addStraight(pick(4, 10), w);
+        addTurn(pick(20, 28), -a * dir, w, { hard: true, label: "sbend" });
+      }
+      addStraight(pick(25, 45), pick(13, 16));
+      continue;
+    }
+    const roll = r();
+    if (lastWasTurn && roll < straightP) {
+      const sl = Math.round(roll < 0.06 ? pick(110, 140) : pick(25, 60));
+      const jump = sl >= 110 && jumps < 2 && len > 250 && r() < 0.6;
+      if (jump) jumps++;
+      addStraight(sl, jump ? 15 : pick(12, 16), jump);
+      continue;
+    }
+    const style = r();
+    const tight = style < tightP;
+    const sweep = style > 1 - sweepP;
+    const radius = tight ? pick(28, 45) : sweep ? pick(95, 160) : pick(48, 85);
+    let angle = tight ? pick(0.8, 1.4) : pick(0.45, 1.1);
+    let dir = side();
+    if (heading > 0.5 && r() < 0.75) dir = -1;
+    if (heading < -0.5 && r() < 0.75) dir = 1;
+    if (roomFor(dir) < 0.3) dir = -dir;
+    angle = Math.min(angle, roomFor(dir));
+    if (angle < 0.25) continue;
+    addTurn(radius, angle * dir, sweep ? pick(15, 20) : pick(12.5, 17));
+  }
+  pieces.push({ kind: "straight", len: 110, jump: false, w: WIDTH });
+  return finishTrack(day, layout, pieces, r, pick(0.35, 1.7));
+}
+
 /** Turn the list of pieces into a sampled track with hills, banking and checkpoints. */
 function finishTrack(day: string, layout: number, pieces: Piece[], r: () => number, hilliness: number): Track {
   const pick = (a: number, b: number) => a + (b - a) * r();
@@ -298,6 +445,8 @@ function finishTrack(day: string, layout: number, pieces: Piece[], r: () => numb
   const ks: number[] = [0];
   const turns: Turn[] = [];
   const jumpAt: number[] = [];
+  const lanes: Lane[] = [];
+  const ws: number[] = [WIDTH];
   let x = 0;
   let z = 0;
   let h = 0;
@@ -315,15 +464,28 @@ function finishTrack(day: string, layout: number, pieces: Piece[], r: () => numb
     if (p.kind === "straight") {
       const n = Math.round(p.len / DS);
       if (p.jump) jumpAt.push((xs.length - 1) * DS + Math.min(40, p.len * 0.3) + 18);
-      for (let i = 0; i < n; i++) step(0);
+      for (let i = 0; i < n; i++) {
+        step(0);
+        ws.push(p.w ?? WIDTH);
+      }
     } else {
       const arc = p.radius * Math.abs(p.angle);
       const n = Math.max(2, Math.round(arc / DS));
       const s0 = (xs.length - 1) * DS;
-      for (let i = 0; i < n; i++) step(p.angle / n);
+      for (let i = 0; i < n; i++) {
+        step(p.angle / n);
+        ws.push(p.w ?? WIDTH);
+      }
       const turn: Turn = { s0, s1: (xs.length - 1) * DS, dir: p.angle > 0 ? 1 : -1, radius: p.radius, hard: !!p.hard };
       if (p.label) turn.kind = p.label;
       turns.push(turn);
+      if (p.lanes) {
+        lanes.push({ kind: "carve", s0: s0 - 6, s1: turn.s1 + 6, side: -turn.dir, width: 5.5 });
+        // The deep snow sits on the apex, leaving the way in and out clear.
+        const mid = (s0 + turn.s1) / 2;
+        const reach = Math.min(16, (turn.s1 - s0) * 0.3);
+        lanes.push({ kind: "powder", s0: mid - reach, s1: mid + reach, side: turn.dir, width: 6 });
+      }
     }
   }
   const n = xs.length;
@@ -374,7 +536,14 @@ function finishTrack(day: string, layout: number, pieces: Piece[], r: () => numb
     bank[i] = sum / c;
   }
 
+  // Widths blend into each other over about 30 m, so the barriers curve in and out.
   const w = new Float64Array(n).fill(WIDTH);
+  if (layout >= 3)
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      for (let j = i - 8; j <= i + 8; j++) sum += ws[clamp(j, 0, n - 1)];
+      w[i] = sum / 17;
+    }
   const finish = length - 70;
   const checkpoints: number[] = [];
   const CP = 5;
@@ -397,6 +566,7 @@ function finishTrack(day: string, layout: number, pieces: Piece[], r: () => numb
     finish,
     turns,
     jumps: jumpAt,
+    lanes,
     sceneSeed: hashSeed("pepe-rally-scene/" + day),
   };
 }

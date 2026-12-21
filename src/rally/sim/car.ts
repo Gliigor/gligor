@@ -7,7 +7,7 @@
  * the snow. Crash barriers line the road: brushing one costs speed, hitting one
  * head-on nearly stops you, so the clean line is the fast line.
  */
-import { DS, Track } from "./track";
+import { DS, Lane, Track } from "./track";
 import { clamp, dcos, dsin, wrap } from "./dmath";
 
 export const HZ = 60;
@@ -47,6 +47,9 @@ const STEER_SCRUB = 0.09;
 const V7_POWER_LOSS = 0.4;
 const V7_SCRUB = 0.07;
 const V7_SCRUB_CAP = 25;
+/** Rules 8: how much harder the car turns on a carve lane, and the drag of deep snow (m/s², at speed). */
+const CARVE_TURN = 1.3;
+const POWDER_DRAG = 7;
 const REVERSE = 12;
 const REV_MAX = 14;
 const STEER = 2.7;
@@ -85,6 +88,13 @@ export interface Car {
    * car crossed the line between two steps, so times aren't stuck on 1/60 s steps.
    */
   exact: number | null;
+  /**
+   * When each checkpoint was crossed, to a thousandth of a tick. For display only:
+   * `splits` stays on whole ticks because practice runs use it to pick key presses.
+   */
+  exactSplits: number[];
+  /** The special surface under the car, if any (rules 8). */
+  surface: Lane["kind"] | null;
   /** Set for one step when the car hits a barrier, with the impact speed (for sound/shake). */
   bump: number;
   /** True while the car touches a barrier. */
@@ -115,6 +125,8 @@ export function newCar(t: Track): Car {
     splitSpeeds: [],
     finished: null,
     exact: null,
+    exactSplits: [],
+    surface: null,
     bump: 0,
     wall: false,
     stick: 0,
@@ -155,6 +167,12 @@ export function locate(t: Track, x: number, z: number, hint: number) {
   return { i, s: i * DS + along, lat, heading: hd, y, bank, w, grade };
 }
 
+/** The special lane at this spot on the road, if any. */
+export function laneAt(t: Track, s: number, lat: number, w: number): Lane["kind"] | null {
+  for (const l of t.lanes) if (s >= l.s0 && s <= l.s1 && lat * l.side >= w / 2 - l.width) return l.kind;
+  return null;
+}
+
 /** Ground height at a sideways offset: the road banks down towards the inside of a corner. */
 export const groundAt = (y: number, bank: number, lat: number) => y - bank * lat;
 
@@ -180,6 +198,9 @@ export function step(t: Track, c: Car, keys: number): void {
   let vl = -c.vx * sh + c.vz * ch;
   const here = locate(t, c.x, c.z, c.seg);
 
+  c.surface = t.rules >= 8 && c.ground ? laneAt(t, here.s, here.lat, here.w) : null;
+  const carve = c.surface === "carve";
+
   if (c.ground) {
     let a = 0;
     const v5 = t.rules >= 5;
@@ -187,15 +208,18 @@ export function step(t: Track, c: Car, keys: number): void {
     const brake = v5 ? BRAKE_STRAIGHT - (BRAKE_STRAIGHT - BRAKE_TURNING) * steerAbs : BRAKE;
     const v6 = t.rules >= 6;
     const v7 = t.rules >= 7;
-    const powerLoss = v7 ? V7_POWER_LOSS : STEER_POWER_LOSS;
+    const powerLoss = carve ? 0 : v7 ? V7_POWER_LOSS : STEER_POWER_LOSS;
     if (up && !down)
       a = vf < -0.5 ? brake : clamp(POWER / (vf > 1 ? vf : 1), 0, TRACTION) * (v5 && c.stick > 0 ? STICK_POWER : 1) * (v6 ? 1 - powerLoss * steerAbs : 1);
     else if (down && !up) a = vf > 0.5 ? -brake : -REVERSE * (1 + vf / REV_MAX);
     // Rolling resistance and air drag.
     a -= AIR * vf * (vf < 0 ? -vf : vf) + (vf > 0.2 ? ROLL : vf < -0.2 ? -ROLL : vf * 2);
     // Rules 6: turned wheels scrub off speed, more the faster you go.
-    if (v7 && vf > 0) a -= V7_SCRUB * steerAbs * (vf < V7_SCRUB_CAP ? vf : V7_SCRUB_CAP);
-    else if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
+    if (v7) {
+      if (vf > 0 && !carve) a -= V7_SCRUB * steerAbs * (vf < V7_SCRUB_CAP ? vf : V7_SCRUB_CAP);
+    } else if (v6 && vf > 0) a -= STEER_SCRUB * steerAbs * vf;
+    // Deep snow drags, but it can't stop you: the pull fades out at a crawl.
+    if (c.surface === "powder") a -= POWDER_DRAG * clamp(vf / 12, -1, 1);
     // Hills: uphill slows you, downhill speeds you up.
     a -= G * here.grade * 0.85;
     vf += a * DT;
@@ -203,7 +227,7 @@ export function step(t: Track, c: Car, keys: number): void {
     if (done) vf = vf > 0 ? Math.max(0, vf - 14 * DT) : Math.min(0, vf + 14 * DT);
 
     const sp = vf < 0 ? -vf : vf;
-    const turnRate = (STEER * clamp(sp / 7, 0, 1)) / (1 + sp / 18);
+    const turnRate = (STEER * clamp(sp / 7, 0, 1)) / (1 + sp / 18) * (carve ? CARVE_TURN : 1);
     c.heading += c.steer * turnRate * (vf < 0 ? -1 : 1) * DT;
     // Banked corners pull you towards the inside a little.
     vl += G * here.bank * 0.35 * DT;
@@ -298,6 +322,9 @@ export function step(t: Track, c: Car, keys: number): void {
   if (c.finished === null) {
     while (c.nextCp < t.checkpoints.length && c.s >= t.checkpoints[c.nextCp]) {
       c.splits.push(c.tick);
+      const gate = c.s - sBefore;
+      const part = gate > 1e-9 ? clamp((t.checkpoints[c.nextCp] - sBefore) / gate, 0, 1) : 1;
+      c.exactSplits.push(Math.round((c.tick - 1 + part) * 1000) / 1000);
       c.splitSpeeds.push(Math.sqrt(c.vx * c.vx + c.vz * c.vz));
       c.nextCp++;
     }
@@ -319,11 +346,14 @@ export function step(t: Track, c: Car, keys: number): void {
 export const MAX_TICKS = HZ * 360;
 
 /** Play back a run from its key presses. Returns the finish tick, or null if it never finishes. */
-export function replay(t: Track, inputs: Uint8Array): { finished: number | null; exact: number | null; splits: number[]; splitSpeeds: number[] } {
+export function replay(
+  t: Track,
+  inputs: Uint8Array,
+): { finished: number | null; exact: number | null; splits: number[]; exactSplits: number[]; splitSpeeds: number[] } {
   const c = newCar(t);
   const n = Math.min(inputs.length, MAX_TICKS);
   for (let i = 0; i < n && c.finished === null; i++) step(t, c, inputs[i]);
-  return { finished: c.finished, exact: c.exact, splits: c.splits, splitSpeeds: c.splitSpeeds };
+  return { finished: c.finished, exact: c.exact, splits: c.splits, exactSplits: c.exactSplits, splitSpeeds: c.splitSpeeds };
 }
 
 /** Pack key presses as "key:count" runs, e.g. "1:240.9:30.1:12". */

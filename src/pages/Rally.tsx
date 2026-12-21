@@ -48,7 +48,7 @@ import {
   verifyCode,
   verifyLogin,
 } from "@/rally/api";
-import { crossingTimes, recordedTimes, sectors, type Sector } from "@/rally/timing";
+import { crossingTimes, recordedTimes, sectors, standings, type Sector } from "@/rally/timing";
 import { themeFor } from "@/rally/themes";
 import { loadName, saveName } from "@/games/shell";
 
@@ -61,12 +61,18 @@ interface Pb {
   splits: number[];
   inputs: string;
 }
-/** Speed at each checkpoint of a saved run, worked out by replaying its key presses. */
-function speedsOfRun(track: Track, inputs: string | Uint8Array | null | undefined): number[] | null {
-  if (!inputs) return null;
-  const keys = typeof inputs === "string" ? decodeInputs(inputs) : inputs;
-  return keys ? replay(track, keys).splitSpeeds : null;
+/** Checkpoint times (to the thousandth) and speeds of your saved best, worked out by replaying its key presses. */
+function timedPb(track: Track, pb: Pb | null): { splits: number[]; speeds: number[] } | null {
+  const keys = pb && decodeInputs(pb.inputs);
+  if (!keys) return null;
+  const r = replay(track, keys);
+  return { splits: r.exactSplits, speeds: r.splitSpeeds };
 }
+/** A checkpoint gap in seconds, to the thousandth. */
+const gap3 = (ticks: number) => {
+  const v = (Math.abs(ticks) / HZ).toFixed(3);
+  return `${v === "0.000" ? "±" : ticks < 0 ? "−" : "+"}${v}`;
+};
 const kmh = (ms: number) => Math.round(ms * 3.6);
 /** "+6" / "−4" km/h, or "±0". */
 const kmhGap = (d: number) => (d === 0 ? "±0" : `${d > 0 ? "+" : "−"}${Math.abs(d)}`);
@@ -409,8 +415,11 @@ const ProfilePanel = ({
   const [error, setError] = useState<string | null>(null);
   const isMe = player === playerId();
   const myPb = isMe ? null : loadPb(track.day);
-  const mySplits = myPb?.splits ?? null;
-  const mySpeeds = useMemo(() => speedsOfRun(track, myPb?.inputs), [track, myPb?.inputs]);
+  const myInputs = myPb?.inputs;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const myTiming = useMemo(() => timedPb(track, myPb), [track, myInputs]);
+  const mySplits = myTiming?.splits ?? null;
+  const mySpeeds = myTiming?.speeds ?? null;
 
   useEffect(() => {
     let live = true;
@@ -421,7 +430,7 @@ const ProfilePanel = ({
       .then((g) => {
         if (!live || !g) return;
         const r = replay(track, g.inputs);
-        setSplits(r.splits);
+        setSplits(crossingTimes(r.exactSplits, g.ticks));
         setSpeeds(r.splitSpeeds);
       })
       .catch(() => {});
@@ -830,8 +839,46 @@ const yesterdayOf = (day: string) => {
   return d.toISOString().slice(0, 10);
 };
 
-/** Yesterday's final top 3. */
-const YesterdayPodium = ({ day, onProfile }: { day: string; onProfile: (player: string) => void }) => {
+/** Several saved runs of one day, replayed together. The fastest comes first. */
+interface GroupReplay {
+  track: Track;
+  par: number;
+  runs: SavedRun[];
+}
+const GROUP_SIZE = 5;
+
+async function loadGroup(day: string, entries: BoardEntry[]): Promise<GroupReplay | null> {
+  const track = makeTrack(day);
+  const runs = await Promise.all(
+    entries.slice(0, GROUP_SIZE).map(async (e): Promise<SavedRun | null> => {
+      const g = await fetchGhost(day, { player: e.player }).catch(() => null);
+      const timing = g && recordedTimes(track, g);
+      return g && timing ? { ...g, ...timing, player: e.player, rank: e.rank, mode: "watch" } : null;
+    }),
+  );
+  const ok = runs.filter((r): r is SavedRun => !!r).sort((a, b) => a.ticks - b.ticks);
+  return ok.length ? { track, par: parTicks(track), runs: ok } : null;
+}
+
+/** Yesterday's final top 3, and a replay of the top 5 racing each other. */
+const YesterdayPodium = ({
+  day,
+  onProfile,
+  onReplay,
+}: {
+  day: string;
+  onProfile: (player: string) => void;
+  onReplay: (g: GroupReplay) => void;
+}) => {
+  const [loading, setLoading] = useState(false);
+  const [replayError, setReplayError] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const yday = useMemo(() => yesterdayOf(day), [day]);
   const ypar = useMemo(() => parTicks(makeTrack(yday)), [yday]);
   const [board, setBoard] = useState<Board | null>(null);
@@ -874,6 +921,29 @@ const YesterdayPodium = ({ day, onProfile }: { day: string; onProfile: (player: 
           ))}
         </ol>
       )}
+      {!!board?.entries.length && (
+        <button
+          className={`${btn} mt-3 w-full bg-[#7c3aed]/80 text-sm hover:bg-[#7c3aed]`}
+          disabled={loading}
+          onClick={async () => {
+            setLoading(true);
+            setReplayError(false);
+            const g = await loadGroup(yday, board.entries);
+            if (!alive.current) return;
+            setLoading(false);
+            if (g) onReplay(g);
+            else setReplayError(true);
+          }}
+        >
+          <Play size={14} className="mr-1.5 inline" />
+          {loading
+            ? "Loading the runs…"
+            : board.entries.length > 1
+              ? `Watch the top ${Math.min(GROUP_SIZE, board.entries.length)} race each other`
+              : "Watch the winning run"}
+        </button>
+      )}
+      {replayError && <p className="mt-2 text-sm text-[#ffb4a8]">Couldn't load yesterday's runs. Try again in a moment.</p>}
     </div>
   );
 };
@@ -1131,6 +1201,7 @@ const HomeScreen = ({
   onGuest,
   onPlay,
   onGarage,
+  onGroupReplay,
   onRun,
   onProfile,
   onRename,
@@ -1148,6 +1219,7 @@ const HomeScreen = ({
   onGuest: (name: string) => void;
   onPlay: () => void;
   onGarage: () => void;
+  onGroupReplay: (g: GroupReplay) => void;
   onRun: OnRun;
   onProfile: (player: string) => void;
   onRename: (n: string) => Promise<string | null>;
@@ -1204,7 +1276,7 @@ const HomeScreen = ({
       <div className={`grid gap-3 ${needsName ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
         {!needsName && player}
         <TodayCard board={board} pb={pb} par={par} account={account} onBoards={() => setBoards(true)} />
-        <YesterdayPodium day={track.day} onProfile={onProfile} />
+        <YesterdayPodium day={track.day} onProfile={onProfile} onReplay={onGroupReplay} />
       </div>
       <p className="hidden text-center text-xs text-[#a9c4e0] md:block">W gas · S brake · A/D steer · R restart · G ghosts · N next song · Esc home</p>
       {boards && (
@@ -1532,6 +1604,78 @@ const SplitTable = ({
   );
 };
 
+/** Group replay: the live order, a tap to follow another driver, and the result once everyone is in. */
+const GroupPanel = ({
+  runs,
+  clock,
+  following,
+  onFollow,
+  onAgain,
+  onRace,
+  onHome,
+}: {
+  runs: SavedRun[];
+  clock: number;
+  following: string | null;
+  onFollow: (id: string | null) => void;
+  onAgain: () => void;
+  onRace: () => void;
+  onHome: () => void;
+}) => {
+  const last = runs[runs.length - 1].ticks;
+  const over = clock > last + HZ * 0.6;
+  const finishCp = runs[0].splits.length;
+  const rows = standings(runs, clock);
+  return (
+    <div
+      className={
+        over
+          ? "absolute inset-0 flex items-center justify-center bg-black/35 p-3"
+          : "absolute bottom-3 left-3 w-52 sm:w-64 [@media(max-height:420px)]:w-48"
+      }
+    >
+      <div className={`${panel} w-full ${over ? "max-w-sm p-5" : "p-2"}`}>
+        {over && <p className="mb-3 text-center text-xl font-black text-[#fff1c4]">Final order</p>}
+        {rows.map(({ run, cp, gap }, k) => {
+          const id = run.player === runs[0].player ? null : run.player;
+          return (
+            <button
+              key={run.player}
+              title={`Follow ${run.name}`}
+              className={`mt-0.5 flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs sm:text-sm ${following === id ? "bg-white/20" : "bg-white/5 hover:bg-white/10"}`}
+              onClick={(e) => {
+                onFollow(id);
+                e.currentTarget.blur();
+              }}
+            >
+              <span className="w-3 font-bold text-[#a9c4e0]">{k + 1}</span>
+              <span className="h-3 w-3 shrink-0 rounded-full border border-white/30" style={{ background: run.color }} />
+              <span className="min-w-0 flex-1 truncate font-bold">{run.name}</span>
+              <span className="font-mono tabular-nums">{cp === finishCp && (over || k === 0) ? formatTime(run.ticks) : gap === null ? "" : gap === 0 ? "—" : gap3(gap)}</span>
+            </button>
+          );
+        })}
+        {!over && <p className="mt-1 px-1 text-[11px] text-[#a9c4e0]">Gaps at the last checkpoint · tap to follow</p>}
+        {over && (
+          <>
+            <button className={`${btn} mt-4 w-full bg-[#f5d37a] text-[#1b1604]`} onClick={onRace}>
+              <Flag size={16} className="mr-1 inline" /> Race today's track
+            </button>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button className={`${btn} bg-white/10`} onClick={onAgain}>
+                <RotateCcw size={16} className="mr-1 inline" /> Again
+              </button>
+              <button className={`${btn} bg-white/10`} onClick={onHome}>
+                <Home size={16} className="mr-1 inline" /> Home
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const sectorGap = (d: number) => (
   <span className={d > 0 ? "text-[#ffb4a8]" : d < 0 ? "text-[#7dff9a]" : "text-[#a9c4e0]"}>
     {d === 0 ? "Even" : `${d < 0 ? "−" : "+"}${formatGap(d)}s`}
@@ -1586,6 +1730,7 @@ const RaceScreen = ({
   reloadBoard,
   onGarage,
   watch,
+  group,
   rival,
   par,
   onRun,
@@ -1601,6 +1746,8 @@ const RaceScreen = ({
   onGarage: () => void;
   /** Set when watching someone's saved run instead of racing. */
   watch: SavedRun | null;
+  /** Set when replaying several runs together; `watch` is then the fastest of them. */
+  group: SavedRun[] | null;
   rival: SavedRun | null;
   par: number;
   onRun: OnRun;
@@ -1619,6 +1766,8 @@ const RaceScreen = ({
   } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [practice, setPractice] = useState<Sector | null>(null);
+  /** Group replay: the driver the camera is on (null = the fastest). */
+  const [following, setFollowing] = useState<string | null>(null);
   const [sectorTime, setSectorTime] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
   const [musicOff, setMusicOff] = useState(false);
@@ -1635,7 +1784,12 @@ const RaceScreen = ({
   opts.current = { ghostPb, ghostTop };
   const pbRef = useRef<Pb | null>(loadPb(track.day));
   const pbSpeedsRef = useRef<number[] | null>(null);
-  if (pbSpeedsRef.current === null && pbRef.current) pbSpeedsRef.current = speedsOfRun(track, pbRef.current.inputs);
+  if (pbSpeedsRef.current === null && pbRef.current) {
+    // Bests saved by older versions hold checkpoint times on whole steps: work out the exact ones.
+    const t = timedPb(track, pbRef.current);
+    pbSpeedsRef.current = t?.speeds ?? [];
+    if (t) pbRef.current = { ...pbRef.current, splits: t.splits };
+  }
   const touch = useMemo(() => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches, []);
   useNoZoom();
 
@@ -1659,6 +1813,7 @@ const RaceScreen = ({
   }, [rival]);
 
   const ghosts = useCallback((): GhostRun[] => {
+    if (group) return group.slice(1).map((g) => ({ id: g.player, label: `#${g.rank} ${g.name}`, color: g.color, inputs: g.inputs, strong: true }));
     const out: GhostRun[] = [];
     const pb = pbRef.current;
     if (opts.current.ghostPb && pb) {
@@ -1666,7 +1821,7 @@ const RaceScreen = ({
       if (inputs)
         out.push({
           id: "pb",
-          label: `Your best ${formatTime(pb.ticks)}`,
+          label: "Your best",
           color: "#22d3ee",
           inputs,
         });
@@ -1679,7 +1834,7 @@ const RaceScreen = ({
       }
     }
     return out;
-  }, [watch, rival]);
+  }, [watch, group, rival]);
 
   // Keep the #1 ghost up to date: load it now, and again whenever the top time changes.
   const topTicks = board?.entries[0]?.ticks ?? null;
@@ -1738,6 +1893,10 @@ const RaceScreen = ({
           const prev = pbRef.current;
           const prevSpeeds = pbSpeedsRef.current;
           const cmp = { inputs, splits, speeds, cmpSplits: prev?.splits ?? null, cmpSpeeds: prevSpeeds };
+          if (group) {
+            r.audio.finish(false);
+            return;
+          }
           if (watch) {
             r.audio.finish(false);
             setResult({
@@ -1790,6 +1949,7 @@ const RaceScreen = ({
       },
       [],
       watch?.inputs ?? null,
+      group ? { label: `#${group[0].rank} ${group[0].name}`, color: group[0].color } : null,
     );
     r.ghostsOn = ghostsOnRef.current;
     setMuted(r.audio.muted);
@@ -1803,7 +1963,7 @@ const RaceScreen = ({
       r.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [track, paint, watch, rival]);
+  }, [track, paint, watch, group, rival]);
 
   // N skips to the next music track.
   const skipSong = useCallback(() => {
@@ -1883,7 +2043,7 @@ const RaceScreen = ({
   const toggleAllRef = useRef(toggleAll);
   toggleAllRef.current = toggleAll;
 
-  const showSplit = split && Date.now() - split.at < 2600;
+  const showSplit = split && !group && Date.now() - split.at < 2600;
   const pb = pbRef.current;
   const cpCount = track.checkpoints.length;
   const practiceRows = useMemo(() => {
@@ -1969,14 +2129,14 @@ const RaceScreen = ({
           </div>
           <div className="flex flex-wrap gap-1 text-xs">
             <button
-              className={`rounded-lg px-2.5 py-1 font-bold ${ghostsOn ? "bg-[#7c3aed]/80 text-white" : "bg-black/45 text-white/70"}`}
+              className={`rounded-lg px-2.5 py-1 font-bold ${group ? "hidden" : ""} ${ghostsOn ? "bg-[#7c3aed]/80 text-white" : "bg-black/45 text-white/70"}`}
               onClick={toggleAll}
               title="Show or hide all ghosts (G)"
             >
               <Ghost size={13} className="mr-1 inline" />
               Ghosts {ghostsOn ? "on" : "off"} <span className="opacity-60">(G)</span>
             </button>
-            {ghostsOn && !practice && (
+            {ghostsOn && !practice && !group && (
               <>
                 <button className={`rounded-lg px-2 py-1 ${ghostPb ? "bg-white/25" : "bg-black/40 text-white/60"}`} onClick={() => toggleGhost("pb")}>
                   My best
@@ -2002,7 +2162,7 @@ const RaceScreen = ({
             ) : (
               <>
                 Checkpoint {Math.min(hud?.cp ?? 0, cpCount - 1)}/{cpCount - 1}
-                {pb && <span className="ml-2">· best {formatTime(pb.ticks)}</span>}
+                {pb && !group && <span className="ml-2">· best {formatTime(pb.ticks)}</span>}
               </>
             )}
           </div>
@@ -2011,7 +2171,12 @@ const RaceScreen = ({
               <Ghost size={13} className="shrink-0" /> <span className="truncate">{rival.name}</span> {formatTime(rival.ticks)}
             </div>
           )}
-          {watch && (
+          {group && (
+            <div className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[#7c3aed]/80 px-3 py-1 text-sm font-bold">
+              <Play size={13} /> Replay · {shortDay(track.day)}
+            </div>
+          )}
+          {watch && !group && (
             <div className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-[#7c3aed]/80 px-3 py-1 text-sm font-bold">
               <Play size={13} /> Replay · #{watch.rank} {watch.name} · {formatTime(watch.ticks)}
             </div>
@@ -2024,7 +2189,7 @@ const RaceScreen = ({
               style={DISPLAY}
             >
               {rival && <span className="mr-1 text-xs">CP {split.k + 1}</span>}
-              {split.delta === null ? `CP ${split.k + 1}` : `${split.delta === 0 ? "±" : split.delta < 0 ? "−" : "+"}${formatGap(split.delta)}`}
+              {split.delta === null ? `CP ${split.k + 1}` : `${gap3(split.delta)}`}
             </div>
           )}
           {showSplit && split && (
@@ -2066,6 +2231,13 @@ const RaceScreen = ({
           <div className="text-8xl font-black text-white drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]" style={DISPLAY}>
             {Math.ceil(hud.countdown)}
           </div>
+          {track.lanes.length > 0 && !watch && !practice && (
+            <p className="mt-3 rounded-xl bg-black/55 px-4 py-2 text-center text-sm">
+              <b className="text-[#8fdcf8]">Blue lane</b>: longer way round, but you turn harder and steering costs no speed.
+              <br />
+              <b>Deep snow</b>: the short way, but it slows you down.
+            </p>
+          )}
           <p className="mt-3 rounded-xl bg-black/45 px-4 py-2 text-sm">W gas · S brake · A/D steer · R restart · G ghosts · N next song · Esc home</p>
         </div>
       )}
@@ -2098,12 +2270,27 @@ const RaceScreen = ({
         </div>
         <div className="text-xs tracking-widest text-white/80">KM/H</div>
       </div>
-      {!touch && (
+      {!touch && !group && (
         <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs text-white/70 sm:block">
           W/S gas & brake · A/D steer · R restart · G ghosts · N next song · Esc home
         </p>
       )}
       {touch && !watch && hud?.phase !== "finished" && <TouchPad race={race} />}
+
+      {group && hud && (
+        <GroupPanel
+          runs={group}
+          clock={hud.clock}
+          following={following}
+          onFollow={(id) => {
+            setFollowing(id);
+            race?.follow(id);
+          }}
+          onAgain={() => race?.restart()}
+          onRace={onRaceSelf}
+          onHome={onGarage}
+        />
+      )}
 
       {/* Finish */}
       {practice && sectorTime !== null && hud?.phase === "finished" && (
@@ -2226,6 +2413,7 @@ const Rally = () => {
   const [run, setRun] = useState<SavedRun | null>(null);
   const [pending, setPending] = useState<{ who: WhoRef; mode: RunMode } | null>(null);
   const [runError, setRunError] = useState(false);
+  const [group, setGroup] = useState<GroupReplay | null>(null);
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Has this browser picked "log in" or "play as guest" yet? (Until then: the welcome screen.)
@@ -2395,23 +2583,28 @@ const Rally = () => {
     return (
       <>
         <RaceScreen
-          key={run ? `${run.mode}-${run.player}-${run.ticks}` : "solo"}
+          key={group ? `group-${group.track.day}` : run ? `${run.mode}-${run.player}-${run.ticks}` : "solo"}
           paint={paint}
-          track={track}
+          track={group?.track ?? track}
           name={name}
           board={board}
           boardError={boardError}
           reloadBoard={reloadBoard}
           onGarage={() => {
             setRun(null);
+            setGroup(null);
             setScreen("home");
           }}
-          watch={run?.mode === "watch" ? run : null}
-          rival={run?.mode === "race" ? run : null}
-          par={par}
+          watch={group ? group.runs[0] : run?.mode === "watch" ? run : null}
+          group={group?.runs ?? null}
+          rival={!group && run?.mode === "race" ? run : null}
+          par={group?.par ?? par}
           onRun={startRun}
           onProfile={setProfileOf}
-          onRaceSelf={() => setRun(null)}
+          onRaceSelf={() => {
+            setRun(null);
+            setGroup(null);
+          }}
         />
         {newTrackOut && (
           <div className="fixed bottom-16 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-white/20 bg-[#0d1b2c]/90 px-4 py-2.5 text-sm text-white shadow-lg backdrop-blur-md">
@@ -2420,6 +2613,7 @@ const Rally = () => {
               className="rounded-lg bg-[#f5d37a] px-3 py-1.5 font-bold text-[#1b1604]"
               onClick={() => {
                 setRun(null);
+                setGroup(null);
                 setScreen("home");
               }}
             >
@@ -2489,6 +2683,11 @@ const Rally = () => {
               setScreen("race");
             }}
             onGarage={() => setScreen("garage")}
+            onGroupReplay={(g) => {
+              setRun(null);
+              setGroup(g);
+              setScreen("race");
+            }}
             onRun={startRun}
             onProfile={setProfileOf}
             onRename={rename}

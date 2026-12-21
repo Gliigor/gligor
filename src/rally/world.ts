@@ -230,7 +230,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
       }
     }
   }
-  const half = t.w[0] / 2;
+  const maxHalf = t.w.reduce((a, b) => Math.max(a, b), 0) / 2;
   const heights = new Float32Array(gw * gh);
   for (let gz = 0; gz < gh; gz++)
     for (let gx = 0; gx < gw; gx++) {
@@ -243,6 +243,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
       let natural = base + noise(x / 90, z / 90) * (3 + far * 40) + far * far * 30 * (0.6 + noise(x / 400 + 7, z / 400));
       natural += smooth(160, 420, d) * 18;
       let y = natural;
+      const half = near[k] >= 0 ? t.w[near[k]] / 2 : 0;
       if (near[k] >= 0 && d < half + 30) {
         const i = near[k];
         const h = t.h[i];
@@ -337,22 +338,27 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
   roadTex.wrapS = THREE.ClampToEdgeWrapping;
   roadTex.wrapT = THREE.RepeatWrapping;
   {
+    // Several strips across, so the surface follows the banking where the road widens or twists.
     const n = t.n;
-    const pos = new Float32Array(n * 2 * 3);
-    const uv = new Float32Array(n * 2 * 2);
+    const across = 8;
+    const row = across + 1;
+    const pos = new Float32Array(n * row * 3);
+    const uv = new Float32Array(n * row * 2);
     for (let i = 0; i < n; i++) {
       const w = t.w[i] / 2 + 0.3;
-      const a = roadPoint(t, i, -w, 0.02);
-      const b = roadPoint(t, i, w, 0.02);
-      pos.set([a.x, a.y, a.z, b.x, b.y, b.z], i * 6);
       const v = (i * DS) / 16;
-      uv.set([0, v, 1, v], i * 4);
+      for (let k = 0; k < row; k++) {
+        const p = roadPoint(t, i, -w + (2 * w * k) / across, 0.02);
+        pos.set([p.x, p.y, p.z], (i * row + k) * 3);
+        uv.set([k / across, v], (i * row + k) * 2);
+      }
     }
     const idx: number[] = [];
-    for (let i = 0; i < n - 1; i++) {
-      const a = i * 2;
-      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
+    for (let i = 0; i < n - 1; i++)
+      for (let k = 0; k < across; k++) {
+        const a = i * row + k;
+        idx.push(a, a + 1, a + row, a + 1, a + row + 1, a + row);
+      }
     const geo = keep(new THREE.BufferGeometry());
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
@@ -365,15 +371,17 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
   }
 
   // ---------- Strip helper (kerbs, ramp stripes, finish line) ----------
-  const strip = (i0: number, i1: number, lat0: number, lat1: number, lift: number, color: (i: number) => THREE.Color) => {
+  type Lat = number | ((i: number) => number);
+  const strip = (i0: number, i1: number, from: Lat, to: Lat, lift: number, color: (i: number) => THREE.Color) => {
+    const lat = (l: Lat, i: number) => (typeof l === "number" ? l : l(i));
     const pos: number[] = [];
     const col: number[] = [];
     for (let i = Math.max(0, i0); i < Math.min(t.n - 1, i1); i++) {
       const c = color(i);
-      const a = roadPoint(t, i, lat0, lift);
-      const b = roadPoint(t, i, lat1, lift);
-      const cc = roadPoint(t, i + 1, lat0, lift);
-      const d = roadPoint(t, i + 1, lat1, lift);
+      const a = roadPoint(t, i, lat(from, i), lift);
+      const b = roadPoint(t, i, lat(to, i), lift);
+      const cc = roadPoint(t, i + 1, lat(from, i + 1), lift);
+      const d = roadPoint(t, i + 1, lat(to, i + 1), lift);
       for (const p of [a, b, cc, b, d, cc]) {
         pos.push(p.x, p.y, p.z);
         col.push(c.r, c.g, c.b);
@@ -398,28 +406,52 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
   const WHITE = new THREE.Color("#f6f7fb");
   const YELLOW = new THREE.Color("#f5c542");
   const BLACK = new THREE.Color("#22242b");
+  const CARVE_A = new THREE.Color("#4fc3f0");
+  const CARVE_B = new THREE.Color("#8fdcf8");
+  const CARVE_EDGE = new THREE.Color("#0b7fb8");
+  const POWDER_A = new THREE.Color("#eef3fb");
+  const POWDER_B = new THREE.Color("#d3deee");
   {
     const parts: { pos: number[]; col: number[] }[] = [];
     for (const turn of t.turns) {
       if (turn.radius > 130) continue;
       const i0 = Math.floor((turn.s0 - 8) / DS);
       const i1 = Math.ceil((turn.s1 + 8) / DS);
-      const hw = t.w[0] / 2;
+      const hw = (i: number) => t.w[i] / 2;
       const kerb = (i: number) => (Math.floor(i / 1) % 2 ? RED : WHITE);
-      parts.push(strip(i0, i1, hw - 0.9, hw, 0.06, kerb));
-      parts.push(strip(i0, i1, -hw, -hw + 0.9, 0.06, kerb));
+      parts.push(strip(i0, i1, (i) => hw(i) - 0.9, hw, 0.06, kerb));
+      parts.push(strip(i0, i1, (i) => -hw(i), (i) => -hw(i) + 0.9, 0.06, kerb));
+    }
+    // Carve lanes: groomed ice-blue stripes along the outside. Deep snow: a white patch on the inside.
+    for (const lane of t.lanes) {
+      const i0 = Math.ceil(lane.s0 / DS);
+      const i1 = Math.floor(lane.s1 / DS);
+      const edge = (off: number) => (i: number) => lane.side * (t.w[i] / 2 - off);
+      if (lane.kind === "carve") {
+        const n = 11;
+        for (let k = 0; k < n; k++) {
+          const c = k === n - 1 ? CARVE_EDGE : k % 2 ? CARVE_A : CARVE_B;
+          parts.push(strip(i0, i1, edge((k * lane.width) / n), edge(((k + 1) * lane.width) / n), 0.055, () => c));
+        }
+      } else {
+        const n = 6;
+        for (let k = 0; k < n; k++)
+          parts.push(
+            strip(i0, i1, edge((k * lane.width) / n), edge(((k + 1) * lane.width) / n), 0.055, (i) => ((i * 7 + k * 5) % 11 < 4 ? POWDER_B : POWDER_A)),
+          );
+      }
     }
     // Jump ramps: yellow and black.
     for (const lip of t.jumps) {
       const i0 = Math.floor((lip - 16) / DS);
       const i1 = Math.floor(lip / DS);
-      parts.push(strip(i0, i1, -t.w[0] / 2, t.w[0] / 2, 0.05, (i) => (i % 2 ? YELLOW : BLACK)));
+      parts.push(strip(i0, i1, (i) => -t.w[i] / 2, (i) => t.w[i] / 2, 0.05, (i) => (i % 2 ? YELLOW : BLACK)));
     }
     // Finish line: checkered.
     {
       const i = Math.floor(t.finish / DS);
       const cells = 12;
-      const hw = t.w[0] / 2;
+      const hw = t.w[i] / 2;
       for (let row = 0; row < 2; row++)
         for (let k = 0; k < cells; k++) {
           const l0 = -hw + (k * 2 * hw) / cells;
@@ -656,7 +688,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
       if (k > 0 && turn.s0 - hard[k - 1].s1 < 40) continue; // second half of an S-bend
       const next = hard[k + 1];
       const label = turn.kind
-        ? { hairpin: "HAIRPIN", sbend: "S-BEND", tightens: "TIGHTENS" }[turn.kind]
+        ? { hairpin: "HAIRPIN", sbend: "S-BEND", tightens: "TIGHTENS", square: "SHARP" }[turn.kind]
         : next && next.s0 - turn.s1 < 40
           ? "S-BEND"
           : "HAIRPIN";
@@ -861,7 +893,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
     const mat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }));
-    const spots = scatter(Math.round((quality === "high" ? 2600 : 1200) * th.trees), t.w[0] / 2 + th.treeGap, 0.35);
+    const spots = scatter(Math.round((quality === "high" ? 2600 : 1200) * th.trees), maxHalf + th.treeGap, 0.35);
     const inst = new THREE.InstancedMesh(geo, mat, spots.length);
     const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -885,7 +917,7 @@ export function buildWorld(t: Track, scene: THREE.Scene, quality: "high" | "low"
     }
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     const mat = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }));
-    const spots = scatter(Math.round(260 * th.rocks), t.w[0] / 2 + 6, 0.4);
+    const spots = scatter(Math.round(260 * th.rocks), maxHalf + 6, 0.4);
     const inst = new THREE.InstancedMesh(geo, mat, spots.length);
     const m4 = new THREE.Matrix4();
     spots.forEach((pp, i) => {
