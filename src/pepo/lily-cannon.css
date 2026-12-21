@@ -1,0 +1,121 @@
+.lily-cannon {
+  position: relative;
+  width: 116px;
+  flex-shrink: 0;
+  text-align: center;
+  line-height: 1;
+}
+.lily-cannon button {
+  display: block;
+  width: 100%;
+  height: 116px;
+  border-radius: 28px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  background: radial-gradient(ellipse closest-side, #63d58d38, transparent);
+  cursor: grab;
+}
+.lily-cannon button:disabled { cursor: default; touch-action: auto; }
+.lily-cannon button:active:not(:disabled) { cursor: grabbing; }
+.lily-cannon button:focus-visible { outline: 2px solid #f5d37a; outline-offset: 3px; }
+.lily-art {
+  display: block;
+  width: 100%;
+  height: 100px;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 3px #001409) drop-shadow(0 0 6px #47df7026);
+}
+.lily-hint {
+  display: inline-block;
+  border-radius: 20px;
+  background: #f6d370;
+  color: #132920;
+  padding: 3px 9px;
+  font: 800 11px/1.15 "Nunito", sans-serif;
+}
+.lily-cannon button:disabled .lily-hint { background: #092117; color: #abc7a2; }
+.lily-aim {
+  transform-box: view-box;
+  transform-origin: center;
+  transform: rotate(var(--aim));
+  transition: transform 130ms ease-out;
+}
+.lily-recoil { animation: lily-kick 325ms 130ms ease-out; }
+@keyframes lily-kick {
+  16% { transform: translateY(9px); }
+  55% { transform: translateY(-4px); }
+}
+.lily-blast, .lily-trajectory {
+  position: absolute;
+  pointer-events: none;
+  z-index: 25;
+  left: 50%;
+  top: 50px;
+  width: 0;
+  height: 0;
+}
+.lily-trajectory { top: 0; transform: rotate(var(--aim)); }
+.lily-card {
+  position: absolute;
+  top: -16px;
+  left: -11px;
+  filter: drop-shadow(0 1px 3px #f9d469);
+  animation: lily-fly 300ms ease-in-out both;
+}
+@keyframes lily-fly {
+  0% { transform: translateY(-33px) scale(.5); opacity: 0; }
+  15% { opacity: 1; }
+  55% { transform: translate(var(--arc), calc(var(--range) * .62)) rotate(160deg) scale(1.2); }
+  85% { opacity: 1; }
+  100% { transform: translateY(var(--range)) rotate(300deg) scale(.6); opacity: 0; }
+}
+.lily-puff {
+  position: absolute;
+  left: -32px;
+  top: -54px;
+  width: 64px;
+  padding: 6px;
+  color: #193a33;
+  font: italic 1000 19px/1 "Nunito", sans-serif;
+  text-transform: uppercase;
+  letter-spacing: -.05em;
+  background: #f8ffeb;
+  border-radius: 48%;
+  box-shadow: -9px 2px 0 -1px #cee6cd, 9px 4px #cee6cd, 4px -7px #f8ffeb, -6px -5px #f8ffeb, -13px 21px 0 -9px #cee6cd, -16px 33px 0 -12px #cee6cd;
+  animation: lily-fizzle 600ms 130ms both;
+}
+@keyframes lily-fizzle {
+  0% { transform: translateY(36px) scale(.06); }
+  30% { transform: rotate(-9deg) scale(1.05); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-16px) rotate(7deg); }
+}
+.lily-hit {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 124px;
+  padding: 5px 9px;
+  border: 1px solid #f5d37a;
+  border-radius: 18px;
+  font: 800 13px/1.2 "Nunito", sans-serif;
+  background: #061b14;
+  box-shadow: 0 3px 12px #0009;
+  color: #fff5d9;
+  transform: translate(-50%,-50%);
+  animation: lily-hit 140ms 300ms backwards;
+}
+.lily-hit b { font-size: 17px; color: #ffcf63; }
+@keyframes lily-hit {
+  from { opacity: 0; transform: translate(-50%,-50%) scale(.5); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lily-aim { transform: none; transition: none; }
+  .lily-card, .lily-puff { display: none; }
+  .lily-recoil, .lily-hit { animation: none; }
+}
