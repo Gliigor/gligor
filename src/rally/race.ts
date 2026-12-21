@@ -7,6 +7,7 @@ import { Track } from "./sim/track";
 import { Car, DT, HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, forwardSpeed, locate, newCar, speedOf, step } from "./sim/car";
 import { buildCar, CarModel } from "./carModel";
 import { buildWorld, World } from "./world";
+import { TouchKeys } from "./touch";
 import { RallyAudio } from "./audio";
 import { botKeys } from "./sim/bot";
 
@@ -156,7 +157,7 @@ export class RallyRace {
   private me: Runner;
   private ghosts: { run: GhostRun; r: Runner; done: boolean; tag: THREE.Sprite }[] = [];
   private keys = 0;
-  private touch = 0;
+  readonly touch = new TouchKeys();
   /** Show the ghost cars (the G key / ghost button). */
   ghostsOn = true;
   private inputs: number[] = [];
@@ -215,6 +216,7 @@ export class RallyRace {
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("keyup", this.onKey);
     window.addEventListener("blur", this.onBlur);
+    document.addEventListener("visibilitychange", this.onVisibility);
     this.restart();
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
@@ -272,12 +274,13 @@ export class RallyRace {
     }
   }
 
-  setTouchKeys(bits: number) {
-    this.touch = bits;
+  pressControl(pointer: number, bit: number) {
+    this.touch.press(pointer, bit);
     this.audio.start();
   }
 
   restart() {
+    this.touch.clear();
     const fresh = this.events.ghosts?.();
     if (fresh) this.setGhosts(fresh);
     this.me.reset();
@@ -329,8 +332,13 @@ export class RallyRace {
     }
   };
 
+  private onVisibility = () => {
+    if (document.hidden) this.onBlur();
+  };
+
   private onBlur = () => {
     this.keys = 0;
+    this.touch.clear();
   };
 
   private resize() {
@@ -386,7 +394,7 @@ export class RallyRace {
     this.world.sun.target.position.set(p.x, p.y, p.z);
 
     const c = this.me.car;
-    const keys = this.replay ? (this.replay[c.tick] ?? 0) : this.keys | this.touch;
+    const keys = this.replay ? (this.replay[c.tick] ?? 0) : this.keys | this.touch.bits;
     if (this.phase === "racing") this.audio.engine(speedOf(c), keys & KEY_UP ? 1 : 0, !c.ground);
     else if (this.phase === "countdown") this.audio.engine(0, keys & KEY_UP ? 1 : 0, false);
     else this.audio.engine(speedOf(c) * 0.5, 0, false);
@@ -420,7 +428,7 @@ export class RallyRace {
         : 0
       : AUTOPILOT && this.phase === "racing"
         ? botKeys(this.track, c0)
-        : this.keys | this.touch;
+        : this.keys | this.touch.bits;
     const c = this.me.car;
     const racing = this.phase === "racing";
     if (racing) this.inputs.push(keys);
@@ -452,6 +460,7 @@ export class RallyRace {
       }
       if (c.finished !== null) {
         this.phase = "finished";
+        this.touch.clear();
         this.events.finish(c.exact ?? c.finished, Uint8Array.from(this.inputs), [...c.splits], [...c.splitSpeeds]);
       }
     }
@@ -500,6 +509,7 @@ export class RallyRace {
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("keyup", this.onKey);
     window.removeEventListener("blur", this.onBlur);
+    document.removeEventListener("visibilitychange", this.onVisibility);
     this.ro.disconnect();
     this.audio.dispose();
     this.world.dispose();

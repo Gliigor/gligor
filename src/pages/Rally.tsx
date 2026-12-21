@@ -337,20 +337,18 @@ const useNoZoom = () => {
 };
 
 const TouchPad = ({ race }: { race: RallyRace | null }) => {
-  const bits = useRef(0);
-  const set = (bit: number, on: boolean) => {
-    bits.current = on ? bits.current | bit : bits.current & ~bit;
-    race?.setTouchKeys(bits.current);
-  };
+  useEffect(() => () => race?.touch.clear(), [race]);
+  const release = (e: React.PointerEvent<HTMLButtonElement>) => race?.touch.release(e.pointerId);
   const pad = (bit: number, label: string, cls = "") => (
     <button
       className={`pointer-events-auto flex h-16 w-16 touch-none select-none items-center justify-center rounded-2xl border border-white/30 bg-black/35 text-2xl text-white active:bg-white/25 ${cls}`}
       onPointerDown={(e) => {
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
-        set(bit, true);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        race?.pressControl(e.pointerId, bit);
       }}
-      onPointerUp={() => set(bit, false)}
-      onPointerCancel={() => set(bit, false)}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
       onContextMenu={(e) => e.preventDefault()}
     >
       {label}
