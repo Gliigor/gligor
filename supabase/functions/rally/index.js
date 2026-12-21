@@ -821,12 +821,14 @@ async function handle(method, url, rawBody, store2, now = /* @__PURE__ */ new Da
   const name = cleanName(b.name);
   if (!name) return { status: 400, body: { error: "Pick a name first." } };
   const color = typeof b.color === "string" && COLOR_RE.test(b.color) ? b.color.toLowerCase() : "#3fae5a";
-  const player = typeof b.player === "string" && PLAYER_RE.test(b.player) ? b.player : null;
-  if (!player) return { status: 400, body: { error: "bad player id" } };
-  const owner = await store2.accountByPlayer(player);
+  const guestOrOwn = typeof b.player === "string" && PLAYER_RE.test(b.player) ? b.player : null;
+  if (!guestOrOwn) return { status: 400, body: { error: "bad player id" } };
+  let player = guestOrOwn;
+  const owner = await store2.accountByPlayer(guestOrOwn);
   if (owner) {
+    player = owner.player;
     const sess = typeof b.session === "string" && SESSION_RE.test(b.session) ? await store2.accountBySession(await sha256(b.session)) : null;
-    if (!sess || sess.id !== owner.id) return { status: 403, body: { error: "This driver has an account \u2014 log in to save times as them." } };
+    if (!sess || sess.id !== owner.id) return { status: 403, body: { error: "This driver has an account \u2014 log in on the home screen to save your times." } };
   }
   const packed = typeof b.inputs === "string" ? b.inputs : "";
   const inputs = decodeInputs(packed);
@@ -898,7 +900,10 @@ var store = {
   loginTokensSince: (email, since) => countWhere(`email=eq.${enc(email)}&created_at=gte.${enc(since.toISOString())}`, "rally_login_tokens", "email"),
   useLoginToken: async (hash) => await rpc("rally_use_token", { p_hash: hash }) || null,
   accountByEmail: (email) => one(`rally_accounts?select=${ACC}&email=eq.${enc(email)}`),
-  accountByPlayer: (player) => one(`rally_accounts?select=${ACC}&player=eq.${enc(player)}`),
+  accountByPlayer: async (player) => {
+    const rows = await rpc("rally_account_by_player", { p_player: player });
+    return rows?.[0] ?? null;
+  },
   createAccount: async (email, player) => (await (await rest("rally_accounts", json({ email, player }, { prefer: "return=representation" }))).json())[0],
   setAccountName: async (id, name) => {
     await rest(`rally_accounts?id=eq.${enc(id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });

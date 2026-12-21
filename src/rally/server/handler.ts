@@ -38,6 +38,7 @@ export interface AccountStore {
    */
   useLoginCode(email: string, codeHash: string): Promise<string | null>;
   accountByEmail(email: string): Promise<Account | null>;
+  /** The account that owns this driver id, also through an old guest id that was merged into it. */
   accountByPlayer(player: string): Promise<Account | null>;
   createAccount(email: string, player: string): Promise<Account>;
   setAccountName(id: string, name: string): Promise<void>;
@@ -301,13 +302,16 @@ export async function handle(method: string, url: URL, rawBody: string | null, s
   const name = cleanName(b.name);
   if (!name) return { status: 400, body: { error: "Pick a name first." } };
   const color = typeof b.color === "string" && COLOR_RE.test(b.color) ? b.color.toLowerCase() : "#3fae5a";
-  const player = typeof b.player === "string" && PLAYER_RE.test(b.player) ? b.player : null;
-  if (!player) return { status: 400, body: { error: "bad player id" } };
+  const guestOrOwn = typeof b.player === "string" && PLAYER_RE.test(b.player) ? b.player : null;
+  if (!guestOrOwn) return { status: 400, body: { error: "bad player id" } };
   // A driver with an account can only race from a browser that's logged in to it.
-  const owner = await store.accountByPlayer(player);
+  let player = guestOrOwn;
+  const owner = await store.accountByPlayer(guestOrOwn);
   if (owner) {
+    // Always save under the account's own driver id, never an old guest id merged into it.
+    player = owner.player;
     const sess = typeof b.session === "string" && SESSION_RE.test(b.session) ? await store.accountBySession(await sha256(b.session)) : null;
-    if (!sess || sess.id !== owner.id) return { status: 403, body: { error: "This driver has an account — log in to save times as them." } };
+    if (!sess || sess.id !== owner.id) return { status: 403, body: { error: "This driver has an account — log in on the home screen to save your times." } };
   }
   const packed = typeof b.inputs === "string" ? b.inputs : "";
   const inputs = decodeInputs(packed);
@@ -340,6 +344,8 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & {
   const tokens = new Map<string, { email: string; at: Date; expires: Date; used: boolean; code?: string; tries: number }>();
   const accounts: Account[] = [];
   const sessions = new Map<string, string>();
+  /** Old guest driver id → account id, for guests merged into an account. */
+  const aliases = new Map<string, string>();
   const ofPlayer = (player: string) => [...rows.entries()].filter(([, v]) => v.player === player);
   const ofDay = (day: string) =>
     [...rows.entries()]
@@ -374,7 +380,7 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & {
       return t.email;
     },
     accountByEmail: async (email) => accounts.find((a) => a.email === email) ?? null,
-    accountByPlayer: async (player) => accounts.find((a) => a.player === player) ?? null,
+    accountByPlayer: async (player) => accounts.find((a) => a.player === player) ?? accounts.find((a) => a.id === aliases.get(player)) ?? null,
     createAccount: async (email, player) => {
       const a = { id: String(accounts.length + 1), email, player, created_at: new Date().toISOString() };
       accounts.push(a);
@@ -392,6 +398,8 @@ export function memoryStore(clock: () => Date = () => new Date()): Store & {
       sessions.delete(hash);
     },
     mergePlayer: async (from, to) => {
+      const acc = accounts.find((a) => a.player === to);
+      if (acc && from !== to && !aliases.has(from)) aliases.set(from, acc.id);
       for (const [k, v] of ofPlayer(from)) {
         const day = k.split("|")[0];
         const kk = `${day}|${to}`;
