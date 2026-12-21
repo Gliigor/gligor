@@ -7,6 +7,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft, Bot, Copy, Share2, Users } from "lucide-react";
 import { Controller, useGuestGame, useHostGame } from "@/games/net";
+import { isRoomCode, roomInput } from "@/games/roomCode";
 import { Felt, Title, btn, loadName, saveName } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
 import { ChatPanel, SoundControl } from "@/games/TableTalk";
@@ -20,12 +21,6 @@ type Mode = { kind: "home" } | { kind: "host" } | { kind: "guest"; code: string 
 
 const BG = "#061210";
 const logo = <img src={pepeboLogo} alt="" aria-hidden width={36} height={36} className="h-9 w-9 object-contain" />;
-
-const clean = (v: string | null) =>
-  (v ?? "")
-    .toUpperCase()
-    .replace(/[^A-Z]/g, "")
-    .slice(0, 4);
 
 const GameTiles = ({
   pick,
@@ -185,9 +180,10 @@ const GuestRoom = ({ name, code, onLeave }: { name: string; code: string; onLeav
 const Play = () => {
   const visible = useStageVisible();
   const [params, setParams] = useSearchParams();
-  const invite = visible ? clean(params.get("room")) : "";
+  const invite = visible ? roomInput(params.get("room") ?? "") : "";
   const [name, setName] = useState(loadName);
   const [code, setCode] = useState(invite);
+  const validCode = isRoomCode(code);
   const [mode, setMode] = useState<Mode>({ kind: "home" });
   const cleanName = name.trim().slice(0, 16);
 
@@ -236,8 +232,10 @@ const Play = () => {
       ) : (
         <div className="space-y-6">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-widest text-[#9fc79a]">Your name</label>
+            <label htmlFor="player-name" className="block text-xs font-semibold uppercase tracking-widest text-[#9fc79a]">Your name</label>
             <input
+              id="player-name"
+              form="join-lobby"
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={16}
@@ -245,7 +243,7 @@ const Play = () => {
               className="mt-1 w-full rounded-xl border border-[#3c6b4b] bg-black/30 px-4 py-3 text-lg outline-none focus:border-[#f5d37a]"
             />
           </div>
-          {invite && (
+          {validCode && code === invite && (
             <div className="rounded-2xl border border-[#f5d37a]/40 bg-black/20 p-4">
               <p className="text-sm text-[#cfe0c4]">
                 You've been invited to lobby <b className="tracking-widest text-[#f5d37a]">{invite}</b>
@@ -260,21 +258,38 @@ const Play = () => {
               <Users className="mr-2 inline" size={18} />
               Create a lobby
             </button>
-            <div className="flex gap-2">
+            <form
+              id="join-lobby"
+              className="grid grid-cols-[7rem_1fr] gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (validCode) start({ kind: "guest", code });
+              }}
+            >
               <input
                 value={code}
-                onChange={(e) => setCode(clean(e.target.value))}
+                onChange={(e) => setCode(roomInput(e.target.value))}
+                aria-label="Lobby code or invite link"
+                aria-describedby="lobby-code-hint"
+                aria-invalid={code.length >= 4 && !validCode}
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
+                enterKeyHint="go"
                 placeholder="CODE"
                 className="w-28 rounded-xl border border-[#3c6b4b] bg-black/30 px-3 py-3 text-center text-lg font-bold tracking-[0.3em] outline-none focus:border-[#f5d37a]"
               />
               <button
-                className={`${btn} flex-1 border border-[#f5d37a]/50 bg-black/20 text-[#fff1c4]`}
-                disabled={code.length !== 4}
-                onClick={() => start({ kind: "guest", code })}
+                type="submit"
+                className={`${btn} border border-[#f5d37a]/50 bg-black/20 text-[#fff1c4]`}
+                disabled={!validCode}
               >
                 Join a lobby
               </button>
-            </div>
+              <p id="lobby-code-hint" className="col-span-2 text-xs text-[#a9c7a0]" aria-live="polite">
+                {code.length >= 4 && !validCode ? "Use four letters, excluding I, L and O." : "Enter four letters or paste an invite link."}
+              </p>
+            </form>
           </div>
           <div>
             <p className="mb-2 text-xs uppercase tracking-widest text-[#9fc79a]">
