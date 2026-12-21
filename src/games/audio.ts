@@ -391,6 +391,7 @@ export type Sfx =
   | "turn"
   | "tick"
   | "tock"
+  | "heartbeat"
   | "timeout"
   | "blunder"
   | "mistake"
@@ -433,6 +434,10 @@ export function playSfx(kind: Sfx) {
     case "tock":
       hiss(out, t, 0.05, 0.3, 1500, 8);
       epiano(out, 84, t, 0.05, 0.05);
+      break;
+    case "heartbeat":
+      bass(out, 38, t, 0.055, 0.23);
+      bass(out, 34, t + 0.165, 0.07, 0.16);
       break;
     case "timeout": {
       const o = c.createOscillator();

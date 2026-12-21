@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { useStageVisible } from "@/games/stageContext";
+import { heartbeatInterval, mercyLevel } from "@/pepo/mercy";
+import "@/pepo/mercy.css";
 import { toast } from "sonner";
 import { ArrowLeftRight } from "lucide-react";
 import { PepoBack, PepoCard, TONE } from "@/pepo/Card";
@@ -182,18 +185,37 @@ const SwapPicker = ({ v, me, onPick, onCancel }: { v: View; me: string; onPick: 
 
 /** How many cards a player holds, big and clear; in No Mercy out of the 25 that knock you out. */
 const CardCount = ({ n, mercy, out, big }: { n: number; mercy: boolean; out?: boolean; big?: boolean }) => {
-  if (out) return <span className="rounded-lg bg-red-900/60 px-2 py-0.5 text-sm font-black text-red-200">💀 OUT</span>;
-  const tone = mercy && n >= 20 ? "text-red-300" : mercy && n >= 15 ? "text-[#e6a23c]" : n <= 2 ? "text-[#f5d37a]" : "text-[#fff1c4]";
+  if (out) return <span className="pepo-count rounded-lg bg-red-900/60 px-2 py-0.5 text-sm font-black text-red-200">💀 OUT</span>;
+  const tone = mercy && n >= MERCY - 5 ? "text-red-300" : mercy && n >= 15 ? "text-[#e6a23c]" : n <= 2 ? "text-[#f5d37a]" : "text-[#fff1c4]";
   return (
-    <span className="inline-flex shrink-0 items-baseline gap-1 rounded-lg bg-black/45 px-2 py-0.5" aria-label={`${n} cards`}>
-      <b className={`${big ? "text-2xl" : "text-xl"} font-black leading-none ${tone}`}>{n}</b>
-      <span className="text-[10px] text-[#a9c7a0]">{mercy ? `/ ${MERCY}` : n === 1 ? "card" : "cards"}</span>
+    <span
+      className="pepo-count inline-flex shrink-0 flex-col items-center rounded-lg bg-black/45 px-2 py-0.5"
+      role="group"
+      aria-label={mercy ? `${n} cards, ${MERCY - n} more to knockout` : `${n} ${n === 1 ? "card" : "cards"}`}
+    >
+      <span className="inline-flex items-baseline gap-1">
+        <b className={`${big ? "text-2xl" : "text-xl"} font-black leading-none ${tone}`}>{n}</b>
+        <span className="text-[10px] text-[#a9c7a0]">{mercy ? `/ ${MERCY}` : n === 1 ? "card" : "cards"}</span>
+      </span>
+      {mercy && n >= MERCY - 2 && <span className="text-[10px] font-bold leading-tight text-red-200">{MERCY - n} to KO</span>}
     </span>
   );
 };
 
 const Game = ({ c, v }: { c: Ctl; v: View }) => {
   useMusic();
+  const visible = useStageVisible();
+  const beat = visible ? heartbeatInterval(v) : 0;
+  useEffect(() => {
+    if (!beat) return;
+    // A brief double pulse, never a loop while someone considers a move.
+    const pulse = () => {
+      if (!document.hidden) playSfx("heartbeat");
+    };
+    pulse();
+    const timer = window.setTimeout(pulse, beat);
+    return () => window.clearTimeout(timer);
+  }, [beat]);
   const mobile = useIsMobile();
   const cheers = useCheers(v.social);
   const took = useTook(v);
@@ -282,6 +304,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             <div
               data-pepo-seat={p.id}
               key={p.id}
+              data-pepo-mercy={noMercy ? mercyLevel(p) : undefined}
               className={`relative min-w-[132px] rounded-2xl border px-3 py-2 transition ${
                 turn ? "frog-turn-glow border-[#f5d37a]/70 bg-[#f5d37a]/[0.07]" : "border-white/10 bg-[#071815]/70"
               } ${p.out ? "opacity-50" : ""}`}
@@ -404,6 +427,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
       {/* me */}
       {me && (
         <section
+          data-pepo-mercy={noMercy ? mercyLevel(me) : undefined}
           className={`rounded-3xl border p-3 transition ${myTurn ? "frog-turn-glow border-[#f5d37a]/70 bg-[#0b2420]/80" : "border-white/10 bg-[#071815]/70"}`}
           data-pepo-seat={c.me}
           aria-label="Your hand"
