@@ -4,6 +4,7 @@ import { ArrowLeftRight } from "lucide-react";
 import { PepoBack, PepoCard, TONE } from "@/pepo/Card";
 import { COLORS, COLOR_NAME, Color, GOALS, GameState, Action, MERCY, Mode, active, canPlay, cardName, playerName, seatAfter, sortHand, top } from "@/pepo/engine";
 import { pepo } from "@/pepo/def";
+import { MatchAwards, MatchWinner } from "@/pepo/MatchAwards";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
@@ -425,9 +426,13 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
 
         {(v.phase === "roundEnd" || over) && (
           <div className="mt-4 rounded-2xl border border-[#f5d37a]/40 bg-black/40 p-4 text-center">
-            <p className="text-2xl font-black text-[#f5d37a]" style={{ fontFamily: "var(--gx-font-display)" }}>
-              {over ? `👑 ${playerName(v, v.winner)} wins!` : `🐸 ${playerName(v, v.roundWinner)} takes round ${v.round}`}
-            </p>
+            {over ? (
+              <MatchWinner game={v} />
+            ) : (
+              <p className="text-2xl font-black text-[#f5d37a]" style={{ fontFamily: "var(--gx-font-display)" }}>
+                🐸 {playerName(v, v.roundWinner)} takes round {v.round}
+              </p>
+            )}
             <p className="mt-1 text-sm text-[#cfe0c4]">
               {[...v.players]
                 .sort((a, b) => b.score - a.score)
@@ -447,6 +452,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             </div>
           </div>
         )}
+        {over && <MatchAwards game={v} />}
       </section>
 
       {/* me */}

@@ -8,6 +8,7 @@
 //   higher), you draw one card at a time until you can play, 0 passes every
 //   hand on, 7 swaps hands, and anyone holding 25 cards is knocked out.
 import { BasePlayer } from "@/games/net";
+import { MatchStats, MatchAward, trackMatch, matchAwards } from "./awards";
 
 export const COLORS = ["lily", "lotus", "sun", "dusk"] as const;
 export type Color = (typeof COLORS)[number];
@@ -119,6 +120,9 @@ export interface GameState {
   winner: string | null;
   log: LogEntry[];
   logSeq: number;
+  /** Only the host keeps running totals. Guests receive the finished awards. */
+  stats?: MatchStats;
+  awards?: MatchAward[];
 }
 
 export type Action =
@@ -561,7 +565,7 @@ function mercyDraw(s: GameState, pid: string): GameState {
   return mercy(after);
 }
 
-export function apply(s: GameState, pid: string, a: Action): GameState {
+function applyMove(s: GameState, pid: string, a: Action): GameState {
   switch (a.type) {
     case "config": {
       if (s.phase !== "lobby") throw new Error("Already started.");
@@ -647,10 +651,17 @@ export function apply(s: GameState, pid: string, a: Action): GameState {
   }
 }
 
+export function apply(s: GameState, pid: string, a: Action): GameState {
+  const next = applyMove(s, pid, a);
+  return trackMatch(s, next, pid, a, HAND);
+}
+
 /** Everyone sees their own hand; for the others only how many cards they hold. */
 export function viewFor(s: GameState, pid: string): GameState {
   return {
     ...s,
+    stats: undefined,
+    awards: s.phase === "over" ? matchAwards(s) : undefined,
     draw: [],
     deckLeft: s.draw.length,
     players: s.players.map((p) => (p.id === pid ? p : { ...p, hand: [], count: p.hand.length })),
