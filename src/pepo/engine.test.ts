@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Card, GameState, MERCY, Mode, Player, sortHand, addPlayer, apply, canPlay, fullDeck, newGame, viewFor } from "./engine";
+import { Card, GameState, MERCY, Mode, sortHand, addPlayer, apply, canPlay, fullDeck, newGame, viewFor } from "./engine";
 import { botMove, safeMove } from "./bot";
 
 const table = (n: number, extreme: boolean | Mode, goal = 200): GameState => {
@@ -40,6 +40,21 @@ describe("pepo", () => {
     expect(v.players[0].hand).toHaveLength(0);
     expect(v.players[0].count).toBe(7);
     expect(v.draw).toHaveLength(0);
+  });
+
+  it.each(["classic", "extreme", "nomercy"] as const)("scores an ordinary win at face value, 20 and 50 (%s)", (mode) => {
+    const s = table(2, mode);
+    const hand: Card[] = [
+      { id: 1, color: "sun", kind: 6 },
+      { id: 2, color: "lotus", kind: "hop" },
+      { id: 3, color: null, kind: mode === "nomercy" ? "wild6" : "wild4" },
+    ];
+    const players = [
+      { ...s.players[0], hand: [{ id: 4, color: s.color, kind: 9 }], count: 1 },
+      { ...s.players[1], hand, count: hand.length },
+    ];
+    const end = apply({ ...s, turn: "p0", players }, "p0", { type: "play", id: 4 });
+    expect(end.players.map((p) => p.score)).toEqual([76, 0]);
   });
 
   it.each(["classic", "extreme"] as const)("allows a catch after Hop only until the next move (%s)", (mode) => {
@@ -210,13 +225,59 @@ describe("No Mercy", () => {
     expect(s.discard.slice(-3).map((x) => x.id)).toEqual([2, 3, 1]);
   });
 
-  it("knocks out anyone who reaches 25 cards, and the last frog standing wins", () => {
-    let s = withHands(base(2), { p0: [c(1, null, "wild10"), ...filler(100, 3)], p1: filler(200, MERCY - 5) });
-    s = apply(s, "p0", { type: "play", id: 1, color: "lily" });
+  it("adds knockout points to the last frog's previous score and ends the match at the exact goal", () => {
+    let s = withHands(base(2), { p0: [c(1, "lily", 3)], p1: [c(2, "sun", 5), c(3, "sun", "hop")] });
+    s = apply(s, "p0", { type: "play", id: 1 });
+    expect(s.players[0].score).toBe(25);
+    s = apply(s, "p0", { type: "next" });
+    // The 23 number cards are worth 105. The last two cards add 20 and 50.
+    s = withHands({ ...s, turn: "p0", color: "lily", draw: [c(4, "sun", "hop"), c(5, null, "wild6")] }, {
+      p0: [c(6, "lily", "plus2"), c(7, null, "wild10")],
+      p1: filler(200, MERCY - 2),
+    });
+    const total = cardsInPlay(s);
+    s = apply(s, "p0", { type: "play", id: 6 });
     s = apply(s, "p1", { type: "draw" });
-    const p1 = s.players[1] as Player;
-    expect(p1.out).toBe(true);
-    expect(s.phase === "over" || s.phase === "roundEnd").toBe(true);
-    expect(s.roundWinner).toBe("p0");
+    expect(s.players[1]).toMatchObject({ out: true, hand: [], count: 0, score: 0 });
+    expect(cardsInPlay(s)).toBe(total);
+    expect(s.players[0].score).toBe(200);
+    expect(s).toMatchObject({ phase: "over", roundWinner: "p0", winner: "p0" });
+    expect(s.log.some((entry) => entry.text.includes("last frog standing and scores 175!"))).toBe(true);
+    s = apply(s, "p0", { type: "rematch" });
+    expect(s.players[0].score).toBe(0);
+    expect(s.knockoutPoints).toBeUndefined();
+  });
+
+  it("keeps knockout points private and counts each hand once alongside the remaining opponents", () => {
+    let s = withHands({ ...base(4), draw: [c(20, "sun", 3), c(21, "sun", 4), c(22, "sun", 1), c(23, "sun", 2)] }, {
+      p0: [c(1, "lily", "plus2"), c(2, "lily", 9)],
+      p1: filler(200, MERCY - 2),
+      p2: [c(3, "lily", "plus2"), c(4, "sun", 4), c(5, null, "wild6")],
+      p3: filler(300, MERCY - 1),
+    });
+    s = apply(s, "p0", { type: "play", id: 1 });
+    s = apply(s, "p1", { type: "draw" });
+    s = apply(s, "p2", { type: "play", id: 3 });
+    s = apply(s, "p3", { type: "draw" });
+    expect(s.phase).toBe("playing");
+    expect(s.players.map((p) => p.score)).toEqual([0, 0, 0, 0]);
+    expect(viewFor(s, "p2").knockoutPoints).toBeUndefined();
+    s = apply(s, "p0", { type: "play", id: 2 });
+    // 108 at the first knockout, 118 at the second, 54 still held by P2.
+    expect(s.players.map((p) => p.score)).toEqual([280, 0, 0, 0]);
+  });
+
+  it("does not award knockout points again on the next deal", () => {
+    let s = withHands({ ...base(2), discard: [c(1, "lily", "hop")], draw: [c(2, "sun", 4)] }, {
+      p0: filler(200, MERCY - 1),
+      p1: [c(3, "sun", 9)],
+    });
+    s = apply(s, "p0", { type: "draw" });
+    expect(s.phase).toBe("roundEnd");
+    expect(s.players[1].score).toBe(115);
+    s = apply(s, "p0", { type: "next" });
+    s = withHands({ ...s, turn: "p1" }, { p0: [c(5, "sun", 4)], p1: [c(6, s.color, 1)] });
+    s = apply(s, "p1", { type: "play", id: 6 });
+    expect(s.players[1].score).toBe(119);
   });
 });

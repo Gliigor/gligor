@@ -116,25 +116,46 @@ function Dump({ scene: { from, pile, cards } }: { scene: Extract<Scene, { kind: 
 /** Anchor effects to the rendered seats so every client sees the same move from their side. */
 export function HandTransfers({ v, me }: { v: GameState; me: string }) {
   const layer = useRef<HTMLDivElement>(null);
-  const last = useRef(v.transfer?.seq);
-  const [scene, setScene] = useState<Scene | null>(null);
+  const last = useRef<number>();
+  const [queue, setQueue] = useState<Scene[]>([]);
+  const scene = queue[0];
   const visible = useStageVisible();
   const reduced = useReducedMotion();
+  useLayoutEffect(() => setQueue([]), [v.round, visible]);
+
   useLayoutEffect(() => {
     const move = v.transfer;
     if (!move || move.seq === last.current) return;
     last.current = move.seq;
-    if (visible && layer.current) setScene(sceneFor(v, move, me, layer.current));
+    if (visible && layer.current) {
+      // Capture the seats and public cards now. The next play may replace
+      // the discard or move the hands again before this animation finishes.
+      const next = sceneFor(v, move, me, layer.current);
+      setQueue((q) => [...q, next]);
+    }
   }, [v, me, visible]);
 
-  // A chat update or a network resync may recreate v without starting a new move.
+  // Start the reading time on a rendered frame. A slow client may not have
+  // painted at all by the time a timer scheduled on receipt would fire.
   useEffect(() => {
     if (!scene) return;
-    const timer = setTimeout(() => setScene(null), 1100);
-    return () => clearTimeout(timer);
+    let timer: number;
+    let cancelled = false;
+    const frame = requestAnimationFrame(() => {
+      const flights = layer.current?.getAnimations?.({ subtree: true }) ?? [];
+      const label = new Promise<void>((resolve) => { timer = window.setTimeout(resolve, 1100); });
+      void Promise.allSettled([label, ...flights.map((a) => a.finished)]).then(() => {
+        if (!cancelled) setQueue((q) => q.slice(1));
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
   }, [scene]);
 
-  const show = visible && scene && v.transfer?.seq === scene.seq;
+  const show = visible && scene;
   return (
     <div ref={layer} className="pointer-events-none absolute inset-0 z-30" role="status">
       <span className="sr-only">{show && scene.text}</span>
