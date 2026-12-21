@@ -1,0 +1,66 @@
+.pepo-frog {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: clamp(2.25rem, 8vw, 2.875rem);
+  aspect-ratio: 1;
+}
+
+.pepo-frog svg {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  overflow: visible;
+  transform-origin: 50% 88%;
+  filter: drop-shadow(0 2px 1px #0006);
+}
+.pepo-frog[data-mood="out"] svg { transform: translateY(6%) rotate(-24deg); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pepo-frog-eyes {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .pepo-frog[data-mood="pop"] .pepo-frog-eyes { animation: pepo-pop-eyes .52s ease-out; }
+  .pepo-frog[data-mood="panic"] svg { animation: pepo-tremble .28s 3; }
+  .pepo-frog[data-mood="laugh"] svg { animation: pepo-giggle .25s ease-in-out 4; }
+  .pepo-frog[data-hot] .pepo-frog-drop { animation: pepo-bead 1.6s ease-in 3; }
+  .pepo-frog[data-hot] svg { animation: pepo-tremble .24s 8; }
+  .pepo-frog[data-mood="dance"] svg { animation: pepo-jig .62s ease-in-out 6; }
+  .pepo-frog[data-mood="out"] svg { animation: pepo-tumble .65s ease-out; }
+}
+
+@keyframes pepo-pop-eyes {
+  0% { transform: scale(.65); }
+  35% { transform: translateY(-12%) scale(1.18); }
+  60% { transform: scale(.9); }
+}
+@keyframes pepo-tremble {
+  25% { transform: translateX(3%) rotate(2deg); }
+  75% { transform: translateX(-3%) rotate(-2deg); }
+}
+@keyframes pepo-giggle {
+  50% { transform: translateY(-7%) scale(.96, 1.08); }
+}
+@keyframes pepo-bead {
+  0% { opacity: 0; transform: translateY(-10%); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(22%); }
+}
+@keyframes pepo-jig {
+  25% { transform: translateY(-17%) rotate(-17deg); }
+  50% { transform: scale(1.08, .86); }
+  75% { transform: translateY(-17%) rotate(17deg); }
+}
+@keyframes pepo-tumble {
+  0% { transform: none; }
+  35% { transform: translateY(-12%) rotate(14deg); }
+  70% { transform: translateY(10%) rotate(-36deg); }
+}
+
+/* Two seats per row on a phone, up to five on a wide table. */
+.pepo-seats > div {
+  flex: 1 1 132px;
+  max-width: 185px;
+  padding-inline: .5rem;
+}
