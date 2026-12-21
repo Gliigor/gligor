@@ -9,6 +9,7 @@ import { Controller } from "@/games/net";
 import { StackBurst, StackWarning } from "@/pepo/Stack";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
+import { HandTransfers } from "@/pepo/HandTransfers";
 import { ChatPanel, CheerRain, Confetti, SoundControl, useCheers } from "@/games/TableTalk";
 import { playSfx, useMusic } from "@/games/audio";
 import { LOGO_FACE } from "@/games/faces";
@@ -345,6 +346,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
 
       {/* the pond */}
       <section className="relative rounded-3xl border border-[#f5d37a]/20 bg-[radial-gradient(ellipse_at_center,rgba(26,70,58,0.75),rgba(7,24,21,0.8))] p-4 shadow-[inset_0_0_40px_rgba(0,0,0,0.45)]">
+        {noMercy && <HandTransfers v={v} me={c.me} />}
         <div className="flex items-center justify-center gap-6 sm:gap-10">
           <div className="flex flex-col items-center gap-1">
             <button
@@ -372,7 +374,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             </span>
           </div>
 
-          <div className="flex flex-col items-center gap-1">
+          <div data-pepo-discard className="flex flex-col items-center gap-1">
             {t && <PepoCard card={t} as={t.color === null ? v.color : undefined} size={mobile ? "md" : "lg"} key={t.id} />}
             <span className="flex items-center gap-1.5 text-[11px] text-[#cfe0c4]">
               <span className="h-3 w-3 rounded-full border border-white/40" style={{ background: TONE[v.color].bg }} />
