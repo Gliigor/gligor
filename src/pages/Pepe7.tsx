@@ -408,9 +408,9 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
                 Bust on the next card{" "}
                 <b className={risk.bust > 0.3 ? "text-red-300" : risk.bust > 0.15 ? "text-[#ffd54a]" : "text-[#b7f27a]"}>
                   {Math.round(risk.bust * 100)}%
-                </b>
+                </b>{" "}
                 {me.chance && (
-                  <span className="inline-block whitespace-nowrap"> · Use Second Chance <b className="text-[#f48fb1]">{Math.round(risk.spendChance * 100)}%</b></span>
+                  <span className="whitespace-nowrap">· Use Second Chance <b className="text-[#f48fb1]">{Math.round(risk.spendChance * 100)}%</b></span>
                 )}
               </p>
               <div className="mt-2 grid grid-cols-2 gap-2">
