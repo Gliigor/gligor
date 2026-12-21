@@ -22,6 +22,7 @@ import {
   totalOf,
 } from "../race";
 import { BASE_PATH, GAME_NAME } from "../brand";
+import { roundSeed } from "../plan";
 
 const OUTCOME_TEXT = { solved: "Solved", failed: "Missed", skipped: "Skipped" } as const;
 
@@ -196,6 +197,16 @@ export function Results({
                     </span>
                     {m?.title ?? s.id}
                     {s.detail && <span className="block text-xs text-gx-muted">{s.detail}</span>}
+                    {m && s.outcome !== "solved" && (
+                      <Link
+                        to={`${BASE_PATH}/play/${s.id}?seed=${encodeURIComponent(roundSeed(me.code, i, s.id))}`}
+                        state={{ results: `${BASE_PATH}/race/${me.code}?g=${me.plan.join(".")}` }}
+                        className="mt-1 flex w-fit items-center gap-1 rounded-full border border-gx-water/40 px-3 py-2 text-xs font-semibold text-gx-water hover:bg-gx-water/10"
+                        aria-label={`Retry ${m.title} in practice`}
+                      >
+                        <RotateCcw size={13} aria-hidden /> Retry
+                      </Link>
+                    )}
                   </td>
                   <td className="py-2 text-right align-top">
                     <span className={`font-gx-mono tabular-nums ${theirs !== null && mine < theirs ? "text-gx-good" : ""}`}>
@@ -230,6 +241,9 @@ export function Results({
             })}
           </tbody>
         </table>
+        {me.splits.some((s) => s.outcome !== "solved") && (
+          <p className="mt-2 text-xs text-gx-muted">Retry the same puzzle in practice. Your race time stays saved.</p>
+        )}
       </section>
 
       <div className="flex flex-wrap justify-center gap-2">
