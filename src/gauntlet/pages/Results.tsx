@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ChevronRight, Copy, RotateCcw, Share2, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import type { GameModule } from "../contract";
@@ -8,8 +8,8 @@ import {
   adjOf,
   formatAdj,
   splitEmoji,
-  codeOf,
   dayLabel,
+  formatFinish,
   formatTime,
   indexOf,
   penaltyOf,
@@ -17,6 +17,7 @@ import {
   rawOf,
   runNumber,
   shareText,
+  standings,
   storage,
   totalOf,
 } from "../race";
@@ -55,18 +56,16 @@ export function Results({
   /** Live friends still running. */
   waiting?: { name: string; round: number }[];
 }) {
-  const navigate = useNavigate();
-  const board = useMemo(
-    () => [{ r: me, you: true }, ...rivals.map((r) => ({ r, you: false }))].sort((a, b) => totalOf(a.r.splits) - totalOf(b.r.splits)),
-    [me, rivals],
-  );
+  const board = useMemo(() => standings(me, rivals), [me, rivals]);
   const [vsName, setVsName] = useState<string | null>(null);
   const vs = rivals.find((r) => r.name === vsName) ?? [...rivals].sort((a, b) => totalOf(a.splits) - totalOf(b.splits))[0];
   const link = raceLink(me.code, me.plan, me);
   const best = storage.best(me.code);
   const total = totalOf(me.splits);
   const pen = penaltyOf(me.splits);
-  const won = rivals.length > 0 && board[0].you;
+  const leading = total === board[0].ms;
+  const tied = board[1]?.rank === 1;
+  const finishTime = rivals.length ? formatFinish : formatTime;
 
   return (
     <div className="flex flex-col gap-4">
@@ -74,7 +73,7 @@ export function Results({
         <p className="gx-eyebrow">
           {GAME_NAME} #{runNumber(me.code)} · {dayLabel(indexOf(me.code), { weekday: "short", day: "numeric", month: "short" })} · finished
         </p>
-        <p className="mt-2 font-gx-mono text-5xl font-bold tabular-nums text-gx-text">{formatTime(total)}</p>
+        <p className="mt-2 font-gx-mono text-4xl font-bold tabular-nums text-gx-text sm:text-5xl">{finishTime(total)}</p>
         <p className="mt-2 text-sm text-gx-muted">
           {formatTime(rawOf(me.splits))} puzzling
           {pen !== 0 && (
@@ -95,8 +94,10 @@ export function Results({
           {me.splits.map(splitEmoji).join("")}
         </p>
         {rivals.length > 0 && (
-          <p className={`mt-3 font-gx-display text-xl italic ${won ? "text-gx-accent" : "text-gx-text"}`}>
-            {won ? "You win the race!" : `${board[0].r.name} leads by ${formatTime(total - totalOf(board[0].r.splits))}`}
+          <p className={`mt-3 font-gx-display text-xl italic ${leading ? "text-gx-accent" : "text-gx-text"}`}>
+            {leading
+              ? tied ? "Tied for first!" : waiting.length ? "You're in first!" : "You win the race!"
+              : `${tied ? "The leaders are ahead" : board[0].r.name + " leads"} by ${formatFinish(total - board[0].ms)}`}
           </p>
         )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -124,20 +125,20 @@ export function Results({
             <Trophy size={18} className="text-gx-accent" aria-hidden /> Standings
           </h3>
           <ol className="flex flex-col gap-1.5">
-            {board.map(({ r, you }, i) => (
+            {board.map(({ r, you, ms, rank }, i) => (
               <li
                 key={`${r.name}-${i}`}
                 className={`flex items-center justify-between rounded-xl px-3 py-2 ${you ? "bg-gx-water/10 ring-1 ring-gx-water/40" : "bg-gx-bg/40"}`}
               >
-                <span className="flex items-center gap-2">
-                  <span className="w-5 font-gx-mono text-gx-muted">{i + 1}</span>
-                  <span className="font-semibold">{r.name}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="w-5 font-gx-mono text-gx-muted">{rank}</span>
+                  <span className="truncate font-semibold">{r.name}</span>
                   {you && <span className="text-xs text-gx-water">you</span>}
                 </span>
-                <span className="font-gx-mono tabular-nums">
-                  {formatTime(totalOf(r.splits))}
+                <span className="ml-2 shrink-0 text-right font-gx-mono tabular-nums">
+                  {finishTime(ms)}
                   {penaltyOf(r.splits) !== 0 && (
-                    <span className={`ml-2 text-xs ${penaltyOf(r.splits) < 0 ? "text-gx-good" : "text-gx-bad"}`}>
+                    <span className={`block text-xs sm:ml-2 sm:inline ${penaltyOf(r.splits) < 0 ? "text-gx-good" : "text-gx-bad"}`}>
                       {formatAdj(penaltyOf(r.splits))}
                     </span>
                   )}

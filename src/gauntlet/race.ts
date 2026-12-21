@@ -94,6 +94,14 @@ export const penaltyOf = (splits: Split[]) => splits.reduce((a, s) => a + adjOf(
 export const rawOf = (splits: Split[]) => splits.reduce((a, s) => a + s.ms, 0);
 export const totalOf = (splits: Split[]) => Math.max(0, rawOf(splits) + penaltyOf(splits));
 
+/** Equal adjusted times share a place, irrespective of which player is looking. */
+export function standings(me: RunResult, rivals: RunResult[]) {
+  const board = [me, ...rivals]
+    .map((r) => ({ r, you: r === me, ms: totalOf(r.splits) }))
+    .sort((a, b) => a.ms - b.ms || a.r.name.localeCompare(b.r.name));
+  return board.map((row) => ({ ...row, rank: 1 + board.findIndex((other) => other.ms === row.ms) }));
+}
+
 /** "-0:15" / "+1:30" for a bonus or penalty. */
 export const formatAdj = (ms: number) => `${ms < 0 ? "−" : "+"}${formatTime(Math.abs(ms), false)}`;
 
@@ -112,7 +120,10 @@ export function encodeResult(r: RunResult): string {
     n: r.name.slice(0, 16),
     c: r.code,
     g: r.plan.join("."),
+    // Keep v2 tenths for older clients. New clients also use the exact splits
+    // so a close race has the same winner locally, over the relay and by link.
     s: r.splits.map((s) => `${Math.round(s.ms / 100)}${OUTCOME_CHAR[s.outcome]}${Math.round(adjOf(s) / 1000)}`).join(","),
+    m: r.splits.map((s) => s.ms),
     f: Math.round(r.finishedAt / 1000),
   };
   return b64url(JSON.stringify(body));
@@ -132,9 +143,12 @@ export function decodeResult(raw: string | null | undefined): RunResult | null {
     } else {
       const parts: string[] = b.s.split(",");
       if (!parts.every((p) => /^\d+[sfk]-?\d+$/.test(p))) return null;
+      if (b.m !== undefined && (!Array.isArray(b.m) || b.m.length !== parts.length)) return null;
       splits = parts.map((p, i) => {
-        const [, ms, o, adj] = p.match(/^(\d+)([sfk])(-?\d+)$/)!;
-        return { id: plan[i], ms: Number(ms) * 100, outcome: CHAR_OUTCOME[o], adj: Number(adj) * 1000 };
+        const [, tenths, o, adj] = p.match(/^(\d+)([sfk])(-?\d+)$/)!;
+        const ms = b.m ? b.m[i] : Number(tenths) * 100;
+        if (!Number.isSafeInteger(ms) || ms < 0 || Math.round(ms / 100) !== Number(tenths)) throw new Error("Invalid split time");
+        return { id: plan[i], ms, outcome: CHAR_OUTCOME[o], adj: Number(adj) * 1000 };
       });
     }
     if (!isCode(b.c) || splits.length !== plan.length) return null;
@@ -169,6 +183,9 @@ export function formatTime(ms: number, tenths = true): string {
   const d = Math.floor((t % 1000) / 100);
   return `${neg ? "-" : ""}${m}:${String(s).padStart(2, "0")}${tenths ? `.${d}` : ""}`;
 }
+
+/** Show the precision used to decide close finishes, including sub-tenth gaps. */
+export const formatFinish = (ms: number) => `${formatTime(ms, false)}.${String(ms % 1000).padStart(3, "0")}`;
 
 export const OUTCOME_EMOJI: Record<Outcome, string> = { solved: "🟩", failed: "🟥", skipped: "⬛" };
 
