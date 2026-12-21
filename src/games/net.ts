@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Sealed, loadIdentity, pidOf, seal, sharedKey, unseal } from "./crypto";
 import { Relay, openRelay } from "./relay";
+import { randomCode } from "./roomCode";
 
 export interface BasePlayer {
   id: string;
@@ -57,8 +58,6 @@ export interface GameDef<S extends BaseState, A extends { type: string }> {
   };
 }
 
-const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ";
-
 const SYNC_EVERY = 8000; // guest -> host heartbeat
 const HOST_SILENT = 20000; // guest gives up waiting and knocks again
 const GUEST_SILENT = 25000; // host marks a guest as gone
@@ -102,9 +101,6 @@ const trimLog = <S,>(view: S): S => {
 
 const hostTopic = (game: string, code: string) => `gligor-${game}/v1/${code}/host`;
 const guestTopic = (game: string, code: string, pid: string) => `gligor-${game}/v1/${code}/p/${pid}`;
-
-const randomCode = () =>
-  Array.from({ length: 4 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join("");
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const parse = (s: string) => {
