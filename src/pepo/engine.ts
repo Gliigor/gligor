@@ -96,6 +96,12 @@ export interface GameState {
   goal: number;
   round: number;
   dealer: number;
+  /** Public details of a No Mercy play. Never send the contents of a moving hand. */
+  transfer?: { seq: number; by: string } & (
+    | { kind: "swap"; target: string }
+    | { kind: "pass" }
+    | { kind: "dump"; count: number }
+  );
   draw: Card[];
   deckLeft: number;
   discard: Card[];
@@ -364,6 +370,7 @@ function deal(s: GameState, dealer: number): GameState {
     players,
     round: s.round + 1,
     dealer,
+    transfer: undefined,
     draw,
     deckLeft: draw.length,
     discard: [start],
@@ -440,9 +447,16 @@ function play(s: GameState, pid: string, id: number, chosen?: Color, target?: st
   // Dump All: the rest of your cards in that colour go too (under the Dump card).
   const dumped = mercyMode && card.kind === "dump" ? hand.filter((c) => c.color === card.color) : [];
   if (dumped.length) hand = hand.filter((c) => c.color !== card.color);
+  // A final 0 or 7 ends the round before any hands move. Dump All still resolves.
+  const event = { by: pid, seq: s.logSeq + 1 };
+  let transfer: GameState["transfer"];
+  if (swaps) transfer = { ...event, kind: "swap", target: target! };
+  if (mercyMode && card.kind === 0 && hand.length) transfer = { ...event, kind: "pass" };
+  if (mercyMode && card.kind === "dump") transfer = { ...event, kind: "dump", count: dumped.length + 1 };
   let next = patch(s, pid, (p) => ({ ...p, hand, count: hand.length, called: hand.length === 1 ? p.called : false }));
   next = {
     ...next,
+    transfer,
     discard: [...next.discard, ...dumped, card],
     color: card.color ?? chosen ?? next.color,
     exposed: null,

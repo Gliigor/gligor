@@ -7,6 +7,7 @@ import { pepo } from "@/pepo/def";
 import { Controller } from "@/games/net";
 import { GameMeta, GamePage, Rules, btn } from "@/games/shell";
 import { SocialAction, WithSocial } from "@/games/social";
+import { HandTransfers } from "@/pepo/HandTransfers";
 import { ChatPanel, CheerRain, Confetti, SoundControl, useCheers } from "@/games/TableTalk";
 import { playSfx, useMusic } from "@/games/audio";
 import { LOGO_FACE } from "@/games/faces";
@@ -288,6 +289,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
           const turn = v.turn === p.id && v.phase === "playing";
           return (
             <div
+              data-pepo-seat={p.id}
               key={p.id}
               className={`relative min-w-[132px] rounded-2xl border px-3 py-2 transition ${
                 turn ? "frog-turn-glow border-[#f5d37a]/70 bg-[#f5d37a]/[0.07]" : "border-white/10 bg-[#071815]/70"
@@ -337,6 +339,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
 
       {/* the pond */}
       <section className="relative rounded-3xl border border-[#f5d37a]/20 bg-[radial-gradient(ellipse_at_center,rgba(26,70,58,0.75),rgba(7,24,21,0.8))] p-4 shadow-[inset_0_0_40px_rgba(0,0,0,0.45)]">
+        {noMercy && <HandTransfers v={v} me={c.me} />}
         <div className="flex items-center justify-center gap-6 sm:gap-10">
           <div className="flex flex-col items-center gap-1">
             <button
@@ -364,7 +367,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
             </span>
           </div>
 
-          <div className="flex flex-col items-center gap-1">
+          <div data-pepo-discard className="flex flex-col items-center gap-1">
             {t && <PepoCard card={t} as={t.color === null ? v.color : undefined} size={mobile ? "md" : "lg"} key={t.id} />}
             <span className="flex items-center gap-1.5 text-[11px] text-[#cfe0c4]">
               <span className="h-3 w-3 rounded-full border border-white/40" style={{ background: TONE[v.color].bg }} />
@@ -453,6 +456,7 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
       {me && (
         <section
           className={`rounded-3xl border p-3 transition ${myTurn ? "frog-turn-glow border-[#f5d37a]/70 bg-[#0b2420]/80" : "border-white/10 bg-[#071815]/70"}`}
+          data-pepo-seat={c.me}
           aria-label="Your hand"
         >
           <div className="mb-2 flex items-center justify-between gap-2">

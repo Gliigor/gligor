@@ -1,0 +1,78 @@
+.pepo-flight {
+  position: absolute;
+  width: 44px;
+  height: 64px;
+  margin: -32px 0 0 -22px;
+  filter: drop-shadow(0 4px 6px #001713a8);
+  animation: pepo-flight 720ms ease-in-out both;
+}
+@keyframes pepo-flight {
+  0% { transform: scale(.55); opacity: 0; }
+  14% { opacity: 1; }
+  50% { transform: translate(var(--mx), var(--my)) rotate(var(--tilt)) scale(1.03); }
+  84% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(.55); opacity: 0; }
+}
+.pepo-grab {
+  position: absolute;
+  margin: -48px 0 0 -34px;
+  filter: drop-shadow(0 4px 5px #061210);
+  animation: pepo-grab 760ms ease-out both;
+}
+@keyframes pepo-grab {
+  0%, 100% { transform: scale(.3); opacity: 0; }
+  16%, 85% { transform: scale(1); opacity: 1; }
+}
+.pepo-tongue {
+  position: absolute;
+  top: -5px;
+  height: 10px;
+  transform-origin: left;
+  background: linear-gradient(#ff9ead, #fc4778 55%, #ac2b52);
+  border-radius: 12px;
+  box-shadow: 0 2px 2px #440620aa;
+  animation: pepo-tongue 720ms ease-in-out both;
+}
+.pepo-tongue::after {
+  content: "";
+  position: absolute;
+  right: -8px;
+  top: -6px;
+  width: 28px;
+  height: 22px;
+  background: #fd6986;
+  border-radius: 50%;
+}
+@keyframes pepo-tongue {
+  0%, 10%, 100% { transform: scaleX(0); }
+  28%, 40% { transform: scaleX(1); }
+  70% { transform: scaleX(.5); }
+}
+.pepo-reel { animation-duration: 432ms; animation-delay: 288ms; }
+.pepo-whirl {
+  position: absolute;
+  margin: -79px;
+  filter: drop-shadow(0 0 12px #42eac27a);
+  animation: pepo-whirl 720ms ease-in-out both;
+}
+@keyframes pepo-whirl {
+  0% { transform: scale(.2); opacity: 0; }
+  50% { transform: scale(1) rotate(180deg); opacity: 1; }
+  100% { transform: scale(.2) rotate(360deg); opacity: 0; }
+}
+.pepo-dump { animation-duration: 480ms; }
+.pepo-transfer-label {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  border-radius: 99px;
+  color: #fff1c4;
+  background: #08231d;
+  border: 1px solid #e8c366;
+  box-shadow: 0 3px 14px #0009;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.pepo-transfer-label b { color: #f5d37a; font-size: 1.25em; }
