@@ -388,12 +388,12 @@ const Game = ({ c, v }: { c: Ctl; v: View }) => {
         </div>
 
         {v.stack && v.phase === "playing" && (
-          <StackWarning key={v.stack.total} v={v} me={c.me} />
+          <StackWarning key={`stack-${v.stack.total}`} v={v} me={c.me} />
         )}
         <Roulette key={v.round} game={v} me={c.me} act={c.act} />
         {took && (
           <StackBurst
-            key={took.seq}
+            key={`burst-${took.seq}`}
             by={took.by}
             n={took.n}
             label={took.by === c.me ? "You take" : `${playerName(v, took.by)} takes`}
