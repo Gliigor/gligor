@@ -130,6 +130,8 @@ export interface GameState {
   } | null;
   roundWinner: string | null;
   winner: string | null;
+  /** Host-only value of No Mercy hands recycled during this round. */
+  knockoutPoints?: number;
   log: LogEntry[];
   logSeq: number;
   /** Only the host keeps running totals. Guests receive the finished awards. */
@@ -210,6 +212,7 @@ export function cardName(c: Card, mode: Mode): string {
 
 /** Points a card is worth to the round's winner when it's left in someone's hand. */
 export const points = (c: Card) => (typeof c.kind === "number" ? c.kind : c.color === null ? 50 : 20);
+const handPoints = (hand: Card[]) => hand.reduce((sum, card) => sum + points(card), 0);
 
 export function fullDeck(mode: Mode): Card[] {
   const cards: Omit<Card, "id">[] = [];
@@ -364,8 +367,9 @@ function mercy(s: GameState): GameState {
     if (p.out || p.hand.length < MERCY) continue;
     const turnWasTheirs = s.turn === p.id;
     const after = turnWasTheirs ? seatAfter(s, p.id) : s.turn;
+    const knockoutPoints = (s.knockoutPoints ?? 0) + handPoints(p.hand);
     s = patch(s, p.id, (x) => ({ ...x, out: true, hand: [], count: 0, called: false }));
-    s = { ...s, draw: [...shuffle(p.hand), ...s.draw], deckLeft: s.draw.length + p.hand.length };
+    s = { ...s, knockoutPoints, draw: [...shuffle(p.hand), ...s.draw], deckLeft: s.draw.length + p.hand.length };
     s = log(s, `💀 ${p.name} hits ${p.hand.length} cards — knocked out by the Mercy rule!`);
     if (s.roulette?.victim === p.id) s = { ...s, roulette: null };
     if (turnWasTheirs) s = { ...s, turn: after, drew: false };
@@ -410,6 +414,7 @@ function deal(s: GameState, dealer: number): GameState {
     took: null,
     roundWinner: null,
     winner: null,
+    knockoutPoints: undefined,
     turn: players[(dealer + 1) % players.length].id,
   };
   return log(next, `Round ${next.round}. ${cardName(start, s.mode)} starts the pile.`);
@@ -435,7 +440,9 @@ export function removePlayer(s: GameState, id: string): GameState {
 // ---------------------------------------------------------------- playing
 
 function endRound(s: GameState, winner: string, lastStanding = false): GameState {
-  const gain = s.players.filter((p) => p.id !== winner).reduce((a, p) => a + p.hand.reduce((b, c) => b + points(c), 0), 0);
+  const gain = active(s)
+    .filter((p) => p.id !== winner)
+    .reduce((sum, p) => sum + handPoints(p.hand), s.knockoutPoints ?? 0);
   let next = patch(s, winner, (p) => ({ ...p, score: p.score + gain }));
   next = { ...next, turn: null, drew: false, exposed: null, stack: null, roulette: null, roundWinner: winner };
   const w = find(next, winner);
@@ -700,6 +707,7 @@ export function viewFor(s: GameState, pid: string): GameState {
   return {
     ...s,
     stats: undefined,
+    knockoutPoints: undefined,
     awards: s.phase === "over" ? matchAwards(s) : undefined,
     draw: [],
     deckLeft: s.draw.length,
