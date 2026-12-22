@@ -48,7 +48,8 @@ export interface RaceEvents {
   hud: (h: Hud) => void;
   split: (k: number, ticks: number, speed: number, copium: number | null) => void;
   finish: (ticks: number, inputs: Uint8Array, splits: number[], speeds: number[], copium: { ticks: number; respawns: number } | null) => void;
-  practiceFinish?: (elapsed: number) => void;
+  /** `total` is the whole lap this would have made; null when practice stopped before the finish. */
+  practiceFinish?: (elapsed: number, total: number | null) => void;
   exit: () => void;
   /** Asked on every restart, so a new personal best becomes the ghost straight away. */
   ghosts?: () => GhostRun[];
@@ -184,6 +185,8 @@ export class RallyRace {
   /** Steps since the start, still counting after the main car has finished (group replay). */
   private replayTicks = 0;
   private practice: Practice | null = null;
+  /** Ticks already lost to respawns when practice took over. */
+  private practiceLost = 0;
   private phase: Hud["phase"] = "countdown";
   private countdownT = 0;
   private lastBeep = -1;
@@ -323,13 +326,16 @@ export class RallyRace {
   respawn() {
     if (this.replay || this.phase !== "racing") return;
     this.audio.start();
-    if (this.practice || !this.me.car.atCp) this.restart();
+    const c = this.me.car;
+    // In practice, only gates passed since taking over count.
+    if (!c.atCp || (this.practice && c.nextCp <= this.practice.sector.index)) this.restart();
     else this.respawning = true;
   }
 
   restart() {
     this.touch.clear();
     this.respawning = false;
+    this.practiceLost = 0;
     const fresh = this.practice
       ? [{ id: "previous", label: "Last run", color: "#22d3ee", inputs: this.practice.inputs }]
       : this.events.ghosts?.();
@@ -482,8 +488,12 @@ export class RallyRace {
         phase: this.phase,
         countdown: Math.max(0, COUNTDOWN - this.countdownT),
         approach: Math.max(0, (this.practice?.sector.start ?? 0) - c.tick) / HZ,
-        ticks: Math.max(0, (this.me.car.exact ?? c.tick) - (this.practice?.sector.start ?? 0)),
-        copium: this.me.car.respawns && !this.practice ? (this.me.car.exact ?? this.me.car.tick) - this.me.car.lost : null,
+        ticks: this.practice
+          ? Math.max(0, (this.me.car.exact ?? c.tick) - this.practice.sector.start - (c.lost - this.practiceLost))
+          : (this.me.car.exact ?? c.tick),
+        copium: (this.practice ? this.practice.sector.end > this.practice.sector.index : this.me.car.respawns)
+          ? (this.me.car.exact ?? this.me.car.tick) - this.me.car.lost
+          : null,
         speed: speedOf(c),
         cp: c.nextCp,
         wrongWay: this.wrongT > 0.8,
@@ -561,16 +571,23 @@ export class RallyRace {
         this.world.markCheckpoint(k, true);
         if (!this.practice && k < this.track.checkpoints.length - 1) {
           this.events.split(k, c.exactSplits[k], c.splitSpeeds[k], c.respawns ? c.exactSplits[k] - c.lost : null);
+        } else if (this.practice && k >= this.practice.sector.index && k < this.practice.sector.end) {
+          // On the way to the finish: where the whole lap would stand here.
+          this.events.split(k, c.exactSplits[k] - c.lost, c.splitSpeeds[k], null);
         }
       }
       // Even at the finish line, practice can never reach full-run submission.
       if (this.practice) {
-        const { index, start } = this.practice.sector;
-        if (c.nextCp === index) this.audio.beep(true);
-        if (c.nextCp > index) {
+        const { index, end, start } = this.practice.sector;
+        if (c.nextCp === index) {
+          this.practiceLost = c.lost;
+          this.audio.beep(true);
+        }
+        if (c.nextCp > end) {
           this.phase = "finished";
           this.touch.clear();
-          this.events.practiceFinish?.((c.exact ?? c.exactSplits[index]) - start);
+          const elapsed = (c.exact ?? c.exactSplits[end]) - start - (c.lost - this.practiceLost);
+          this.events.practiceFinish?.(elapsed, c.exact === null ? null : c.exact - c.lost);
         }
         return;
       }
