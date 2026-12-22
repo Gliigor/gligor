@@ -66,7 +66,7 @@ export const featuredGame: CatalogItem = {
 export const games: CatalogItem[] = [
   {
     title: "Frog games",
-    hook: "One lobby for Pepo, Pepe Splash, Pepe Roll, Pepe 7, Pepebo, Pepudo and Pepala. Join once and let the host pick, or play against bots.",
+    hook: "One lobby for Pepo, Pepe Punch, Pepe Splash, Pepe Roll, Pepe 7, Pepebo, Pepudo and Pepala. Join once and let the host pick, or play against bots.",
     href: "#/play",
     icon: Gamepad2,
     tags: ["Lobby", "Up to 8 players", "Bots"],

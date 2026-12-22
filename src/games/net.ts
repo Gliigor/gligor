@@ -48,6 +48,8 @@ export interface GameDef<S extends BaseState, A extends { type: string }> {
   botDelay: (s: S) => number;
   /** Side actions such as chat that don't change the play or restart a pending automatic move. */
   preservesTurn?: (action: A) => boolean;
+  /** Real-time games can combine several simulation ticks in their next full snapshot. */
+  deferBroadcast?: (previous: S, next: S, action: A) => boolean;
   /**
    * Optional turn clock. The host plays `timeout` for whoever is to move once
    * `ms` have passed since `since(s)` (a host Date.now() stamp; null = no clock).
@@ -161,10 +163,12 @@ export function useHostGame<S extends BaseState, A extends { type: string }>(
 
   const commit = useCallback(
     (next: S, action?: A) => {
+      const previous = stateRef.current;
       stateRef.current = next;
-      sv.current++;
       setState(next);
       if (!action || !def.preservesTurn?.(action)) setTurnState(next);
+      if (action && def.deferBroadcast?.(previous, next, action)) return;
+      sv.current++;
       guests.current.forEach((_, pid) => void sendState(pid));
     },
     [sendState, def],

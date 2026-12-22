@@ -233,6 +233,19 @@ function hiss(out: AudioNode, t: number, dur: number, vel: number, freq: number,
   src.stop(t + dur + 0.05);
 }
 
+/** A struck tone. The returned pitch can be bent while its level decays. */
+function strike(out: AudioNode, t: number, hz: number, peak: number, decay: number) {
+  const c = out.context;
+  const osc = c.createOscillator();
+  const gain = c.createGain();
+  osc.frequency.setValueAtTime(hz, t);
+  env(gain, t, peak, 0.003, 0.015, decay);
+  osc.connect(gain).connect(out);
+  osc.start(t);
+  osc.stop(t + 0.02 + decay * 2.5);
+  return osc.frequency;
+}
+
 // ------------------------------------------------------------------ the tune
 
 const BPM = 92;
@@ -389,6 +402,11 @@ export function useSoundUnlock() {
 // ------------------------------------------------------------------ effects
 
 export type Sfx =
+  | "punchBell"
+  | "punchWind"
+  | "punchHit"
+  | "punchBlock"
+  | "punchOut"
   | "leap"
   | "splash"
   | "card"
@@ -417,6 +435,46 @@ export function playSfx(kind: Sfx) {
   const out = sfxBus!;
   const t = c.currentTime + 0.01;
   switch (kind) {
+    case "punchBell":
+      // Detuned steel resonances beat against each other after the hammer tap.
+      hiss(out, t, 0.05, 0.17, 3800);
+      strike(out, t, 846, 0.108, 0.69);
+      strike(out, t, 851, 0.052, 0.52);
+      strike(out, t, 1923, 0.072, 0.34);
+      strike(out, t, 3080, 0.041, 0.17);
+      break;
+    case "punchWind":
+      // Spring release followed by air rushing past the glove.
+      strike(out, t, 175, 0.104, 0.17).exponentialRampToValueAtTime(580, t + 0.13);
+      hiss(out, t, 0.19, 0.28, 550);
+      hiss(out, t + 0.045, 0.16, 0.36, 1160);
+      hiss(out, t + 0.09, 0.14, 0.32, 2540);
+      break;
+    case "punchHit":
+      // A leather crack over a low thump and a higher knock for phone speakers.
+      hiss(out, t, 0.085, 0.48, 3400);
+      hiss(out, t + 0.009, 0.15, 0.39, 840);
+      strike(out, t, 192, 0.32, 0.165).exponentialRampToValueAtTime(58, t + 0.074);
+      strike(out, t, 432, 0.16, 0.076).exponentialRampToValueAtTime(164, t + 0.05);
+      break;
+    case "punchBlock":
+      hiss(out, t, 0.08, 0.31, 1900);
+      strike(out, t, 285, 0.19, 0.39)
+        .exponentialRampToValueAtTime(148, t + 0.036)
+        .exponentialRampToValueAtTime(532, t + 0.094)
+        .exponentialRampToValueAtTime(310, t + 0.145)
+        .exponentialRampToValueAtTime(462, t + 0.196)
+        .exponentialRampToValueAtTime(386, t + 0.25);
+      break;
+    case "punchOut":
+      // Falling whistle, splash, then bubbles.
+      strike(out, t, 910, 0.115, 0.45).exponentialRampToValueAtTime(128, t + 0.23);
+      hiss(out, t + 0.22, 0.44, 0.49, 1360);
+      hiss(out, t + 0.28, 0.33, 0.29, 3260);
+      strike(out, t + 0.22, 165, 0.21, 0.16).exponentialRampToValueAtTime(67, t + 0.32);
+      strike(out, t + 0.31, 300, 0.13, 0.12).exponentialRampToValueAtTime(910, t + 0.39);
+      strike(out, t + 0.4, 435, 0.11, 0.09).exponentialRampToValueAtTime(1220, t + 0.46);
+      break;
     case "leap":
     case "splash": {
       // Upward pitch bend on takeoff, then a short wash and three water drops.
