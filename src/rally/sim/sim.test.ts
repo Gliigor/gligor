@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { layoutFor, makeTrack } from "./track";
 import { THEMES, themeFor } from "../themes";
-import { HZ, decodeInputs, encodeInputs, formatTime, newCar, replay, speedOf, step } from "./car";
+import { HZ, KEY_RESPAWN, decodeInputs, encodeInputs, formatTime, newCar, replay, speedOf, step } from "./car";
 import { rulesFor } from "./track";
 import { botKeys } from "./bot";
 import { medalFor, medalTimes, parTicks } from "./medals";
@@ -139,6 +139,37 @@ describe("driving", () => {
     const r = replay(t, back);
     expect(r.finished).toBe(c.finished);
     expect(r.splits).toEqual(c.splits);
+  });
+
+  it("going back to a checkpoint costs real time, and the copium time is the run without the detour", () => {
+    for (const day of ["2026-12-22", "2026-12-23"]) {
+      const { t, c: clean, inputs } = drive(day);
+      const at = clean.splits[1];
+      // Pass checkpoint 2, crash, go back, crash again, go back, then drive on.
+      const detour = [...Array(90).fill(5), KEY_RESPAWN, ...Array(40).fill(9), KEY_RESPAWN];
+      const run = [...inputs.slice(0, at), ...detour, ...inputs.slice(at)];
+      const c = newCar(t);
+      for (const k of run) step(t, c, k);
+      expect(c.respawns).toBe(2);
+      expect(c.lost).toBe(detour.length);
+      expect(c.exact! - c.lost).toBeCloseTo(clean.exact!, 6);
+      expect(c.splits.length).toBe(clean.splits.length);
+      // The server replays the saved run to the same (slower) time.
+      const back = decodeInputs(encodeInputs(run))!;
+      expect(Array.from(back)).toEqual(run);
+      expect(replay(t, back).exact).toBe(c.exact);
+    }
+  });
+
+  it("a checkpoint respawn before the first checkpoint does nothing", () => {
+    const t = makeTrack("2026-12-22");
+    const a = newCar(t);
+    const b = newCar(t);
+    for (let i = 0; i < 60; i++) {
+      step(t, a, 0);
+      step(t, b, KEY_RESPAWN);
+    }
+    expect(b).toEqual(a);
   });
 
   it("rejects junk input strings", () => {
