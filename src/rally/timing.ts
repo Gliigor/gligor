@@ -29,7 +29,10 @@ export function standings<T extends { splits: number[] }>(runs: T[], ticks: numb
 }
 
 export interface Sector {
+  /** The gate practice starts from is the one before this (0 = the start line). */
   index: number;
+  /** The gate where practice ends: the same as index for one sector, or the finish. */
+  end: number;
   label: string;
   start: number;
   duration: number;
@@ -43,11 +46,23 @@ export function sectors(times: number[], pb: number[]): Sector[] {
     const from = index === 0 ? "Start" : `CP ${index}`;
     const to = index === times.length - 1 ? "Finish" : `CP ${index + 1}`;
     return {
-      index, start, label: `${from} → ${to}`,
+      index, end: index, start, label: `${from} → ${to}`,
       duration: time - start,
       best: pb[index] - (pb[index - 1] ?? 0),
     };
   });
+}
+
+/** From the start of one sector all the way to the finish line. */
+export function toFinish(rows: Sector[], from: number): Sector {
+  const rest = rows.slice(from);
+  return {
+    ...rows[from],
+    end: rows.length - 1,
+    label: `${rows[from].label.split(" → ")[0]} → Finish`,
+    duration: rest.reduce((sum, r) => sum + r.duration, 0),
+    best: rest.reduce((sum, r) => sum + r.best, 0),
+  };
 }
 
 export interface Practice {

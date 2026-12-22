@@ -48,7 +48,7 @@ import {
   verifyCode,
   verifyLogin,
 } from "@/rally/api";
-import { crossingTimes, recordedTimes, sectors, standings, type Sector } from "@/rally/timing";
+import { crossingTimes, recordedTimes, sectors, toFinish, standings, type Sector } from "@/rally/timing";
 import { themeFor } from "@/rally/themes";
 import { loadName, saveName } from "@/games/shell";
 
@@ -1696,19 +1696,29 @@ const PracticeMenu = ({ rows, onPick }: { rows: Sector[]; onPick: (sector: Secto
   return (
     <section className="mt-4 rounded-xl border border-white/10 bg-black/20 p-2">
       <h3 className="text-sm font-bold text-[#fff1c4]">Practise a sector</h3>
-      <p className="mb-2 text-xs text-[#a9c4e0]">Time vs your best run. Take over at the first gate. Practice stays off the board.</p>
+      <p className="mb-2 text-xs text-[#a9c4e0]">Time vs your best run. Drive one sector, or from there to the finish. Practice stays off the board.</p>
       {rows.map((row) => {
         const gap = row.duration - row.best;
         return (
-          <button
-            key={row.index}
-            className={`mt-1 grid w-full grid-cols-[1fr_auto_auto] items-center gap-2 rounded-lg p-2 text-left text-xs font-bold tabular-nums hover:bg-white/15 ${gap > 0 && gap === worst ? "bg-[#f5d37a]/15" : "bg-white/5"}`}
-            onClick={() => onPick(row)}
-          >
-            <span>{row.label}<span className="ml-1 font-normal text-[#cfe0f4]">{formatGap(row.duration)}s</span></span>
-            {sectorGap(gap)}
-            <span className="text-[#f5d37a]">Try ›</span>
-          </button>
+          <div key={row.index} className="mt-1 flex gap-1 text-xs font-bold tabular-nums">
+            <button
+              className={`grid min-w-0 flex-1 grid-cols-[1fr_auto_auto] items-center gap-2 rounded-lg p-2 text-left hover:bg-white/15 ${gap > 0 && gap === worst ? "bg-[#f5d37a]/15" : "bg-white/5"}`}
+              onClick={() => onPick(row)}
+            >
+              <span>{row.label}<span className="ml-1 font-normal text-[#cfe0f4]">{formatGap(row.duration)}s</span></span>
+              {sectorGap(gap)}
+              <span className="text-[#f5d37a]">Try ›</span>
+            </button>
+            {row.index > 0 && (
+              <button
+                className={`w-[5.5rem] shrink-0 rounded-lg bg-[#0e7490]/60 px-1 hover:bg-[#0e7490] ${row.index === rows.length - 1 ? "invisible" : ""}`}
+                onClick={() => onPick(toFinish(rows, row.index))}
+                aria-label={`Drive from CP ${row.index} to the finish`}
+              >
+                To finish 🏁
+              </button>
+            )}
+          </div>
         );
       })}
     </section>
@@ -1782,6 +1792,8 @@ const RaceScreen = ({
   /** Group replay: the driver the camera is on (null = the fastest). */
   const [following, setFollowing] = useState<string | null>(null);
   const [sectorTime, setSectorTime] = useState<number | null>(null);
+  /** The whole lap a practice run to the finish would have made. */
+  const [sectorTotal, setSectorTotal] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
   const [musicOff, setMusicOff] = useState(false);
   const [musicVol, setMusicVol] = useState(0.5);
@@ -1898,8 +1910,9 @@ const RaceScreen = ({
           setSplit({ k, delta, speed, speedDelta: otherSpeed === undefined ? null : kmh(speed) - kmh(otherSpeed), copium: copium === null || other?.splits[k] === undefined ? null : copium - other.splits[k], at: Date.now() });
           r.audio.checkpoint(delta === null ? null : delta <= 0);
         },
-        practiceFinish: (elapsed) => {
+        practiceFinish: (elapsed, total) => {
           setSectorTime(elapsed);
+          setSectorTotal(total);
           r.audio.checkpoint(null);
         },
         finish: (ticks, inputs, splits, speeds, copium) => {
@@ -2078,7 +2091,7 @@ const RaceScreen = ({
             <button className={`${btn} bg-black/45 px-3 text-sm`} onClick={() => race?.restart()} title="Restart (R)">
               <RotateCcw size={16} />
             </button>
-            {!touch && !watch && !practice && (
+            {!touch && !watch && (
               <button
                 className={`${btn} bg-black/45 px-3 text-sm`}
                 onClick={(e) => {
@@ -2339,9 +2352,21 @@ const RaceScreen = ({
               <span>{sectorGap(sectorTime - practice.duration)} vs last run</span>
               <span>{sectorGap(sectorTime - practice.best)} vs best</span>
             </div>
+            {practice.end > practice.index && sectorTotal !== null && (
+              <div className="mb-3 rounded-xl border border-[#22d3ee]/40 bg-[#0e7490]/25 p-2 text-sm">
+                <b>Copium time</b> <span className="font-mono font-bold tabular-nums">{formatTime(sectorTotal)}</span>
+                {pb && <span className="ml-2 font-bold tabular-nums">{sectorGap(sectorTotal - pb.ticks)}</span>}
+                <p className="text-xs text-[#cfe0f4]">Your whole lap: the start of your last run plus this finish, compared with your best.</p>
+              </div>
+            )}
             <button className={`${btn} w-full bg-[#f5d37a] text-[#1b1604]`} onClick={() => startSector(practice)}>
               <RotateCcw size={16} className="mr-1 inline" /> Try again (R)
             </button>
+            {practice.index > 0 && practice.end === practice.index && practice.index < practiceRows.length - 1 && (
+              <button className={`${btn} mt-2 w-full bg-[#0e7490]`} onClick={() => startSector(toFinish(practiceRows, practice.index))}>
+                <Flag size={16} className="mr-1 inline" /> CP {practice.index} to the finish
+              </button>
+            )}
             <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
               <button className={`${btn} bg-white/10`} onClick={() => startSector(null)}>Full race</button>
               <button className={`${btn} bg-white/10`} onClick={onGarage}>Home</button>
