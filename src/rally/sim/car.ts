@@ -17,6 +17,12 @@ export const KEY_UP = 1;
 export const KEY_DOWN = 2;
 export const KEY_LEFT = 4;
 export const KEY_RIGHT = 8;
+/**
+ * Back to the last checkpoint, at the speed and angle the car had there. The clock keeps
+ * running, so this can never make a run faster. Saved as "r" in a run, next to the 16
+ * combinations of driving keys.
+ */
+export const KEY_RESPAWN = 16;
 
 /**
  * The rules version a day's runs are made under. Bump (via rulesFor in track.ts)
@@ -61,6 +67,32 @@ const SCRAPE_KEEP = 0.985;
 /** Extra speed lost along the barrier per m/s of impact into it. */
 const IMPACT_LOSS = 1.1;
 
+/** Everything that decides how the car moves on from here. */
+type Motion = Pick<
+  Car,
+  "x" | "z" | "y" | "vx" | "vz" | "vy" | "heading" | "ground" | "seg" | "s" | "lat" | "surface" | "bump" | "wall" | "stick" | "landed" | "steer"
+>;
+
+const motion = (c: Car): Motion => ({
+  x: c.x,
+  z: c.z,
+  y: c.y,
+  vx: c.vx,
+  vz: c.vz,
+  vy: c.vy,
+  heading: c.heading,
+  ground: c.ground,
+  seg: c.seg,
+  s: c.s,
+  lat: c.lat,
+  surface: c.surface,
+  bump: 0,
+  wall: c.wall,
+  stick: c.stick,
+  landed: 0,
+  steer: c.steer,
+});
+
 export interface Car {
   tick: number;
   x: number;
@@ -104,6 +136,11 @@ export interface Car {
   /** Set for one step on landing, with the landing speed. */
   landed: number;
   steer: number;
+  /** The car as it passed the last checkpoint, and the copium time then. */
+  atCp: (Motion & { clean: number }) | null;
+  /** Ticks thrown away by going back to checkpoints: the copium time is the clock minus this. */
+  lost: number;
+  respawns: number;
 }
 
 export function newCar(t: Track): Car {
@@ -132,6 +169,9 @@ export function newCar(t: Track): Car {
     stick: 0,
     landed: 0,
     steer: 0,
+    atCp: null,
+    lost: 0,
+    respawns: 0,
   };
 }
 
@@ -178,6 +218,14 @@ export const groundAt = (y: number, bank: number, lat: number) => y - bank * lat
 
 /** Advance the car by one step with the given keys. */
 export function step(t: Track, c: Car, keys: number): void {
+  if (keys & KEY_RESPAWN && c.atCp && c.finished === null) {
+    const { clean, ...state } = c.atCp;
+    Object.assign(c, state);
+    c.tick++;
+    c.lost = c.tick - clean;
+    c.respawns++;
+    return;
+  }
   const sBefore = c.s;
   c.bump = 0;
   c.wall = false;
@@ -327,6 +375,7 @@ export function step(t: Track, c: Car, keys: number): void {
       c.exactSplits.push(Math.round((c.tick - 1 + part) * 1000) / 1000);
       c.splitSpeeds.push(Math.sqrt(c.vx * c.vx + c.vz * c.vz));
       c.nextCp++;
+      c.atCp = { ...motion(c), clean: c.tick - c.lost };
     }
     if (c.nextCp >= t.checkpoints.length) {
       c.finished = c.tick;
@@ -364,14 +413,14 @@ export function encodeInputs(inputs: ArrayLike<number>): string {
     const k = inputs[i];
     let j = i + 1;
     while (j < inputs.length && inputs[j] === k) j++;
-    out.push(`${k.toString(16)}:${j - i}`);
+    out.push(`${k === KEY_RESPAWN ? "r" : k.toString(16)}:${j - i}`);
     i = j;
   }
   return out.join(".");
 }
 
 export function decodeInputs(s: string, limit = MAX_TICKS): Uint8Array | null {
-  if (!/^[0-9a-f]:\d{1,5}(\.[0-9a-f]:\d{1,5})*$/.test(s)) return null;
+  if (!/^[0-9a-fr]:\d{1,5}(\.[0-9a-fr]:\d{1,5})*$/.test(s)) return null;
   const parts = s.split(".");
   let total = 0;
   for (const p of parts) total += +p.slice(2);
@@ -379,7 +428,7 @@ export function decodeInputs(s: string, limit = MAX_TICKS): Uint8Array | null {
   const out = new Uint8Array(total);
   let i = 0;
   for (const p of parts) {
-    const k = parseInt(p[0], 16);
+    const k = p[0] === "r" ? KEY_RESPAWN : parseInt(p[0], 16);
     const n = +p.slice(2);
     out.fill(k, i, i + n);
     i += n;

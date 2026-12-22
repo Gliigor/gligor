@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { Track } from "./sim/track";
-import { Car, DT, HZ, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP, forwardSpeed, locate, newCar, speedOf, step } from "./sim/car";
+import { Car, DT, HZ, KEY_DOWN, KEY_LEFT, KEY_RESPAWN, KEY_RIGHT, KEY_UP, forwardSpeed, locate, newCar, speedOf, step } from "./sim/car";
 import { buildCar, CarModel } from "./carModel";
 import { buildWorld, World } from "./world";
 import type { Practice } from "./timing";
@@ -30,6 +30,8 @@ export interface Hud {
   /** Seconds of recorded approach left before the player takes over. */
   approach: number;
   ticks: number;
+  /** The time without the parts redone from a checkpoint; null until the first respawn. */
+  copium: number | null;
   speed: number;
   cp: number;
   wrongWay: boolean;
@@ -44,8 +46,8 @@ export interface Hud {
 
 export interface RaceEvents {
   hud: (h: Hud) => void;
-  split: (k: number, ticks: number, speed: number) => void;
-  finish: (ticks: number, inputs: Uint8Array, splits: number[], speeds: number[]) => void;
+  split: (k: number, ticks: number, speed: number, copium: number | null) => void;
+  finish: (ticks: number, inputs: Uint8Array, splits: number[], speeds: number[], copium: { ticks: number; respawns: number } | null) => void;
   practiceFinish?: (elapsed: number) => void;
   exit: () => void;
   /** Asked on every restart, so a new personal best becomes the ghost straight away. */
@@ -131,9 +133,12 @@ class Runner {
   }
   tick(keys: number) {
     this.prev = this.cur;
+    const respawns = this.car.respawns;
     step(this.track, this.car, keys);
     this.dist += forwardSpeed(this.car) * DT;
     this.cur = snap(this.car, this.dist);
+    // Jump straight to the checkpoint instead of sliding there.
+    if (this.car.respawns > respawns) this.prev = this.cur;
   }
   /** Place the 3D model between the last two steps. */
   pose(a: number) {
@@ -170,6 +175,8 @@ export class RallyRace {
   private meTag: THREE.Sprite | null = null;
   private ghosts: { run: GhostRun; r: Runner; done: boolean; tag: THREE.Sprite }[] = [];
   private keys = 0;
+  /** Go back to the last checkpoint on the next step. */
+  private respawning = false;
   readonly touch = new TouchKeys();
   /** Show the ghost cars (the G key / ghost button). */
   ghostsOn = true;
@@ -312,8 +319,17 @@ export class RallyRace {
     this.restart();
   }
 
+  /** Back to the last checkpoint with the clock running; before the first one, start over. */
+  respawn() {
+    if (this.replay || this.phase !== "racing") return;
+    this.audio.start();
+    if (this.practice || !this.me.car.atCp) this.restart();
+    else this.respawning = true;
+  }
+
   restart() {
     this.touch.clear();
+    this.respawning = false;
     const fresh = this.practice
       ? [{ id: "previous", label: "Last run", color: "#22d3ee", inputs: this.practice.inputs }]
       : this.events.ghosts?.();
@@ -373,6 +389,8 @@ export class RallyRace {
       e.preventDefault();
       this.audio.start();
       this.restart();
+    } else if (e.code === "KeyF" && !e.ctrlKey && !e.metaKey) {
+      this.respawn();
     } else if (e.code === "KeyG") {
       this.events.toggleGhosts?.();
     } else if (e.code === "Escape") {
@@ -465,6 +483,7 @@ export class RallyRace {
         countdown: Math.max(0, COUNTDOWN - this.countdownT),
         approach: Math.max(0, (this.practice?.sector.start ?? 0) - c.tick) / HZ,
         ticks: Math.max(0, (this.me.car.exact ?? c.tick) - (this.practice?.sector.start ?? 0)),
+        copium: this.me.car.respawns && !this.practice ? (this.me.car.exact ?? this.me.car.tick) - this.me.car.lost : null,
         speed: speedOf(c),
         cp: c.nextCp,
         wrongWay: this.wrongT > 0.8,
@@ -506,9 +525,12 @@ export class RallyRace {
     const c = this.me.car;
     const racing = this.phase === "racing";
     if (this.practice && !racing) return;
-    const keys = this.controls();
+    const keys = this.respawning ? KEY_RESPAWN : this.controls();
+    this.respawning = false;
     if (racing && !this.practice) this.inputs.push(keys);
     const before = c.nextCp;
+    const main = this.focus.car;
+    const respawns = main.respawns;
     this.me.tick(racing ? keys : 0);
     if (this.phase !== "countdown") this.replayTicks++;
     for (const g of this.ghosts) {
@@ -516,6 +538,10 @@ export class RallyRace {
       const k = g.r.car.tick < g.run.inputs.length ? g.run.inputs[g.r.car.tick] : 0;
       g.r.tick(k);
       if (g.r.car.finished !== null) g.done = true;
+    }
+    if (main.respawns > respawns) {
+      this.shake = 0;
+      this.placeCameraBehind();
     }
     if (c.bump > 3) {
       this.shake = Math.min(1, c.bump / 14);
@@ -533,7 +559,9 @@ export class RallyRace {
     if (racing && c.nextCp > before) {
       for (let k = before; k < c.nextCp; k++) {
         this.world.markCheckpoint(k, true);
-        if (!this.practice && k < this.track.checkpoints.length - 1) this.events.split(k, c.exactSplits[k], c.splitSpeeds[k]);
+        if (!this.practice && k < this.track.checkpoints.length - 1) {
+          this.events.split(k, c.exactSplits[k], c.splitSpeeds[k], c.respawns ? c.exactSplits[k] - c.lost : null);
+        }
       }
       // Even at the finish line, practice can never reach full-run submission.
       if (this.practice) {
@@ -549,7 +577,9 @@ export class RallyRace {
       if (c.finished !== null) {
         this.phase = "finished";
         this.touch.clear();
-        this.events.finish(c.exact ?? c.finished, Uint8Array.from(this.inputs), [...c.exactSplits], [...c.splitSpeeds]);
+        const ticks = c.exact ?? c.finished;
+        const copium = c.respawns ? { ticks: ticks - c.lost, respawns: c.respawns } : null;
+        this.events.finish(ticks, Uint8Array.from(this.inputs), [...c.exactSplits], [...c.splitSpeeds], copium);
       }
     }
   }

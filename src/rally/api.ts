@@ -1,5 +1,5 @@
 /** Talks to the leaderboard (a server that replays every run before it counts). */
-import { encodeInputs, decodeInputs, rulesFor } from "./sim/car";
+import { MAX_TICKS, encodeInputs, decodeInputs, rulesFor } from "./sim/car";
 
 const BASE = (import.meta.env.VITE_RALLY_API as string | undefined) || "/api/rally";
 
@@ -170,6 +170,7 @@ export interface SubmitResult {
 }
 
 export async function submitRun(day: string, name: string, color: string, inputs: Uint8Array): Promise<SubmitResult> {
+  if (inputs.length > MAX_TICKS) return { ok: false, error: "runs over 6 minutes aren't saved." };
   const r = await fetch(BASE, {
     method: "POST",
     headers: { "content-type": "application/json" },

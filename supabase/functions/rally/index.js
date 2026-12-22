@@ -482,6 +482,7 @@ var KEY_UP = 1;
 var KEY_DOWN = 2;
 var KEY_LEFT = 4;
 var KEY_RIGHT = 8;
+var KEY_RESPAWN = 16;
 var G = 24;
 var TRACTION = 16;
 var POWER = 200;
@@ -506,6 +507,25 @@ var SLIDE_KEEP = 0.86;
 var CAR_HALF = 1.1;
 var SCRAPE_KEEP = 0.985;
 var IMPACT_LOSS = 1.1;
+var motion = (c) => ({
+  x: c.x,
+  z: c.z,
+  y: c.y,
+  vx: c.vx,
+  vz: c.vz,
+  vy: c.vy,
+  heading: c.heading,
+  ground: c.ground,
+  seg: c.seg,
+  s: c.s,
+  lat: c.lat,
+  surface: c.surface,
+  bump: 0,
+  wall: c.wall,
+  stick: c.stick,
+  landed: 0,
+  steer: c.steer
+});
 function newCar(t) {
   return {
     tick: 0,
@@ -531,7 +551,10 @@ function newCar(t) {
     wall: false,
     stick: 0,
     landed: 0,
-    steer: 0
+    steer: 0,
+    atCp: null,
+    lost: 0,
+    respawns: 0
   };
 }
 var forwardSpeed = (c) => c.vx * dcos(c.heading) + c.vz * dsin(c.heading);
@@ -567,6 +590,14 @@ function laneAt(t, s, lat, w) {
 }
 var groundAt = (y, bank, lat) => y - bank * lat;
 function step(t, c, keys) {
+  if (keys & KEY_RESPAWN && c.atCp && c.finished === null) {
+    const { clean, ...state } = c.atCp;
+    Object.assign(c, state);
+    c.tick++;
+    c.lost = c.tick - clean;
+    c.respawns++;
+    return;
+  }
   const sBefore = c.s;
   c.bump = 0;
   c.wall = false;
@@ -694,6 +725,7 @@ function step(t, c, keys) {
       c.exactSplits.push(Math.round((c.tick - 1 + part) * 1e3) / 1e3);
       c.splitSpeeds.push(Math.sqrt(c.vx * c.vx + c.vz * c.vz));
       c.nextCp++;
+      c.atCp = { ...motion(c), clean: c.tick - c.lost };
     }
     if (c.nextCp >= t.checkpoints.length) {
       c.finished = c.tick;
@@ -721,13 +753,13 @@ function encodeInputs(inputs) {
     const k = inputs[i];
     let j = i + 1;
     while (j < inputs.length && inputs[j] === k) j++;
-    out.push(`${k.toString(16)}:${j - i}`);
+    out.push(`${k === KEY_RESPAWN ? "r" : k.toString(16)}:${j - i}`);
     i = j;
   }
   return out.join(".");
 }
 function decodeInputs(s, limit = MAX_TICKS) {
-  if (!/^[0-9a-f]:\d{1,5}(\.[0-9a-f]:\d{1,5})*$/.test(s)) return null;
+  if (!/^[0-9a-fr]:\d{1,5}(\.[0-9a-fr]:\d{1,5})*$/.test(s)) return null;
   const parts = s.split(".");
   let total = 0;
   for (const p of parts) total += +p.slice(2);
@@ -735,7 +767,7 @@ function decodeInputs(s, limit = MAX_TICKS) {
   const out = new Uint8Array(total);
   let i = 0;
   for (const p of parts) {
-    const k = parseInt(p[0], 16);
+    const k = p[0] === "r" ? KEY_RESPAWN : parseInt(p[0], 16);
     const n = +p.slice(2);
     out.fill(k, i, i + n);
     i += n;

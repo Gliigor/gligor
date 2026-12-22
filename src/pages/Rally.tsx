@@ -374,9 +374,18 @@ const TouchPad = ({ race }: { race: RallyRace | null }) => {
   );
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 flex items-end justify-between px-4">
-      <div className="flex gap-3">
-        {pad(KEY_LEFT, "◀")}
-        {pad(KEY_RIGHT, "▶")}
+      <div className="flex flex-col items-start gap-3">
+        <button
+          className="pointer-events-auto flex h-11 touch-none select-none items-center gap-1.5 rounded-2xl border border-white/30 bg-black/35 px-3 text-xs font-bold text-white active:bg-white/25"
+          onPointerDown={() => race?.respawn()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <Flag size={16} /> Last checkpoint
+        </button>
+        <div className="flex gap-3">
+          {pad(KEY_LEFT, "◀")}
+          {pad(KEY_RIGHT, "▶")}
+        </div>
       </div>
       <div className="flex flex-col items-center gap-3">
         {pad(KEY_UP, "▲", "h-20 w-20 bg-[#1f7a3c]/50")}
@@ -1278,7 +1287,7 @@ const HomeScreen = ({
         <TodayCard board={board} pb={pb} par={par} account={account} onBoards={() => setBoards(true)} />
         <YesterdayPodium day={track.day} onProfile={onProfile} onReplay={onGroupReplay} />
       </div>
-      <p className="hidden text-center text-xs text-[#a9c4e0] md:block">W gas · S brake · A/D steer · R restart · G ghosts · N next song · Esc home</p>
+      <p className="hidden text-center text-xs text-[#a9c4e0] md:block">W gas · S brake · A/D steer · F last checkpoint · R restart · G ghosts · N next song · Esc home</p>
       {boards && (
         <BoardsModal
           board={board}
@@ -1707,6 +1716,8 @@ const PracticeMenu = ({ rows, onPick }: { rows: Sector[]; onPick: (sector: Secto
 };
 
 type Result = {
+  /** Set when the driver went back to a checkpoint: the time without the redone parts. */
+  copium: { ticks: number; respawns: number } | null;
   ticks: number;
   inputs: Uint8Array;
   newPb: boolean;
@@ -1762,6 +1773,8 @@ const RaceScreen = ({
     delta: number | null;
     speed: number;
     speedDelta: number | null;
+    /** The same gap on the copium timer, once the driver has gone back to a checkpoint. */
+    copium: number | null;
     at: number;
   } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -1878,21 +1891,21 @@ const RaceScreen = ({
       livery,
       {
         hud: setHud,
-        split: (k, ticks, speed) => {
+        split: (k, ticks, speed, copium) => {
           const other = rival ?? pbRef.current;
           const delta = other?.splits[k] === undefined ? null : ticks - other.splits[k];
           const otherSpeed = (rival?.speeds ?? pbSpeedsRef.current)?.[k];
-          setSplit({ k, delta, speed, speedDelta: otherSpeed === undefined ? null : kmh(speed) - kmh(otherSpeed), at: Date.now() });
+          setSplit({ k, delta, speed, speedDelta: otherSpeed === undefined ? null : kmh(speed) - kmh(otherSpeed), copium: copium === null || other?.splits[k] === undefined ? null : copium - other.splits[k], at: Date.now() });
           r.audio.checkpoint(delta === null ? null : delta <= 0);
         },
         practiceFinish: (elapsed) => {
           setSectorTime(elapsed);
           r.audio.checkpoint(null);
         },
-        finish: (ticks, inputs, splits, speeds) => {
+        finish: (ticks, inputs, splits, speeds, copium) => {
           const prev = pbRef.current;
           const prevSpeeds = pbSpeedsRef.current;
-          const cmp = { inputs, splits, speeds, cmpSplits: prev?.splits ?? null, cmpSpeeds: prevSpeeds };
+          const cmp = { inputs, splits, speeds, copium, cmpSplits: prev?.splits ?? null, cmpSpeeds: prevSpeeds };
           if (group) {
             r.audio.finish(false);
             return;
@@ -2065,6 +2078,19 @@ const RaceScreen = ({
             <button className={`${btn} bg-black/45 px-3 text-sm`} onClick={() => race?.restart()} title="Restart (R)">
               <RotateCcw size={16} />
             </button>
+            {!touch && !watch && !practice && (
+              <button
+                className={`${btn} bg-black/45 px-3 text-sm`}
+                onClick={(e) => {
+                  race?.respawn();
+                  e.currentTarget.blur();
+                }}
+                title="Back to the last checkpoint (F)"
+                aria-label="Back to the last checkpoint"
+              >
+                <Flag size={16} />
+              </button>
+            )}
             <button
               className={`${btn} bg-black/45 px-3 text-sm`}
               onClick={() => {
@@ -2156,6 +2182,14 @@ const RaceScreen = ({
           <div className="rounded-2xl bg-black/40 py-1.5 text-xl font-black tabular-nums sm:text-3xl lg:text-4xl" style={DISPLAY}>
             {formatTime(hud?.ticks ?? 0)}
           </div>
+          {hud?.copium != null && !group && (
+            <div
+              className="mx-auto mt-1 flex w-fit items-center gap-1.5 rounded-lg bg-[#0e7490]/85 px-2.5 py-0.5 text-sm font-bold tabular-nums sm:text-base"
+              title="Copium timer: your time if you'd driven every part right the first time"
+            >
+              <span className="text-[10px] uppercase tracking-wider text-white/80">Copium</span> {formatTime(hud.copium)}
+            </div>
+          )}
           <div className="mt-1 text-xs text-white/80">
             {practice ? (
               <span className="rounded-lg bg-black/60 px-1 py-1 font-bold text-[#f5d37a]">Practice · {practice.label}</span>
@@ -2191,6 +2225,9 @@ const RaceScreen = ({
               {rival && <span className="mr-1 text-xs">CP {split.k + 1}</span>}
               {split.delta === null ? `CP ${split.k + 1}` : `${gap3(split.delta)}`}
             </div>
+          )}
+          {showSplit && split && split.copium !== null && (
+            <div className="mx-auto mt-1 w-fit rounded-md bg-[#0e7490]/85 px-2 py-0.5 text-xs font-bold tabular-nums sm:text-sm">Copium {gap3(split.copium)}</div>
           )}
           {showSplit && split && (
             <div className="mt-1 flex items-center justify-center gap-1.5 text-xs font-bold tabular-nums sm:text-sm">
@@ -2238,7 +2275,7 @@ const RaceScreen = ({
               <b>Deep snow</b>: the short way, but it slows you down.
             </p>
           )}
-          <p className="mt-3 rounded-xl bg-black/45 px-4 py-2 text-sm">W gas · S brake · A/D steer · R restart · G ghosts · N next song · Esc home</p>
+          <p className="mt-3 rounded-xl bg-black/45 px-4 py-2 text-sm">W gas · S brake · A/D steer · F last checkpoint · R restart · G ghosts · N next song · Esc home</p>
         </div>
       )}
       {practice && hud?.phase === "racing" && hud.approach > 0 && (
@@ -2272,7 +2309,7 @@ const RaceScreen = ({
       </div>
       {!touch && !group && (
         <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs text-white/70 sm:block">
-          W/S gas & brake · A/D steer · R restart · G ghosts · N next song · Esc home
+          W/S gas & brake · A/D steer · F last checkpoint · R restart · G ghosts · N next song · Esc home
         </p>
       )}
       {touch && !watch && hud?.phase !== "finished" && <TouchPad race={race} />}
@@ -2348,6 +2385,14 @@ const RaceScreen = ({
                   <span className="font-bold">{rival.name}</span> · {formatTime(rival.ticks)}
                   <p className={`font-bold tabular-nums ${result.ticks <= rival.ticks ? "text-[#7dff9a]" : "text-[#ffb4a8]"}`}>
                     {result.ticks === rival.ticks ? "Dead heat" : `${formatGap(result.ticks - rival.ticks)}s ${result.ticks < rival.ticks ? "ahead" : "behind"}`}
+                  </p>
+                </div>
+              )}
+              {result.copium && (
+                <div className="my-2 rounded-xl border border-[#22d3ee]/40 bg-[#0e7490]/25 p-2 text-center text-sm">
+                  <b>Copium time</b> <span className="font-mono font-bold tabular-nums">{formatTime(result.copium.ticks)}</span>
+                  <p className="text-xs text-[#cfe0f4]">
+                    Without the {result.copium.respawns === 1 ? "part" : "parts"} you redid ({result.copium.respawns}× back to a checkpoint). Only the time above counts.
                   </p>
                 </div>
               )}
